@@ -22,12 +22,11 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => ({}))
     const emailRaw = typeof body?.email === 'string' ? body.email : ''
-    const passwordRaw = typeof body?.password === 'string' ? body.password : ''
+    const password = typeof body?.password === 'string' ? body.password : ''
     const accountTypeRaw = typeof body?.accountType === 'string' ? body.accountType : ''
     const practitionerIntent = accountTypeRaw.trim().toLowerCase() === 'practitioner'
 
     const email = emailRaw.trim().toLowerCase()
-    const password = passwordRaw.trim()
 
     if (!email || !password) {
       return NextResponse.json({ error: 'Missing email or password' }, { status: 400 })
