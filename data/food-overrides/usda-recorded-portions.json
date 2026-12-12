@@ -16,6 +16,17 @@
         { "id": 89519, "amount": 6, "modifier": "fl oz", "grams": 178, "fluidOunces": 6 },
         { "id": 89520, "amount": 1, "modifier": "cup (8 fl oz)", "grams": 237, "fluidOunces": 8 }
       ]
+    },
+    {
+      "fdcId": 173424,
+      "name": "Egg, whole, cooked, hard-boiled",
+      "source": "usda_sr_legacy",
+      "verifiedDate": "2026-12-12",
+      "portions": [
+        { "id": 92498, "amount": 1, "modifier": "cup, chopped", "grams": 136 },
+        { "id": 92499, "amount": 1, "modifier": "tbsp", "grams": 8.5 },
+        { "id": 92500, "amount": 1, "modifier": "large", "grams": 50, "countNoun": "egg" }
+      ]
     }
   ]
 }
