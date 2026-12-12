@@ -23,6 +23,10 @@ async function main() {
   }
   const prompt = buildFoodPhotoPrompt('USER HINT: beef vs lamb', 'FEEDBACK: missing small sides')
   assert.ok(prompt.length < 3300, 'the primary meal-photo prompt must stay compact for6.1 latency/cost')
+  assert.match(prompt, /Never count both a dish and its ingredients/)
+  assert.match(prompt, /uncertain fragments in the dish estimate/)
+  assert.match(prompt, /scrambled eggs.*estimated grams/)
+  assert.match(prompt, /combined portions against the whole plate/)
   for (const essential of ['every visible food', 'FULL count', 'exactly once', 'raw/cooked/fried/breaded', 'servings:1', 'Unknown fibre/sugar are null', 'isGuess:true', 'PER-SERVING', 'Components:', '<ITEMS_JSON>', '</ITEMS_JSON>', 'USER HINT: beef vs lamb', 'FEEDBACK: missing small sides']) assert.ok(prompt.includes(essential), essential)
   const calls: any[] = []
   let safetyChecks = 0
