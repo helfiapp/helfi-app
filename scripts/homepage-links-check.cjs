@@ -25,6 +25,12 @@ function load(file) {
 }
 
 const page = renderToStaticMarkup(React.createElement(load('app/page.tsx').default))
+// Next encodes each local image path when building the image request.
+const images = Array.from(page.matchAll(/<img [^>]*src="([^"]+)"/g), match => match[1])
+assert.equal(images.length, 3)
+for (const src of images) {
+  assert.ok(fs.existsSync('public' + src), 'Use the literal local filename for ' + src)
+}
 const hero = page.match(/<section\b[\s\S]*?<\/section>/)[0]
 assert.match(hero, /aria-label="Play banner video"/)
 assert.match(hero, /poster="\/screenshots\/hero\/hero-poster.jpg"/)
