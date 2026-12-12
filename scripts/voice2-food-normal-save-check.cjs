@@ -28,6 +28,23 @@ const meal=()=>({name:'Literal source dinner',meal:'dinner',ingredients:[{name:'
 const recipe=()=>({title:'Exact full recipe',yieldServings:2,ingredients:meal().ingredients,steps:['Cook the rice.','Mix the beans.'],prepMinutes:5,cookMinutes:15})
 let groups=0;async function check(name,run){await run();groups++;console.log('PASS '+name)}
 async function main(){
+await check('restaurant orders use the saved country unless the user chooses a different menu',async()=>{
+ const original=prep.ctx.getCustomPackagedItems
+ try {
+  for(const [country,menu,calories] of [[undefined,'AU',451],['US','US',500]]){
+   const f=setup(),calls=[]
+   prep.ctx.getCustomPackagedItems=async code=>{
+    calls.push(code)
+    return [{id:'burger',name:'Zinger Burger',brand:'KFC',country:code,kind:'FAST_FOOD',servingOptions:[{id:'one',label:'1 serving (186 g)',serving_size:'1 serving (186 g)',calories:code==='AU'?451:500,protein_g:27.1,carbs_g:32.8,fat_g:22.3,fiber_g:null,sugar_g:null}]}]
+   }
+   const p=await f.prepare('food.diary.create',{name:'Dinner',meal:'dinner',ingredients:[{name:'Zinger Burger',brand:'KFC',quantity:1,unit:'each',...(country?{country}:{})}]})
+   assert.deepEqual(calls,[menu]);assert.equal(prep.normal.requests().length,0);assert.equal(f.calls.post,0)
+   assert.match(p.summary,new RegExp('country '+menu));assert.match(p.summary,new RegExp(calories+' kcal'))
+   const result=await f.execute('food.diary.create',p)
+   assert.equal(result.saved,true);assert.equal(result.nutrition.calories,calories);assert.equal(f.calls.post,1)
+  }
+ } finally {prep.ctx.getCustomPackagedItems=original}
+})
 await check('complete factory and actual normal services save one owned measured meal, reopen exact sources and verify receipt',async()=>{const f=setup(),p=await f.prepare('food.diary.create',meal()),r=await f.execute('food.diary.create',p);assert.equal(r.saved,true);assert.equal(r.id,f.h.state().food[0].id);assert.equal(f.h.state().food[0].name,meal().name);assert.equal(f.h.state().food[0].nutrients.fiber_g,null);assert.equal(f.h.state().food[0].nutrients.sugar_g,0);assert.equal(f.calls.post,1);assert(f.calls.foodRead>=1);assert.deepEqual(copy(f.h.state().food[0].items.map(i=>i.__voiceSourceFood)),copy(p.data.normal.trustedSources))})
 await check('actual saved recipe eaten portions preserve full source items, exact yield/steps and unknown nutrients',async()=>{for(const servingsEaten of [.5,1,3]){const f=setup(),p=await f.prepare('food.recipe.log',{recipe:recipe(),meal:'dinner',servingsEaten}),r=await f.execute('food.recipe.log',p),saved=f.h.state().food[0];assert.equal(r.saved,true);assert.equal(saved.nutrients.calories,150*servingsEaten/2);assert.equal(saved.nutrients.__portionScale,servingsEaten/2);assert.equal(saved.nutrients.__importRecipe.servings,2);assert.deepEqual(copy(saved.nutrients.__importRecipe.steps),recipe().steps);assert.equal(saved.items[0].calories,100);assert.equal(saved.nutrients.fiber_g,null)}})
 await check('actual normal confirm plus library POST/GET saves complete recipe only in the owned library',async()=>{const f=setup(),p=await f.prepare('recipe.library.create',{recipe:recipe()}),r=await f.execute('recipe.library.create',p),all=await f.records.readNativeVoiceFavoriteLibrary(f.db,owner);assert.equal(r.destination,'library');assert.equal(f.h.state().food.length,0);assert.equal(all.favorites.length,1);assert.equal(all.favorites[0].label,recipe().title);assert.equal(all.favorites[0].nutrition.__importRecipe.servings,2);assert.deepEqual(copy(all.favorites[0].nutrition.__importRecipe.steps),recipe().steps);assert.equal(f.calls.libraryPost,1);assert.equal(f.calls.post,1)})
