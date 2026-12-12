@@ -868,12 +868,13 @@ export async function POST(request: NextRequest) {
       storedImageUrl = await normalizeFoodPhotoInput(user.id, storedImageUrl)
     }
 
+    const drinkLink = typeof safeNutrition?.__waterLogId === 'string' ? safeNutrition.__waterLogId.trim() : ''
     const name = (bodyName || description || '')
       .toString()
       .split('\n')[0]
       .split('Calories:')[0]
       .split(',')[0]
-      .split('.')[0]
+      .split(drinkLink ? /\.(?!\d)/ : '.')[0]
       .trim() || 'Food item'
 
     console.log('💾 POST /api/food-log - Creating FoodLog entry:', {
@@ -948,7 +949,9 @@ export async function POST(request: NextRequest) {
         const duplicate = existing.find((e) => {
           const descMatch = (e.description || '').toString().trim().toLowerCase() === normalizedDesc
           const catMatch = normalizeMealCategory(e.meal ?? e.category) === normalizedMeal
-          return descMatch && catMatch
+          // Equal drink descriptions may refer to different intentional water logs.
+          const existingLink = String((e.nutrients as any)?.__waterLogId || '').trim()
+          return descMatch && catMatch && (!drinkLink || drinkLink === existingLink)
         })
         if (duplicate) {
           console.log('AGENT_DEBUG dedupe: reused existing FoodLog instead of creating new', {
