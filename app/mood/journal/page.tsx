@@ -177,6 +177,7 @@ export default function MoodJournalPage() {
   const [downloadingAll, setDownloadingAll] = useState(false)
   const [tags, setTags] = useState<string[]>([])
   const [tagInput, setTagInput] = useState('')
+  const [promptIndex, setPromptIndex] = useState(0)
   const [selectedPrompt, setSelectedPrompt] = useState('')
   const [selectedTemplate, setSelectedTemplate] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -352,7 +353,8 @@ export default function MoodJournalPage() {
     }
   }
 
-  const loadEntryLocalMedia = async (rows: JournalEntry[]) => {
+  const searchRequest = useRef(0)
+  const loadEntryLocalMedia = async (rows: JournalEntry[], request: number) => {
     const next: Record<string, EntryLocalMedia> = {}
     for (const entry of rows) {
       const ids = getEntryMediaIds(entry.id)
@@ -372,6 +374,12 @@ export default function MoodJournalPage() {
       }
     }
 
+    if (request !== searchRequest.current) {
+      for (const media of Object.values(next)) {
+        for (const item of [...media.images, ...media.audio]) releaseObjectUrl(item.url)
+      }
+      return
+    }
     setEntryLocalMedia((prev) => {
       Object.values(prev).forEach((state) => {
         state.images.forEach((item) => releaseObjectUrl(item.url))
@@ -418,6 +426,7 @@ export default function MoodJournalPage() {
   }
 
   const loadEntries = async (query?: string) => {
+    const request = ++searchRequest.current
     setLoading(true)
     setError(null)
     try {
@@ -429,24 +438,21 @@ export default function MoodJournalPage() {
       if (!res.ok) throw new Error('Failed to load journal')
       const data = await res.json()
       const rows = Array.isArray(data?.entries) ? data.entries : []
+      if (request !== searchRequest.current) return
       setEntries(rows)
-      await loadEntryLocalMedia(rows)
+      await loadEntryLocalMedia(rows, request)
     } catch (e: any) {
-      setError(e?.message || 'Failed to load journal')
+      if (request === searchRequest.current) setError(e?.message || 'Failed to load journal')
     } finally {
-      setLoading(false)
+      if (request === searchRequest.current) setLoading(false)
     }
   }
 
   useEffect(() => {
-    loadEntries()
-  }, [])
-
-  useEffect(() => {
     const handle = setTimeout(() => {
       loadEntries(searchTerm)
-    }, 300)
-    return () => clearTimeout(handle)
+    }, searchTerm ? 300 : 0)
+    return () => { clearTimeout(handle); searchRequest.current++ }
   }, [searchTerm])
 
   useEffect(() => {
@@ -980,11 +986,11 @@ export default function MoodJournalPage() {
   )
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 pb-24 overflow-x-hidden">
-      <PageHeader title="Mood" backHref="/mood" />
+    <div className="min-h-screen bg-[#F5F9F6] dark:bg-gray-900 pb-24 overflow-x-hidden">
+      <PageHeader title="Mood Diary" backHref="/mood" />
       <MoodTabs />
 
-      <main className="max-w-3xl mx-auto px-4 py-6 space-y-6 touch-pan-y overscroll-x-none">
+      <main className="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-5 touch-pan-y overscroll-x-none">
         {notice && (
           <div className="rounded-xl border border-green-200 bg-green-50 text-green-800 px-4 py-3 text-sm">
             {notice}
@@ -995,31 +1001,10 @@ export default function MoodJournalPage() {
             {error}
           </div>
         )}
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
-          <p>
-            For security, photos and voice notes are analyzed and not kept on Helfi servers.
-            Local copies stay on this device only.
-          </p>
-          <p className="mt-1">
-            If browser/app data is cleared, local media may disappear. Use download to keep your own copy.
-          </p>
-          <div className="mt-2">
-            <button
-              type="button"
-              onClick={downloadAllLocalMedia}
-              disabled={downloadingAll}
-              className="rounded-full border border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-blue-800 disabled:opacity-60"
-            >
-              {downloadingAll ? 'Preparing downloads...' : 'Download local media from this device'}
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 p-5 space-y-4">
-          <div className="flex items-start justify-between gap-3">
+        <div className="bg-white dark:bg-gray-800 rounded-[22px] p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">Journal</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Write it out, add photos, and keep the story of your day.</p>
+              <h2 className="text-xl font-bold text-[#142F25] dark:text-white">{editingId ? 'Edit entry' : 'New entry'}</h2>
             </div>
             <div className="relative">
               <button
@@ -1050,23 +1035,43 @@ export default function MoodJournalPage() {
 
           <input
             type="text"
-            placeholder="Entry title"
+            aria-label="Entry title" placeholder="Entry title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-4 focus:ring-helfi-green/10"
           />
 
+          <section className="rounded-2xl bg-[#E8F5EB] px-4 py-3 text-[#142F25]">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#267245]">Writing idea</h3>
+              <button type="button" className="inline-flex items-center gap-1 min-h-10 text-sm font-semibold text-[#267245]"
+                onClick={() => setPromptIndex(index => (index + 1 + Math.floor(Math.random() * (PROMPTS.length - 1))) % PROMPTS.length)}>
+                <span aria-hidden className="material-symbols-outlined text-[18px]">shuffle</span>Shuffle
+              </button>
+            </div>
+            <p aria-live="polite" className="text-lg font-semibold leading-snug">{PROMPTS[promptIndex]}</p>
+            <button type="button" onClick={() => applyPrompt(PROMPTS[promptIndex])} disabled={selectedPrompt === PROMPTS[promptIndex]}
+              className="mt-3 rounded-xl bg-white text-[#267245] text-sm font-semibold px-4 min-h-11">
+              {selectedPrompt === PROMPTS[promptIndex] ? '✓ Added' : 'Use this idea'}
+            </button>
+          </section>
+
+          <details className="space-y-4">
+            <summary className="cursor-pointer py-2 text-sm font-semibold text-[#267245] dark:text-green-300">
+              All prompts, templates &amp; tags
+            </summary>
           <div className="space-y-2">
             <div className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-300">Prompts</div>
             <div className="flex flex-wrap gap-2">
               {PROMPTS.map((prompt) => (
                 <button
                   key={prompt}
+                  aria-pressed={selectedPrompt === prompt}
                   type="button"
                   onClick={() => applyPrompt(prompt)}
                   className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                     selectedPrompt === prompt
-                      ? 'border-helfi-green text-helfi-green'
+                      ? 'bg-[#E8F5EB] border-transparent text-[#267245]'
                       : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-200'
                   }`}
                 >
@@ -1091,11 +1096,12 @@ export default function MoodJournalPage() {
               {TEMPLATES.map((template) => (
                 <button
                   key={template.name}
+                  aria-pressed={selectedTemplate === template.name}
                   type="button"
                   onClick={() => applyTemplate(template)}
                   className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                     selectedTemplate === template.name
-                      ? 'border-helfi-green text-helfi-green'
+                      ? 'bg-[#E8F5EB] border-transparent text-[#267245]'
                       : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-200'
                   }`}
                 >
@@ -1155,6 +1161,8 @@ export default function MoodJournalPage() {
             </div>
           </div>
 
+          </details>
+
           <div className="flex flex-wrap gap-2">
             {([
               { cmd: 'bold', label: 'B' },
@@ -1165,6 +1173,7 @@ export default function MoodJournalPage() {
             ] as const).map((btn) => (
               <button
                 key={btn.cmd}
+                aria-label={btn.cmd}
                 type="button"
                 onClick={() => handleCommand(btn.cmd)}
                 className="rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-600 dark:text-gray-200"
@@ -1172,13 +1181,48 @@ export default function MoodJournalPage() {
                 {btn.label}
               </button>
             ))}
+          </div>
+          <div className="relative rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 min-h-[180px] overflow-x-hidden focus-within:ring-2 focus-within:ring-[#267245]">
+            {!contentHtml && (
+              <div className="pointer-events-none absolute left-4 top-3 text-sm text-gray-400">Start writing...</div>
+            )}
+            <div
+              ref={editorRef}
+              contentEditable
+              suppressContentEditableWarning
+              onInput={() => {
+                setContentHtml(editorRef.current?.innerHTML || '')
+                syncSelectionRef()
+              }}
+              onKeyDown={handleEditorKeyDown}
+              onKeyUp={syncSelectionRef}
+              onMouseUp={syncSelectionRef}
+              onTouchEnd={syncSelectionRef}
+              onFocus={syncSelectionRef}
+              role="textbox"
+              aria-label="Journal entry"
+              aria-multiline="true"
+              tabIndex={0}
+              className="journal-editor min-h-[140px] text-base text-gray-900 dark:text-gray-100 focus:outline-none break-words whitespace-pre-wrap max-w-full"
+            />
+          </div>
+
+
+          <aside className="text-xs leading-relaxed text-[#49655A] dark:text-gray-300">
+            Helfi analyses photos and voice notes. The files stay on this device. Clearing your browser data can remove them.
+            <button type="button" onClick={downloadAllLocalMedia} disabled={downloadingAll}
+              className="block min-h-9 font-semibold underline text-[#267245] dark:text-green-300">
+              {downloadingAll ? 'Preparing downloads…' : 'Download my files'}
+            </button>
+          </aside>
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={handleImagePick}
-              className={`group inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-all ${
+              className={`group inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-all ${
                 uploading
                   ? 'cursor-wait border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/60 dark:bg-emerald-900/30 dark:text-emerald-200'
-                  : 'border-emerald-200 bg-gradient-to-b from-emerald-50 to-white text-emerald-700 shadow-sm hover:border-emerald-300 hover:shadow-md active:scale-[0.98] dark:border-emerald-500/40 dark:from-emerald-900/35 dark:to-gray-900 dark:text-emerald-200'
+                  : 'border-emerald-200 bg-[#E8F5EB] text-emerald-700 shadow-sm hover:border-emerald-300 hover:shadow-md active:scale-[0.98] dark:border-emerald-500/40 dark:from-emerald-900/35 dark:to-gray-900 dark:text-emerald-200'
               }`}
             >
               <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full border ${
@@ -1196,10 +1240,10 @@ export default function MoodJournalPage() {
             <button
               type="button"
               onClick={recording ? stopRecording : startRecording}
-              className={`group inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-all ${
+              className={`group inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-all ${
                 recording
                   ? 'border-rose-300 bg-rose-50 text-rose-700 shadow-sm hover:border-rose-400 hover:shadow-md active:scale-[0.98] dark:border-rose-500/50 dark:bg-rose-900/30 dark:text-rose-200'
-                  : 'border-gray-200 bg-gradient-to-b from-white to-gray-50 text-gray-700 shadow-sm hover:border-gray-300 hover:shadow-md active:scale-[0.98] dark:border-gray-600 dark:from-gray-800 dark:to-gray-900 dark:text-gray-100'
+                  : 'border-gray-200 bg-gray-50 text-gray-700 shadow-sm hover:border-gray-300 hover:shadow-md active:scale-[0.98] dark:border-gray-600 dark:from-gray-800 dark:to-gray-900 dark:text-gray-100'
               }`}
             >
               <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full border ${
@@ -1240,36 +1284,12 @@ export default function MoodJournalPage() {
             />
           </div>
 
-          <div className="relative rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 min-h-[180px] overflow-x-hidden">
-            {!contentHtml && (
-              <div className="pointer-events-none absolute left-4 top-3 text-sm text-gray-400">Start writing...</div>
-            )}
-            <div
-              ref={editorRef}
-              contentEditable
-              suppressContentEditableWarning
-              onInput={() => {
-                setContentHtml(editorRef.current?.innerHTML || '')
-                syncSelectionRef()
-              }}
-              onKeyDown={handleEditorKeyDown}
-              onKeyUp={syncSelectionRef}
-              onMouseUp={syncSelectionRef}
-              onTouchEnd={syncSelectionRef}
-              onFocus={syncSelectionRef}
-              role="textbox"
-              aria-multiline="true"
-              tabIndex={0}
-              className="journal-editor min-h-[140px] text-sm text-gray-900 dark:text-gray-100 focus:outline-none break-words whitespace-pre-wrap max-w-full"
-            />
-          </div>
-
           {images.length > 0 && (
             <div className="flex flex-wrap gap-3">
               {images.map((url) => (
                 <div key={url} className="relative">
                   {brokenRemoteMedia.has(url) ? (
-                    <div className="h-20 w-20 rounded-xl border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-700 flex items-center justify-center text-center">
+                    <div className="h-20 w-20 rounded-xl border border-green-200 bg-green-50 px-2 py-1 text-[10px] text-green-700 flex items-center justify-center text-center">
                       Media expired
                     </div>
                   ) : (
@@ -1332,7 +1352,7 @@ export default function MoodJournalPage() {
               {audioClips.map((url) => (
                 <div key={url} className="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2">
                   {brokenRemoteMedia.has(url) ? (
-                    <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                    <div className="w-full rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-700">
                       Voice note expired
                     </div>
                   ) : (
@@ -1399,7 +1419,7 @@ export default function MoodJournalPage() {
               type="button"
               onClick={handleSave}
               disabled={saving || analyzingMediaIds.size > 0}
-              className="w-full rounded-xl bg-helfi-green text-white text-sm font-semibold py-3 disabled:opacity-60"
+              className="w-full rounded-xl bg-[#267245] text-white text-base font-semibold py-3.5 disabled:opacity-60"
             >
               {saving ? 'Saving...' : editingId ? 'Update entry' : 'Save entry'}
             </button>
@@ -1416,14 +1436,14 @@ export default function MoodJournalPage() {
         </div>
 
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-gray-900 dark:text-white">Recent journal entries</h3>
+          <div className="space-y-3">
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white">Recent journal entries</h3>
             <input
-              type="text"
+              type="search" aria-label="Search journal"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search journal"
-              className="rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-1 text-xs text-gray-700 dark:text-gray-200"
+              className="w-full rounded-2xl min-h-12 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-base text-gray-700 dark:text-gray-200"
             />
           </div>
 
@@ -1433,7 +1453,7 @@ export default function MoodJournalPage() {
             </div>
           ) : visibleEntries.length === 0 ? (
             <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300 px-4 py-6 text-sm">
-              No journal entries yet.
+              {searchTerm ? 'No matches. Try a different word.' : 'No journal entries yet.'}
             </div>
           ) : (
             visibleEntries.map((entry) => {
@@ -1482,7 +1502,7 @@ export default function MoodJournalPage() {
                         brokenRemoteMedia.has(url) ? (
                           <div
                             key={url}
-                            className="h-16 w-16 rounded-xl border border-amber-200 bg-amber-50 px-1 text-[10px] text-amber-700 flex items-center justify-center text-center"
+                            className="h-16 w-16 rounded-xl border border-green-200 bg-green-50 px-1 text-[10px] text-green-700 flex items-center justify-center text-center"
                           >
                             Media expired
                           </div>
@@ -1526,7 +1546,7 @@ export default function MoodJournalPage() {
                         brokenRemoteMedia.has(url) ? (
                           <div
                             key={url}
-                            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700"
+                            className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-700"
                           >
                             Voice note expired
                           </div>
@@ -1565,7 +1585,7 @@ export default function MoodJournalPage() {
                     </div>
                   )}
                   {missingLocalCount > 0 && (
-                    <div className="mt-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                    <div className="mt-2 text-[11px] text-green-700 bg-green-50 border border-green-200 rounded-lg px-2 py-1">
                       Some local media for this entry is not available on this device (it may have been cleared).
                     </div>
                   )}
