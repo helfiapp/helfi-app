@@ -81,50 +81,11 @@ export async function GET(req: NextRequest) {
       }
     })
 
-    // Get recent scheduler logs
-    let schedulerLogs: any[] = []
+    // Only the signed-in member's own reminder attempts belong in this response.
+    let qstashScheduleLogs: unknown[] = []
     try {
-      await prisma.$executeRawUnsafe(`
-        CREATE TABLE IF NOT EXISTS SchedulerLogs (
-          id TEXT PRIMARY KEY,
-          timestamp TIMESTAMP NOT NULL DEFAULT NOW(),
-          utcTime TEXT NOT NULL,
-          usersProcessed INTEGER NOT NULL,
-          notificationsSent INTEGER NOT NULL,
-          errors INTEGER NOT NULL,
-          debugInfo JSONB
-        )
-      `)
-      schedulerLogs = await prisma.$queryRawUnsafe(`
-        SELECT timestamp, utcTime, usersProcessed, notificationsSent, errors, debugInfo
-        FROM SchedulerLogs
-        ORDER BY timestamp DESC
-        LIMIT 20
-      `)
-    } catch (e) {
-      console.error('Failed to fetch scheduler logs:', e)
-    }
-
-    // Get recent QStash schedule attempts
-    let qstashScheduleLogs: any[] = []
-    try {
-      await prisma.$executeRawUnsafe(`
-        CREATE TABLE IF NOT EXISTS QstashScheduleLog (
-          id TEXT PRIMARY KEY,
-          createdAt TIMESTAMP NOT NULL DEFAULT NOW(),
-          userId TEXT,
-          reminderTime TEXT,
-          timezone TEXT,
-          deltaMinutes INTEGER,
-          notBeforeEpochSeconds BIGINT,
-          scheduled BOOLEAN NOT NULL,
-          httpStatus INTEGER,
-          reason TEXT,
-          responseSnippet TEXT
-        )
-      `)
       qstashScheduleLogs = await prisma.$queryRawUnsafe(`
-        SELECT 
+        SELECT
           createdAt,
           userId,
           reminderTime,
@@ -132,16 +93,14 @@ export async function GET(req: NextRequest) {
           deltaMinutes,
           notBeforeEpochSeconds::text AS "notBeforeEpochSeconds",
           scheduled,
-          httpStatus,
-          reason,
-          responseSnippet,
-          callbackUrl
+          httpStatus
         FROM QstashScheduleLog
+        WHERE userId = $1
         ORDER BY createdAt DESC
         LIMIT 20
-      `)
-    } catch (e) {
-      console.error('Failed to fetch QStash schedule logs:', e)
+      `, user.id)
+    } catch {
+      console.error('Reminder schedule history unavailable')
     }
 
     return NextResponse.json({
@@ -164,13 +123,11 @@ export async function GET(req: NextRequest) {
       },
       reminderTimes,
       matches,
-      nextCronRuns: [
-        'Every 5 minutes at :00, :05, :10, :15, :20, :25, :30, :35, :40, :45, :50, :55'
-      ],
-      recentSchedulerLogs: schedulerLogs,
+      nextCronRuns: [],
+      recentSchedulerLogs: [],
       recentQstashScheduleLogs: qstashScheduleLogs
-    })
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message || String(e) }, { status: 500 })
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
+  } catch {
+    return NextResponse.json({ error: 'scheduler_debug_unavailable' }, { status: 500 })
   }
 }
