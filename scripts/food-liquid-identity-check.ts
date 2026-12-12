@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import ts from 'typescript'
+import { itemMeasurementUnitOptions } from '../lib/food/serving-measurements'
 
 // Run the actual classifiers, without importing React, server code or credentials.
 function loadSymbols(file: string, names: string[], supplied: Record<string, any> = {}) {
@@ -36,7 +37,8 @@ const shared = loadSymbols('lib/food/measurement-units.ts', [
 const backend = loadSymbols('lib/food-data.ts', ['normalizeFoodText', 'isLikelyLiquidFoodName'])
 const page = loadSymbols('app/food/page.tsx', ['isLikelyLiquidFood'])
 const builder = loadSymbols('app/food/build-meal/MealBuilderClient.tsx', ['isLikelyLiquidItem'])
-const recommended = loadSymbols('components/food/RecommendedIngredientCard.tsx', ['isLikelyLiquidItem'])
+// The recommendation card now uses the shared measurement picker.
+const recommended = (name: string, serving_size?: string) => itemMeasurementUnitOptions({ name, serving_size }).includes('ml')
 
 const classifiers: Array<[string, (name: string, serving?: string) => boolean]> = [
   ['native Add Ingredient', native.context.isLikelyLiquidFood],
@@ -44,7 +46,7 @@ const classifiers: Array<[string, (name: string, serving?: string) => boolean]> 
   ['provider serving mapper', backend.evaluate('isLikelyLiquidFoodName')],
   ['web diary', page.evaluate('isLikelyLiquidFood')],
   ['web meal builder', builder.evaluate('isLikelyLiquidItem')],
-  ['recommended ingredient', recommended.evaluate('isLikelyLiquidItem')],
+  ['recommended ingredient', recommended],
 ]
 for (const [label, classify] of classifiers) {
   for (const name of ['Egg, whole, cooked, hard-boiled', 'Beef steak, grilled', 'Rice, cooked, boiled', 'Broiled chicken', 'Watermelon', 'Milk chocolate bar']) {
