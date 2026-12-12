@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
 
-    // A reviewed voice action identifies one actual account-owned row. It must
+    // A reviewed voice action or refresh cleanup identifies one owned row. It must
     // never expand that selection into the legacy duplicate sweep below.
     if ((body as any)?.exactIdOnly === true) {
       const deleted = await prisma.foodLog.deleteMany({ where: { id, userId: user.id } })
@@ -145,10 +145,13 @@ export async function POST(request: NextRequest) {
                 : undefined,
             ].filter(Boolean) as any,
           },
-          select: { id: true, imageUrl: true, description: true, name: true, createdAt: true, meal: true, category: true, localDate: true },
+          select: { id: true, nutrients: true, imageUrl: true, description: true, name: true, createdAt: true, meal: true, category: true, localDate: true },
         })
 
+        // A second drink with its own water log is never a copy of this one.
+        const waterId = String((existing.nutrients as any)?.__waterLogId || '').trim()
         const filtered = duplicates.filter((row) => {
+          if (String((row.nutrients as any)?.__waterLogId || '').trim() !== waterId) return false
           const rowDesc = normalizeDesc(String(row.description || row.name || ''))
           if (!rowDesc || rowDesc !== targetDesc) return false
           const rowCategory = normalizeMealCategory((row as any)?.meal ?? (row as any)?.category) || 'uncategorized'

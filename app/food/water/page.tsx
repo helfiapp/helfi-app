@@ -112,7 +112,7 @@ function isValidDate(value: string | null | undefined) {
 
 function formatNumber(value: number) {
   if (Number.isInteger(value)) return String(value)
-  return value.toFixed(2).replace(/\.0+$/, '').replace(/(\.[1-9])0$/, '$1')
+  return value.toFixed(3).replace(/\.?0+$/, '')
 }
 
 function formatAmount(entry: WaterEntry) {
@@ -668,7 +668,7 @@ export default function WaterIntakePage() {
       __drinkType: activeDrink,
       __drinkAmount: drinkAmount,
       __drinkUnit: drinkUnit,
-      __drinkAmountMl: Number.isFinite(drinkAmountMl) ? drinkAmountMl : undefined,
+      __drinkAmountMl: Number.isFinite(drinkAmountMl) ? Math.round(drinkAmountMl * 10) / 10 : undefined,
       ...(waterLogId ? { __waterLogId: waterLogId } : {}),
       ...sweetenerMeta,
     }
@@ -712,7 +712,10 @@ export default function WaterIntakePage() {
     setDrinkDetailError(null)
     try {
       const waterEntry = await addEntry(drinkDetail.amount, drinkDetail.unit, activeDrink)
-      if (!waterEntry?.id) throw new Error('missing water log')
+      if (!waterEntry?.id) {
+        setDrinkDetailError('Water intake could not be confirmed. Check the log before trying again.')
+        return
+      }
       await addDrinkFoodLog({
         label: activeDrink,
         drinkAmount: drinkDetail.amount,
@@ -721,7 +724,7 @@ export default function WaterIntakePage() {
       })
       resetDrinkDetail()
     } catch {
-      setDrinkDetailError('Saved water intake, but could not create the drink entry. Please try again.')
+      setDrinkDetailError('Water intake was saved. Check the Food Diary before adding this drink again.')
     } finally {
       setDrinkDetailSaving(false)
     }
@@ -748,6 +751,10 @@ export default function WaterIntakePage() {
     try {
       const sweetenerLabel = `${activeDrink} (${drinkSugarChoice} ${formatNumber(rawAmount)} ${drinkSugarUnit})`
       const waterEntry = await addEntry(drinkDetail.amount, drinkDetail.unit, sweetenerLabel)
+      if (!waterEntry?.id) {
+        setDrinkDetailError('Water intake could not be confirmed. Check the log before trying again.')
+        return
+      }
       await addDrinkFoodLog({
         label: activeDrink,
         sweetenerType: drinkSugarChoice,
@@ -760,7 +767,7 @@ export default function WaterIntakePage() {
       })
       resetDrinkDetail()
     } catch {
-      setDrinkDetailError('Could not save this drink. Please try again.')
+      setDrinkDetailError('Water intake was saved. Check the Food Diary before adding this drink again.')
     } finally {
       setDrinkDetailSaving(false)
     }
@@ -782,6 +789,10 @@ export default function WaterIntakePage() {
         return activeDrink
       })()
       const waterEntry = await addEntry(drinkDetail.amount, drinkDetail.unit, navigationLabel)
+      if (!waterEntry?.id) {
+        setDrinkDetailError('Water intake could not be confirmed. Check the log before trying again.')
+        return
+      }
       const category = sourceCategory || 'uncategorized'
       const amountParam = String(drinkDetail.amount)
       const unitParam = String(drinkDetail.unit || '')
@@ -856,7 +867,7 @@ export default function WaterIntakePage() {
       })
       router.push(`/food?${qs.toString()}`)
     } catch {
-      setDrinkDetailError('Could not save this drink. Please try again.')
+      setDrinkDetailError('Water intake was saved. Check the Food Diary before adding this drink again.')
     } finally {
       setDrinkDetailSaving(false)
     }
@@ -875,7 +886,8 @@ export default function WaterIntakePage() {
 
   const handleCustomAdd = () => {
     if (savingRef.current) return
-    const amount = Number(customAmountInput)
+    const precision = customUnit === 'l' ? 1000 : 100
+    const amount = Math.round(Number(customAmountInput) * precision) / precision
     if (!Number.isFinite(amount) || amount <= 0) {
       if (lastPresetRef.current) {
         setBanner(null)

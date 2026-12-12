@@ -46,3 +46,36 @@ assert.equal(save('one').duplicate,old)
 assert.equal(save('one','dinner').duplicate,undefined)
 assert.equal(save(undefined).duplicate,old)
 console.log('PASS distinct drink IDs, repeat delivery, normal guard, decimal name and volume conversions')
+
+// Run the real web refresh grouping with equal descriptions, calories and times.
+const page = read('app/food/page.tsx')
+const collapse = run(['rows'], `
+  const DUPLICATE_CLEANUP_WINDOW_MS = 120000
+  const normalizedDescription = value => value.toLowerCase()
+  const normalizeCategory = value => value
+  const extractEntryTimestampMs = entry => entry.createdAt
+  const getEntryTotals = entry => entry.nutrition || entry.total
+  const dateKeyForEntry = entry => entry.localDate
+  ${block(page, 'const entryAllowsDuplicate =', 'const markEntryAllowDuplicate')}
+  ${block(page, 'const buildDuplicateItemSignature =', 'const handleDeleteItem =')}
+  return collapseNearDuplicates(rows, '2026-12-12')`)
+const tea = (dbId,link) => ({dbId,description:title,createdAt:10000,meal:'lunch',
+  nutrition:{__waterLogId:link,calories:32},items:[{name:'Tea',calories:32}]})
+const a=tea('a','1'), b=tea('b','2'), c=tea('c','1')
+assert.deepEqual(collapse([a,b]).filtered,[a,b])
+assert.deepEqual(collapse([a,b,c]).duplicates,[c])
+assert.equal(collapse([tea('a'),tea('b')]).duplicates.length,1)
+assert.equal(collapse([a,tea('b')]).duplicates.length,0)
+assert.equal(collapse([a,{...b,total:b.nutrition,nutrition:null}]).duplicates.length,0)
+assert.match(block(page,"if (options?.mode === 'manual' && duplicateCandidates", 'const merged = mergeServerEntries'), /JSON.stringify\(\{ id, exactIdOnly: true \}\)/)
+const del = read('app/api/food-log/delete/route.ts')
+const swept = run(['existing','duplicates'],`
+  const normalizeMealCategory = value => value, targetCategory = 'lunch'
+  const normalizeDesc = value => value, targetDesc = existing.description
+  const targetLocalDate = '', targetMs = 10000, MATCH_WINDOW_MS = 5000
+  ${block(del, 'const waterId =', 'filtered.forEach')}
+  return filtered.map(r=>r.id)`)
+const asLog = row => ({...row,id:row.dbId,nutrients:row.nutrition})
+assert.deepEqual(swept(asLog(a),[a,b,c,tea('d')].map(asLog)),['a','c'])
+assert.deepEqual(swept(asLog(tea('d')),[a,b,c,tea('d')].map(asLog)),['d'])
+console.log('PASS refresh keeps different drink links and limits duplicate cleanup to the selected rows')

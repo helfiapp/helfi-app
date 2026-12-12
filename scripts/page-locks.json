@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T11:00:16.344Z",
+  "generatedAt": "2026-12-12T07:34:42.553Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "46a7aa67b4c42a5252052e8069e58c32fe30317fe052bd0d8e01b8c5be4d838a",
@@ -35,10 +35,10 @@
     "app/food/analysis/page.tsx": "7282663fa2d6b3236c5c966de59e735b9edf9e479b28de4f843747d8f67cdbf4",
     "app/food/build-meal/page.tsx": "b0e3486c8c49c185702d77a3b5de653833289c5b7584494ff8ef82d8ced7893e",
     "app/food/import-recipe/page.tsx": "9c5784c66c83d64c4ed843b2b5fed565c62694d730a3bbae9466746b1575d491",
-    "app/food/page.tsx": "d37d689a68e2220fa0206ed235abdef2b1349ee9425cb4119041451da0227044",
+    "app/food/page.tsx": "c3ad25be15ab25ea7138547043a78006ac6d1b574d9858da428e1bb03ff67fdd",
     "app/food/recommended/explain/page.tsx": "b00096869d0bb7bdab50447f9b5a9e298aa0c5b906289b7d2319ebe5a2d4d7ac",
     "app/food/recommended/page.tsx": "18a09615c9b36a5d7b66537e6082941d776e3c294331b1eb134304486aef588a",
-    "app/food/water/page.tsx": "23f7d4f73f8cf04cf4d6477cf6e10a434081ddb93a4aa201ccaece4bc946b276",
+    "app/food/water/page.tsx": "aaa6911e16c7be5e28e3f6cb1da749077b4f8912b696bab54ca5ba69ee1da118",
     "app/health-journal/page.tsx": "438ef2bd86392a10939627dc9371e166b3168ced0a30087f785d351d867b828e",
     "app/health-tips/history/page.tsx": "da95cc9a878e7c37b3bf12fffdbedbff41ed116fabe2ba83c2017b1e68baa60d",
     "app/health-tips/page.tsx": "3e9ae687a2657e5ee63456dcd9dc6fb288ef3d09b1482806bc544fbbb8a3677f",
