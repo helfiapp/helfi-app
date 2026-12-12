@@ -7,6 +7,8 @@ const { setup } = require('./voice-session-start-check.cjs')
 const ACCOUNT = 'cmcku4yvq000010l6z4ttp0ib'
 const START = Date.parse('2026-10-19T00:30:00Z'), EXPIRY = Date.parse('2026-10-20T00:25:00Z')
 const IDS = ['owner-voice-repair-2026-10-19-allowance-1', 'owner-voice-repair-2026-10-19-allowance-2']
+const DEC_START = Date.parse('2026-12-12T05:05:00Z'), DEC_END = Date.parse('2026-12-13T05:00:00Z')
+const DEC_ID = 'owner-voice-test-2026-12-12-allowance-1'
 const BUDGET = 60000000000n, MINIMUM = 8550000000n
 const copy = value => structuredClone(value)
 function error(code) { return Object.assign(Error(code), { code }) }
@@ -22,13 +24,15 @@ function harness(options = {}, shared = store()) {
   const originalOpen = f.ledger.openVoiceBillingSession, originalReserve = f.ledger.reserveVoiceSessionCost, originalSettle = f.ledger.settleVoiceSessionCost
   f.ledger.registerVoiceOperatorTestBudget = async proof => {
     shared.registrations.push(copy(proof))
-    assert.equal(proof.accountId, ACCOUNT); assert(IDS.includes(proof.authorizationId))
-    assert.equal(proof.fundedUsdMicros, 1000000n); assert.equal(proof.expiresAtMs, EXPIRY)
-    assert.equal(proof.fundingEvidenceId, 'owner-explicit-usd3-total-voice-verification-2026-10-19T0030Z')
+    const december = f.clock >= DEC_START && f.clock < DEC_END
+    assert.equal(proof.accountId, ACCOUNT)
+    assert((december ? [DEC_ID] : IDS).includes(proof.authorizationId))
+    assert.equal(proof.fundedUsdMicros, 1000000n); assert.equal(proof.expiresAtMs, december ? DEC_END : EXPIRY)
+    assert.equal(proof.fundingEvidenceId, december ? 'owner-explicit-usd3-total-photo-and-voice-verification-2026-12-12' : 'owner-explicit-usd3-total-voice-verification-2026-10-19T0030Z')
     assert.equal(proof.fundingConfirmed, true)
     assert(proof.expiresAtMs - f.clock < 86400000)
     let row = shared.lots.get(proof.authorizationId)
-    if (!row) { row = lot(proof.authorizationId); shared.lots.set(proof.authorizationId, row) }
+    if (!row) { row = lot(proof.authorizationId, { expiresAt: new Date(proof.expiresAtMs) }); shared.lots.set(proof.authorizationId, row) }
     return copy(row)
   }
   f.ledger.openVoiceBillingSession = async input => {
@@ -74,6 +78,22 @@ function harness(options = {}, shared = store()) {
 let groups = 0
 async function check(name, work) { await work(); groups++; console.log('PASS ' + name) }
 async function main() {
+  await check('December voice uses only one dollar across retries and concurrent holds', async () => {
+    const shared = store()
+    for (const nowMs of [DEC_START, DEC_START + 60000]) {
+      const f = harness({ nowMs }, shared)
+      assert.equal((await f.run('december-start-' + nowMs)).status, 200)
+      assert.equal(shared.opens.at(-1).operatorFundingId, lot(DEC_ID).id)
+    }
+    const active = shared.lots.get(DEC_ID)
+    assert.equal(active.providerBudgetCostUnits, BUDGET)
+    active.spentCostUnits = BUDGET - active.heldCostUnits - MINIMUM + 1n
+    const f = harness({ nowMs: DEC_START + 120000 }, shared)
+    assert.equal((await f.run()).status, 402)
+    assert.equal(f.calls.posts.length, 0)
+    assert.equal(shared.opens.length, 2)
+    assert.deepEqual(shared.registrations.map(r => r.authorizationId), [DEC_ID, DEC_ID, DEC_ID])
+  })
   await check('exact current authorization uses the first immutable US$1 lot and preserves the expired record', async () => {
     const f = harness(), response = await f.run(), body = await response.json()
     assert.equal(response.status, 200); assert.equal(body.helfiSession.marginBasis, 'operator_test_budget'); assert.equal(body.helfiSession.reservedCredits, 10)
@@ -128,7 +148,7 @@ async function main() {
     }
   })
   await check('customer behavior and authorization time boundaries receive no operator grant', async () => {
-    for (const options of [{ operator: false, nowMs: START }, { nowMs: START - 1 }, { nowMs: EXPIRY }, { nowMs: EXPIRY + 1 }]) {
+    for (const options of [{ operator: false, nowMs: START }, { nowMs: START - 1 }, { nowMs: EXPIRY }, { nowMs: EXPIRY + 1 }, { operator: false, nowMs: DEC_START }, { nowMs: DEC_START - 1 }, { nowMs: DEC_END }]) {
       const f = harness({ ...options, refuseCustomer: true }); assert.equal((await f.run()).status, 402)
       assert.equal(f.shared.registrations.length, 0); assert.equal(f.calls.posts.length, 0); assert.equal(f.shared.opens[0].operatorFundingId, undefined)
     }
