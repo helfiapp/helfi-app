@@ -22,6 +22,33 @@ async function clocked(work){const keys=['Date','setTimeout','clearTimeout','Nex
 let groups=0
 async function check(name,work){prep.normal.reset();const names=['searchLocalFoods','searchCustomFoodMacros','searchDiaryFoods','searchDiaryFoodServings'],prior=Object.fromEntries(names.map(n=>[n,ctx[n]])),findMany=ctx.prisma.foodLibraryItem.findMany,reads=[];let rows=copy(fixture.rows),custom=[];const prisma={foodLibraryItem:{findMany:async args=>{reads.push(args);return rows.filter(r=>matches(r,args.where)).slice(0,args.take??100)}}};ctx.prisma.foodLibraryItem.findMany=prisma.foodLibraryItem.findMany;const search=searchFixture(prisma);Object.assign(ctx,{searchLocalFoods:search,searchCustomFoodMacros:async()=>custom,searchDiaryFoods:async()=>{throw Error('Unexpected supplier search')},searchDiaryFoodServings:async()=>{throw Error('Unexpected supplier detail')}});try{await work({reads,search,rows:v=>{rows=v},custom:v=>{custom=v}});groups++;console.log('PASS '+name)}finally{Object.assign(ctx,prior);ctx.prisma.foodLibraryItem.findMany=findMany}}
 async function main(){
+ await check('single counted meal preserves its stated preparation, source portion, calories and reviewed identity',async()=>{
+  const f=runtime(),values={name:'Hard boiled eggs',meal:'lunch',localDate:'2026-10-19',ingredients:[{name:'egg',quantity:2,unit:'each',size:'large'}]}
+  const command={type:'plan',steps:[{id:'lunch',operation:'food.diary.create',values}]},initial=copy(command)
+  const step=(await f.handle(command)).steps[0]
+  assert.equal(step.status,'review',JSON.stringify(step.clarification));assert.equal(f.calls.post,0)
+  assert.deepEqual(command,initial);assert.deepEqual(copy(step.values),initial.steps[0].values)
+  const food=step.prepared.data.normal.normalDraft.food,source=food.items[0].__voiceSourceFood
+  assert.equal(source.id,'173424');assert.equal(source.__sourcePortion.portionId,92500)
+  assert.equal(source.__sourcePortion.gramWeight,50);assert.equal(source.ml,null)
+  assert.equal(source.calories,77.5);assert.equal(food.nutrition.calories,155)
+  assert.equal(food.nutrition.protein_g,12.58);assert.equal(food.meal,'lunch')
+  assert.match(step.prepared.summary,/2 each large Hard boiled eggs/);assert.match(step.prepared.summary,/155 kcal/)
+  const confirm={type:'confirm',reviewId:step.reviewId}
+  assert.equal((await f.handle(confirm)).steps[0].status,'completed')
+  await f.handle(confirm);assert.equal(f.calls.post,1)
+  assert.deepEqual(copy(f.h.state().food[0].items[0].__voiceSourceFood),copy(source))
+ })
+ await check('a generic, different, missing-size or conflicted egg cannot silently take the recorded large portion',async()=>{
+  const request={name:'hard boiled egg',quantity:2,unit:'each',size:'large',requireRecordedPortion:true}
+  for(const change of [{name:'egg'},{name:'fried egg'},{name:'soft boiled egg'},{size:undefined},{size:'medium'}]){
+   const scope=ctx.createVoiceFoodLookupScope(6000)
+   try{assert.equal(await ctx.findRecordedOrdinaryVoiceFood({...request,...change},scope),null)}finally{scope.close()}
+  }
+  const egg=row(173424)
+  assert.equal(recorded.verifiedUsdaRecordedPortionOptions({...egg,name:fried.name}).length,0)
+  assert.equal(recorded.verifiedUsdaRecordedPortionOptions({...egg,calories:null}).length,0)
+ })
  await check('real single-word page contains custards then incomplete whites and hides cooked whole eggs',async f=>{const first=await f.search('egg',{pageSize:20,sources:['usda_foundation','usda_sr_legacy']});assert.equal(first.length,20);assert.equal(first[0].id,'168772');assert(first.some(r=>r.calories===null));assert(!first.some(r=>r.id==='173423'));for(const id of [168772,168787,168773,172104,173462])assert.equal(ctx.voiceOrdinaryIdentityMatches('egg',normalized(row(id))),false);assert.equal(fried.name,'Egg, whole, cooked, fried')})
  await check('real alphabetic serving order reproduces missing cup when slow first detail consumes remaining deadline',async()=>clocked(async c=>{const ids=[],scope=ctx.createVoiceFoodLookupScope(6000);await c.advance(3000);ctx.searchDiaryFoods=async()=>({ok:true,json:async()=>({items:[normalized(row(171881)),normalized(coffee)]})});let release;ctx.searchDiaryFoodServings=req=>{const id=new URL(req.url).searchParams.get('id');ids.push(id);return id==='171881'?new Promise(resolve=>{release=resolve}):Promise.resolve({ok:true,json:async()=>({options:recorded.verifiedUsdaRecordedPortionOptions(coffee)})})};const pending=ctx.findOrdinaryVoiceFood({name:'brewed black coffee',quantity:1,unit:'cup',requireRecordedPortion:true},'AU',['brewed coffee'],scope);await tick();assert.deepEqual(ids,['171881']);await c.advance(3000);assert.equal(await pending,null);release({ok:true,json:async()=>({options:[]})});await tick();assert.deepEqual(ids,['171881']);scope.close()}))
  await check('actual100g coffee has no invented cup; actual cited portion resolves237g with genuine zero nutrients',async()=>{const source=normalized(coffee),request={name:'brewed black coffee',quantity:1,unit:'cup',requireRecordedPortion:true};assert.equal(ctx.requestedIngredientBasis(request,source),null);const options=recorded.verifiedUsdaRecordedPortionOptions(coffee),cup=options.find(o=>o.__sourcePortion?.portionId===89520);assert.equal(cup.grams,237);assert.equal(cup.__sourcePortion.gramWeight,237);assert.equal(cup.calories,2.37);assert.equal(cup.carbs_g,0);assert.equal(cup.fiber_g,0);const found=await ctx.findFoodIngredient(request.name,'AU',request);assert.equal(found.id,'171890');assert.equal(found.name,coffee.name);assert.equal(ctx.requestedIngredientBasis(request,found).ratio,2.37);assert.equal(found.fiber_g,0)})
