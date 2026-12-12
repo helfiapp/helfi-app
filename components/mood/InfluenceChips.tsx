@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 type CustomIcon = {
   type: 'badge' | 'image'
@@ -24,10 +24,10 @@ const BADGE_COLORS = [
   '#E8F5E9',
   '#E3F2FD',
   '#FCE4EC',
-  '#FFF3E0',
-  '#E8EAF6',
+  '#E7F3ED',
+  '#E9EFF2',
   '#E0F7FA',
-  '#F3E5F5',
+  '#E6F1EA',
   '#F1F8E9',
 ] as const
 
@@ -152,6 +152,7 @@ export default function InfluenceChips({
 }) {
   const [adding, setAdding] = useState(false)
   const [custom, setCustom] = useState('')
+  const group = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [customIcons, setCustomIcons] = useState<Record<string, CustomIcon>>({})
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
@@ -163,6 +164,11 @@ export default function InfluenceChips({
       const flag = sessionStorage.getItem('moodInfluencesExpanded')
       if (flag === '1') {
         setExpanded(true)
+        let details = group.current?.closest('details')
+        while (details) {
+          details.open = true
+          details = details.parentElement?.closest('details')
+        }
         sessionStorage.removeItem('moodInfluencesExpanded')
       }
     } catch {}
@@ -311,9 +317,9 @@ export default function InfluenceChips({
   }, [pendingIcon, custom])
 
   return (
-    <div className="w-full">
-      <div className="flex items-center justify-between mb-4 px-1">
-        <h3 className="text-base font-bold text-slate-800 dark:text-white">What’s affecting you?</h3>
+    <div ref={group} className="w-full">
+      <div className="flex flex-wrap items-center gap-2 justify-between mb-4 px-1">
+        <h3 className="text-base font-bold text-slate-800 dark:text-white">Choose any activities</h3>
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
@@ -324,22 +330,22 @@ export default function InfluenceChips({
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-y-6 gap-x-4 px-1 pb-2">
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 pb-2">
         {tiles.map((item) => {
           const isSelected = selected.has(normalize(item.label))
           return (
+            <div key={item.id} className="relative">
             <button
-              key={item.id}
               type="button"
               onClick={() => toggle(item.label)}
-              className="flex flex-col items-center gap-2 group"
+              className="flex w-full flex-col items-center gap-1 group"
               aria-pressed={isSelected}
             >
               <div
                 className={[
                   'relative p-1 rounded-full transition-all duration-200',
                   isSelected
-                    ? 'ring-2 ring-helfi-green ring-offset-2 ring-offset-[#f8f9fa] dark:ring-offset-gray-900'
+                    ? 'bg-[#E8F5EB]'
                     : 'hover:bg-black/5 dark:hover:bg-white/5',
                 ].join(' ')}
               >
@@ -348,11 +354,11 @@ export default function InfluenceChips({
                     src={item.imageUrl}
                     alt={item.label}
                     loading="lazy"
-                    className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white dark:bg-gray-800 object-contain p-2"
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white dark:bg-gray-800 object-contain p-2"
                   />
                 ) : (
                   <div
-                    className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-slate-200 dark:border-gray-700 flex items-center justify-center"
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full border border-slate-200 dark:border-gray-700 flex items-center justify-center"
                     style={{ backgroundColor: item.badgeColor || '#ffffff' }}
                   >
                     {item.badgeMark ? (
@@ -365,6 +371,24 @@ export default function InfluenceChips({
                   </div>
                 )}
 
+                {isSelected && (
+                  <div className="absolute -bottom-1 -right-1 bg-[#267245] text-white rounded-full p-0.5 border-2 border-[#f8f9fa] dark:border-gray-900">
+                    <span className="material-symbols-outlined" style={{ fontSize: 16, fontWeight: 700, display: 'block' }}>
+                      check
+                    </span>
+                  </div>
+                )}
+              </div>
+              <p
+                className={
+                  isSelected
+                    ? 'text-slate-900 dark:text-white break-words max-w-full text-xs font-semibold leading-normal text-center'
+                    : 'text-slate-500 dark:text-gray-400 break-words max-w-full text-xs font-medium leading-normal text-center group-hover:text-helfi-green transition-colors'
+                }
+              >
+                {item.label}
+              </p>
+            </button>
                 {item.isCustom && (
                   <button
                     type="button"
@@ -379,24 +403,7 @@ export default function InfluenceChips({
                   </button>
                 )}
 
-                {isSelected && (
-                  <div className="absolute -bottom-1 -right-1 bg-helfi-green text-[#0b2b10] rounded-full p-0.5 border-2 border-[#f8f9fa] dark:border-gray-900">
-                    <span className="material-symbols-outlined" style={{ fontSize: 16, fontWeight: 700, display: 'block' }}>
-                      check
-                    </span>
-                  </div>
-                )}
-              </div>
-              <p
-                className={
-                  isSelected
-                    ? 'text-slate-900 dark:text-white text-sm font-semibold leading-normal text-center'
-                    : 'text-slate-500 dark:text-gray-400 text-sm font-medium leading-normal text-center group-hover:text-helfi-green transition-colors'
-                }
-              >
-                {item.label}
-              </p>
-            </button>
+            </div>
           )
         })}
 
@@ -407,7 +414,7 @@ export default function InfluenceChips({
           aria-label="Add your own"
         >
           <div className="relative p-1 rounded-full transition-all duration-200 hover:bg-black/5 dark:hover:bg-white/5">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-50 dark:bg-gray-800 border border-dashed border-slate-300 dark:border-gray-600 flex items-center justify-center">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-slate-50 dark:bg-gray-800 border border-dashed border-slate-300 dark:border-gray-600 flex items-center justify-center">
               <span className="material-symbols-outlined text-[34px] text-slate-400">add</span>
             </div>
           </div>
