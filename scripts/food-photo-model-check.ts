@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { foodNumberOrNull, hasCoreFoodNutrition } from '../lib/food/openfoodfacts'
 import { DEFAULT_UNIT_GRAMS } from '../lib/food/measurement-units'
 import fs from 'node:fs'
 import vm from 'node:vm'
@@ -36,17 +37,23 @@ async function main() {
   // Execute the actual route adapter, rather than a copy of its routing logic.
   const routeText = fs.readFileSync('app/api/analyze-food/route.ts', 'utf8')
   const ast = ts.createSourceFile('route.ts', routeText, ts.ScriptTarget.Latest, true)
-  const coverageHelpers = new Set(['normalizeComponentName', 'cleanComponentLabel', 'normalizeComponentList', 'extractComponentsFromDelimitedText', 'extractComponentsFromAnalysis', 'itemsCoverComponentList'])
+  const coverageHelpers = new Set(['normalizeComponentName', 'cleanComponentLabel', 'normalizeComponentList', 'extractComponentsFromDelimitedText', 'extractComponentsFromAnalysis', 'itemsCoverComponentList',
+    'hasCardReadyNutrition', 'itemsCanCreateCards', 'looksLikeSingleGenericItem', 'looksLikeMultiIngredientSummary',
+    'harmonizeDiscretePortionItems', 'extractExplicitPieceCount', 'replaceWordNumbers', 'stripWeightPhrases', 'DISCRETE_PIECE_KEYWORDS', 'hasWeightUnitText', 'computeTotalsFromItems', 'sanitizeStructuredItems', 'looksLikeNonFoodArtifact', 'deriveCaloriesFromMacros'])
   const coverageDeclarations: string[] = []
+  let lowCalorieGuard: ts.IfStatement | undefined
+  let finalCardGuard: ts.IfStatement | undefined
   let finalCoverageGuard: ts.IfStatement | undefined
   function collectCoverage(node: ts.Node) {
     if (ts.isVariableDeclaration(node) && coverageHelpers.has(node.name.getText(ast))) coverageDeclarations.push('const ' + node.getText(ast) + ';')
     if (ts.isIfStatement(node) && node.thenStatement.getText(ast).includes("code: 'FOOD_COMPONENTS_MISSING'")) finalCoverageGuard = node
+    if (ts.isIfStatement(node) && node.thenStatement.getText(ast).includes("code: 'CARD_READY_ITEMS_MISSING'")) finalCardGuard = node
+    if (ts.isIfStatement(node) && node.thenStatement.getText(ast).includes('running consistency repair pass')) lowCalorieGuard = node
     ts.forEachChild(node, collectCoverage)
   }
   collectCoverage(ast)
   assert.equal(coverageDeclarations.length, coverageHelpers.size)
-  const coverageContext: any = { NextResponse: { json: (body: any, options: any) => ({ ...body, status: options.status }) } }
+  const coverageContext: any = { foodNumberOrNull, hasCoreFoodNutrition, console: { error: () => {} }, NextResponse: { json: (body: any, options: any) => ({ ...body, status: options.status }) } }
   vm.createContext(coverageContext)
   vm.runInContext(ts.transpileModule(coverageDeclarations.join('\n') + '\nthis.extract = extractComponentsFromAnalysis; this.normalize = normalizeComponentList; this.covers = itemsCoverComponentList;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, coverageContext)
   // Exact preserved description from the signed Android failure. The model
@@ -74,6 +81,55 @@ async function main() {
     assert.equal(coverageContext.guard(), null, 'existing text and label modes keep their behavior')
   }
   console.log('PASS: actual server extraction retains the recorded almond component, detects partial results and rejects missing-component photos before payment.')
+  assert.ok(finalCardGuard && finalCardGuard.getStart(ast) < chargePosition)
+  vm.runInContext(ts.transpileModule('this.checkPhoto = () => {' + finalCardGuard.getText(ast) + '; return null; };' +
+    'this.normalizePhoto = items => sanitizeStructuredItems(items, true); this.burger = harmonizeDiscretePortionItems;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, coverageContext)
+  const bun = { name: 'Plain bun', serving_size: '1 bun (50 g)', servings: 1, calories: 150, protein_g: 5, carbs_g: 28, fat_g: 3 }
+  assert.ok(!routeText.includes('ensureBurgerComponents('), 'do not add a second burger correction pass')
+  const result = coverageContext.burger([bun])
+  assert.equal(result.items.length, 1, 'a bun cannot silently add beef, bacon or other ingredients')
+  assert.equal(result.total.calories, 150)
+  const smallPatty = { ...bun, name: 'Beef patty', serving_size: '1 patty (60 g)', calories: 130, protein_g: 11, carbs_g: 0, fat_g: 8 }
+  const twice = coverageContext.burger([{ ...smallPatty, servings: 2 }])
+  assert.equal(twice.total.calories, 260)
+  assert.equal(twice.items[0].customGramsPerServing, undefined, 'keep the stated 60 g')
+  assert.equal(twice.items[0].piecesPerServing, 1)
+  for (const name of ['Beef patties', 'Vegetable patties']) {
+    const pair = coverageContext.burger([{ ...smallPatty, name, serving_size: '2 patties (105 g)', calories: 240 }])
+    assert.equal(pair.items[0].piecesPerServing, 2)
+    assert.equal(pair.items[0].customGramsPerServing, undefined)
+    assert.equal(pair.total.calories, 240, 'the total for two small patties is already complete')
+    assert.equal(pair.total.protein_g, 11)
+    assert.equal(pair.total.fat_g, 8)
+  }
+  const unknown = coverageContext.burger([{ name: 'Beef patty', serving_size: '1 patty', servings: 2 }])
+  assert.equal(unknown.items[0].customGramsPerServing, 115)
+  assert.equal(unknown.total.calories, 500, 'apply missing beef defaults once per patty')
+  assert.equal(coverageContext.burger([{ ...smallPatty, serving_size: '75 g' }]).items[0].piecesPerServing, undefined)
+  assert.equal(coverageContext.burger([smallPatty], { applyWeightDefaults: false }).total.calories, 130)
+  const lettuce = { ...bun, name: 'Lettuce', serving_size: '10 g', calories: 2, protein_g: 0.1, carbs_g: 0.3, fat_g: 0 }
+  const photo = (fields: object) => {
+    coverageContext.isImageAnalysis = true
+    coverageContext.resp = { items: coverageContext.normalizePhoto([lettuce, { ...bun, ...fields }]) }
+    return coverageContext.checkPhoto()
+  }
+  assert.equal(photo({ calories: null }), null)
+  assert.equal(coverageContext.resp.items[1].calories, 159, 'use all three reported macros once')
+  assert.equal(photo({ calories: 0 }), null)
+  assert.equal(coverageContext.resp.items[1].calories, 0, 'declared zero must be preserved')
+  for (const invalid of [{ calories: null, fat_g: null }, { calories: -1 }, { protein_g: '' }, { fat_g: false }, { servings: 0 }, { servings: null }]) {
+    assert.equal(photo(invalid).code, 'CARD_READY_ITEMS_MISSING', 'never accept missing or invalid values as zero')
+  }
+  assert.ok(lowCalorieGuard)
+  vm.runInContext(ts.transpileModule('this.shouldRetry = () => ' + lowCalorieGuard.expression.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, coverageContext)
+  Object.assign(coverageContext, { hasFriedCue: false, totalCalories: 152, minTotalWithCue: 180, listedComponents: ['Lettuce', 'Plain bun'], resp: { items: [lettuce, bun] } })
+  assert.equal(coverageContext.shouldRetry(), false, 'a complete light meal does not need an extra vision pass')
+  coverageContext.hasFriedCue = true
+  assert.equal(coverageContext.shouldRetry(), true, 'preserve the check for fried food estimates')
+  coverageContext.resp.items = [lettuce, { ...bun, nutritionProvenance: { status: 'database-assisted-estimate' } }]
+  assert.equal(coverageContext.shouldRetry(), false, 'do not replace matched food records with another estimate')
+  assert.ok(!routeText.includes('buildCardReadyEmergencyFallback'), 'a failed photo repair must never divide a total between invented cards')
+  console.log('PASS: plain bun, missing photo calories, declared zero and rejection of incomplete meals before charging.')
   let declaration: ts.VariableDeclaration | undefined
   function visit(node: ts.Node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(ast) === 'runOpenAICompletion') declaration = node

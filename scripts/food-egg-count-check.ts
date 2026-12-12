@@ -7,7 +7,7 @@ import { normalizeDiscreteItems } from '../lib/food-normalization'
 
 // Run the real route's pure portion helpers without loading its server, keys or AI client.
 const source = ts.createSourceFile('route.ts', fs.readFileSync('app/api/analyze-food/route.ts', 'utf8'), ts.ScriptTarget.Latest, true)
-const wanted = new Set(['EGG_KEYWORDS', 'DISCRETE_PIECE_KEYWORDS', 'replaceWordNumbers', 'stripWeightPhrases', 'extractExplicitPieceCount', 'parseServingWeight', 'computeTotalsFromItems', 'harmonizeDiscretePortionItems', 'enforceEggCountFromAnalysis'])
+const wanted = new Set(['EGG_KEYWORDS', 'DISCRETE_PIECE_KEYWORDS', 'replaceWordNumbers', 'stripWeightPhrases', 'hasWeightUnitText', 'extractExplicitPieceCount', 'parseServingWeight', 'computeTotalsFromItems', 'harmonizeDiscretePortionItems', 'enforceEggCountFromAnalysis'])
 const declarations = source.statements.filter(ts.isVariableStatement).filter(statement => statement.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && wanted.has(declaration.name.text))).map(statement => statement.getText(source))
 assert.equal(declarations.length, wanted.size, 'all real route helpers must be present')
 const context: any = { foodNumberOrNull }
