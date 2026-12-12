@@ -1,3 +1,6 @@
+## Photo ingredient and calorie accuracy, 12 December 2026
+A bun alone must never add meat or toppings. Preserve recorded zero calories. Only derive a missing estimate from complete known macros. Reject incomplete photo items before charging and never invent a split of total calories. Keep matched database foods during light meal checks. Run check:food-photo-model and check:food-provenance. Previous stable release ba670856, 27 November 2026.
+
 ## Preserve native voice presentation pin meaning —27November2026
 
 The existing voice-credit-settlement fixture hashes JSX plus top-level constants. Accepted17second startup changes that hash despite byte-identical JSX. Keep its new expected19ab9479c9c44c79933ee9a254073e3cefaac1f3267b82d4d23905346aac8751 only with the exact reviewed17second source; allFood/credit/confirmation assertions remain intact. Private ASTproof compares every JSX element and constant and allows only the actual deadline replacement. This is a pin refresh, not a design or financial change.
