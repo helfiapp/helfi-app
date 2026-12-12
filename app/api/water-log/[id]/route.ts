@@ -24,12 +24,13 @@ function normalizeUnit(value: unknown): string | null {
   return null
 }
 
-function normalizeAmount(value: unknown): number | null {
+function normalizeAmount(value: unknown, unit: string | null): number | null {
   const n = Number(value)
   if (!Number.isFinite(n)) return null
   if (n <= 0) return null
   if (n > 10000) return null
-  return Math.round(n * 100) / 100
+  const precision = unit === 'l' ? 1000 : 100
+  return Math.round(n * precision) / precision
 }
 
 function normalizeLabel(value: unknown): string | null {
@@ -221,8 +222,8 @@ export async function PATCH(req: NextRequest, context: { params: { id?: string }
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 })
 
   const body = await req.json().catch(() => ({} as any))
-  const amount = normalizeAmount(body?.amount)
   const unit = normalizeUnit(body?.unit)
+  const amount = normalizeAmount(body?.amount, unit)
   if (amount == null || !unit) {
     return NextResponse.json({ error: 'Amount and unit are required' }, { status: 400 })
   }
@@ -238,7 +239,7 @@ export async function PATCH(req: NextRequest, context: { params: { id?: string }
     return NextResponse.json({ error: 'Invalid createdAt value' }, { status: 400 })
   }
   const amountMl = toMl(amount, unit)
-  if (!Number.isFinite(amountMl) || amountMl > 10000) return NextResponse.json({ error: 'Drink amount is outside the safe logging range.' }, { status: 400 })
+  if (!Number.isFinite(amountMl) || amountMl <= 0 || amountMl > 10000) return NextResponse.json({ error: 'Drink amount is outside the safe logging range.' }, { status: 400 })
 
   const data: any = {
     amount,
