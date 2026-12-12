@@ -1,47 +1,51 @@
 'use client'
 
-import React from 'react'
+import { moodArt, moodReaction } from '@/native/src/components/moodArt'
 
-function mouthPath(level: number) {
-  // 1..7 where 1 is very low and 7 is very high
-  if (level <= 2) return 'M10 19c2.5-2 5.5-2 8 0' // frown
-  if (level === 3) return 'M10 18c2-1.2 6-1.2 8 0' // slight frown
-  if (level === 4) return 'M10 17.5h8' // neutral
-  if (level === 5) return 'M10 17c2 1.2 6 1.2 8 0' // slight smile
-  return 'M10 16c2.5 2 5.5 2 8 0' // smile
-}
-
-export default function MoodFaceIcon({
-  level,
-  selected,
-}: {
+export default function MoodFaceIcon({ level, size = 36, animated = false }: {
   level: number
+  size?: number
+  animated?: boolean
   selected?: boolean
 }) {
+  const face = moodArt(level)
+  const drawing = (
+      <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" className={animated ? 'helfi-mood-pop' : undefined}>
+        <path d={face.shape} fill={face.fill} />
+        <path d="M39 25Q44 21 52 22" fill="none" stroke="white" opacity={0.48} strokeWidth={5} strokeLinecap="round" />
+        <ellipse cx="22" cy="60" rx="7" ry="4" fill={face.ink} opacity={0.12} />
+        <ellipse cx="78" cy="60" rx="7" ry="4" fill={face.ink} opacity={0.12} />
+        {face.detail && <path d={face.detail} stroke={face.ink} fill="none" strokeWidth={3.4} strokeLinecap="round" />}
+        <path d={face.eyes} stroke={face.ink} fill={face.stars ? face.ink : 'none'} strokeWidth={face.stars ? 2 : 6} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={face.mouth} stroke={face.ink} fill={face.open ? face.ink : 'none'} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+  )
+  if (!animated) return drawing
+  const { lift, tilt, duration, accent, marks } = moodReaction(level)
   return (
-    <svg
-      viewBox="0 0 32 32"
-      className="w-9 h-9"
-      aria-hidden="true"
-    >
-      <circle
-        cx="16"
-        cy="16"
-        r="13"
-        fill="currentColor"
-        opacity={selected ? 0.18 : 0.12}
-      />
-      <circle cx="12.5" cy="13.5" r="1.2" fill="currentColor" opacity={selected ? 0.9 : 0.7} />
-      <circle cx="19.5" cy="13.5" r="1.2" fill="currentColor" opacity={selected ? 0.9 : 0.7} />
-      <path
-        d={mouthPath(level)}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        opacity={selected ? 0.95 : 0.8}
-      />
-    </svg>
+    <span key={level} aria-hidden="true" style={{ display: 'grid', placeItems: 'center', position: 'relative', width: 180, height: size }}>
+      <style>{`
+        @keyframes helfiMoodPop {
+          0% { transform: scale(.9) }
+          32% { transform: translateY(${lift}px) rotate(${tilt}deg) scale(1.06) }
+          64% { transform: rotate(${-tilt / 2}deg) scale(.98) }
+          100% { transform: none }
+        }
+        @keyframes helfiMoodMarks {
+          0% { transform: scale(.65); opacity: 0 }
+          32% { opacity: 1 }
+          64% { opacity: .8 }
+          100% { transform: scale(1.1); opacity: 0 }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .helfi-mood-pop { animation: helfiMoodPop ${duration}ms linear }
+          .helfi-mood-marks { animation: helfiMoodMarks ${duration}ms linear }
+        }
+      `}</style>
+      <svg className="helfi-mood-marks" width="180" height="96" viewBox="0 0 180 96" opacity="0" style={{ position: 'absolute' }}>
+        <path d={marks} stroke={accent} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" fill={level >= 6 ? accent : 'none'} />
+      </svg>
+      {drawing}
+    </span>
   )
 }
-

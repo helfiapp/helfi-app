@@ -1,67 +1,25 @@
 'use client'
 
-import React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { Cog6ToothIcon } from '@heroicons/react/24/outline'
 
 export default function MoodTabs() {
   const pathname = usePathname()
-  const isCheckIn = pathname === '/mood'
-  const isHistory = pathname === '/mood/history'
-  const isJournal = pathname === '/mood/journal'
-  const isPrefs = pathname === '/mood/preferences'
-
   return (
-    <div className="max-w-3xl mx-auto px-4 pt-4">
-      <div className="bg-white dark:bg-gray-800 rounded-t-xl border-b border-gray-200 dark:border-gray-700">
-        <div className="flex items-center justify-end px-2 pt-2">
-          <Link
-            href="/mood/preferences"
-            className={`px-3 py-1 rounded-full border text-xs font-semibold transition-colors ${
-              isPrefs
-                ? 'border-helfi-green text-helfi-green'
-                : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100'
-            }`}
-            aria-label="Preferences"
-          >
-            <span className="material-symbols-outlined align-middle text-[18px]">settings</span>
+    <nav aria-label="Mood diary" className="max-w-3xl mx-auto px-3 sm:px-4 pt-4 flex items-center gap-2">
+      <div className="grid grid-cols-3 rounded-2xl bg-[#E6EFE9] dark:bg-gray-800 p-1 flex-1">
+        {[['/mood', 'Check-in'], ['/mood/history', 'History'], ['/mood/journal', 'Journal']].map(([href, label]) => (
+          <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined}
+            className="flex items-center justify-center rounded-xl min-h-11 whitespace-nowrap text-sm font-semibold text-[#49655A] dark:text-gray-200 aria-[current=page]:bg-white aria-[current=page]:text-[#267245] hover:text-[#267245] dark:hover:text-green-400">
+            {label}
           </Link>
-        </div>
-        <div className="px-1 pb-1">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            <Link
-              href="/mood"
-              className={`flex-shrink-0 px-4 py-3 text-center font-medium whitespace-nowrap transition-colors ${
-                isCheckIn
-                  ? 'text-helfi-green border-b-2 border-helfi-green'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-            >
-              Check‑in
-            </Link>
-            <Link
-              href="/mood/history"
-              className={`flex-shrink-0 px-4 py-3 text-center font-medium whitespace-nowrap transition-colors ${
-                isHistory
-                  ? 'text-helfi-green border-b-2 border-helfi-green'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-            >
-              History
-            </Link>
-            <Link
-              href="/mood/journal"
-              className={`flex-shrink-0 px-4 py-3 text-center font-medium whitespace-nowrap transition-colors ${
-                isJournal
-                  ? 'text-helfi-green border-b-2 border-helfi-green'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-            >
-              Journal
-            </Link>
-          </div>
-        </div>
+        ))}
       </div>
-    </div>
+      <Link href="/mood/preferences" aria-label="Mood preferences" aria-current={pathname === '/mood/preferences' ? 'page' : undefined}
+        className="grid place-items-center bg-white rounded-2xl h-12 w-12 text-[#267245] hover:bg-green-50 aria-[current=page]:bg-[#267245] aria-[current=page]:text-white">
+        <Cog6ToothIcon className="w-6 h-6" />
+      </Link>
+    </nav>
   )
 }

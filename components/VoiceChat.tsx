@@ -3,7 +3,7 @@
 import { FormEvent, KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
-import { useSession, signOut } from 'next-auth/react'
+import { useSession, signOut, getSession } from 'next-auth/react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { formatChatContent } from '@/lib/chatFormatting'
@@ -856,6 +856,69 @@ const parseFoodAssistantResponse = (
 }
 // PROTECTED: FOOD_CHAT_PARSE_AND_FALLBACK END
 
+type DiaryReview = {
+  id: string
+  actorId: string
+  localDate: string
+  timeZone: string
+  selectedLocalDate?: string
+  draft?: { assistantPlan: { reviewId: string }; summary: string }
+  operation?: string
+  message?: string
+  charged?: number
+  savedDate?: string
+  uncertain?: boolean
+}
+
+async function requestDiaryReview(entry: DiaryReview, action: 'prepare' | 'save' | 'cancel', text: string, signal: AbortSignal): Promise<DiaryReview | null> {
+  const { id, actorId, localDate, timeZone, selectedLocalDate, draft } = entry
+  const saving = action === 'save'
+  if (entry.savedDate || entry.uncertain || (saving && (!draft || text.trim())) || (action === 'prepare' && !text.trim())) throw Error('Check the current entry first.')
+  const headers = { 'Content-Type': 'application/json', 'x-helfi-voice-capabilities': 'general-assistant-v1' }
+  if (action === 'cancel') {
+    await fetch('/api/native/assistant', { method: 'POST', headers, signal, body: JSON.stringify({
+      sessionId: id, localDate, timeZone, channel: 'typed', text: '', command: { type: 'stop' }, controlId: 'stop',
+    }) })
+    return null
+  }
+  // Dictation only prepares a review. A short answer such as "yes" must never
+  // be sent as a standalone confirmation of the previous draft.
+  const transcript = (entry.message ? 'Update my draft for review only. ' : 'Prepare one diary entry for review only. ') + text.trim()
+  const res = await fetch(saving ? '/api/native/voice-assistant/confirm' : '/api/native/voice-assistant', {
+    method: 'POST', headers, signal,
+    body: JSON.stringify(saving ? { draft } : { assistantSessionId: id, localDate, selectedLocalDate, timeZone, transcript, aiConsentGranted: true }),
+  })
+  const data = await res.json().catch(() => null)
+  const view = data?.assistant, next = data?.draft
+  if (!res.ok || !data?.success) {
+    if (res.status === 402) throw Error('Logging needs a subscription or purchased credits. Please check Billing.')
+    throw Error('Helfi could not verify this request. Check your diary before trying again.')
+  }
+  if (next?.action !== 'assistant_plan' || next?.assistantPlan?.sessionId !== id || next.autoSave !== false ||
+      !next.reviewToken || typeof next.summary !== 'string' || !next.summary.trim() ||
+      (view && (view.actorId !== actorId || view.id !== id || !Array.isArray(view.steps)))) throw Error('Please reopen your diary to check this entry.')
+  const writes = view?.steps.filter((step: any) => step.kind === 'write') ?? []
+  const step = writes[0]
+  if (writes.length > 1 || (step && !['food.diary.create', 'food.recipe.log', 'exercise.create'].includes(step.operation))) {
+    throw Error('Please log one meal or one exercise at a time.')
+  }
+  const charged = (entry.charged || 0) + (Number.isFinite(data.chargedCredits) ? data.chargedCredits : 0)
+  if (saving) {
+    if (step?.status === 'needs_details' && !next.canConfirm) return { ...entry, charged, message: next.summary, draft: undefined }
+    const receipt = step?.completion
+    if (step?.status !== 'completed' || step.operation !== entry.operation || step.confirmedReviewId !== draft!.assistantPlan.reviewId ||
+        receipt?.saved !== true || receipt.verified !== true || receipt.status !== 'completed' || receipt.actorId !== actorId || receipt.operation !== step.operation ||
+        !receipt.completionId || receipt.completionId !== step.completionId || !isIsoDate(receipt.localDate)) {
+      throw Error('Check your diary before repeating this entry.')
+    }
+    return { ...entry, draft: undefined, charged, savedDate: receipt.localDate, message: 'Saved to your diary.\n' + draft!.summary }
+  }
+  if (step && !['review', 'needs_details', 'pending'].includes(step.status)) throw Error('Please check your diary before continuing.')
+  if (next.canConfirm && (next.canConfirm !== true || step?.status !== 'review' || !step.review?.id || step.review.id !== next.assistantPlan.reviewId ||
+      step.review.summary !== next.summary)) throw Error('Please ask for a new review.')
+  return { ...entry, charged, operation: step?.operation, message: next.summary, draft: next.canConfirm ? next : undefined }
+}
+
 export default function VoiceChat({
   context,
   onCostEstimate,
@@ -1202,8 +1265,78 @@ export default function VoiceChat({
     }
   }
 
+  const { data: diaryAccount } = useSession()
+  const diaryActor = diaryAccount?.user?.id
+  const [diary, setDiary] = useState<DiaryReview | null>(null)
+  const [diaryBusy, setDiaryBusy] = useState(false)
+  const diaryRequest = useRef<AbortController | null>(null)
+  const diaryActive = !!diary && diary.actorId === diaryActor
+  const diaryDone = diary?.savedDate || diary?.uncertain
+
+  useEffect(() => {
+    setDiary(null)
+    setDiaryBusy(false)
+    return () => {
+      diaryRequest.current?.abort()
+      diaryRequest.current = null
+    }
+  }, [diaryActor, currentThreadId, entryContext, selectedDate])
+
+  function openDiary() {
+    if (!diaryActor || loading || isListening || pendingPhotos.length || pendingBarcodeContext) return
+    setError(null)
+    setDiary({ id: crypto.randomUUID(), actorId: diaryActor, localDate: buildTodayIso(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      selectedLocalDate: isIsoDate(selectedDate || '') ? selectedDate : undefined })
+    textareaRef.current?.focus()
+  }
+
+  async function sendDiary(action: 'prepare' | 'save' | 'cancel') {
+    if (!diary || !diaryActive || diaryRequest.current || isListening || loading) return
+    setError(null)
+    if (action === 'cancel') {
+      setDiary(null)
+      setInput('')
+      if (!diaryDone) void requestDiaryReview(diary, 'cancel', '', new AbortController().signal).catch(() => {})
+      return
+    }
+    if (diaryDone || (action === 'prepare' ? !input.trim() : !diary.draft || !!input.trim())) return
+    const controller = new AbortController()
+    diaryRequest.current = controller
+    setDiaryBusy(true)
+    try {
+      const consent = await hasSavedAiConsent()
+      if (controller.signal.aborted) return
+      if ((await getSession())?.user?.id !== diary.actorId) throw Error('Please sign back in to the same account.')
+      if (controller.signal.aborted) return
+      if (!consent) {
+        setShowAiConsent(true)
+        setError('After allowing AI help, tap the button again to continue.')
+        return
+      }
+      const result = await requestDiaryReview(diary, action, input, controller.signal)
+      if (controller.signal.aborted) return
+      setDiary(result)
+      setInput('')
+      window.dispatchEvent(new Event('credits:refresh'))
+    } catch (error) {
+      if (controller.signal.aborted) return
+      // A failed correction invalidates the old review. A lost save response
+      // must never offer a second submission as if the first one failed.
+      setDiary({ ...diary, draft: undefined, message: undefined, uncertain: action === 'save' })
+      setError(action === 'save' ? 'Helfi could not confirm the save. Check your diary before repeating it.'
+        : error instanceof Error ? error.message : 'Please check your diary and try again.')
+    } finally {
+      if (diaryRequest.current === controller) {
+        diaryRequest.current = null
+        setDiaryBusy(false)
+      }
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (diaryActive) return sendDiary('prepare')
     await sendChatMessage(input)
   }
 
@@ -3204,7 +3337,33 @@ export default function VoiceChat({
                   </button>
                 </div>
               )}
-              {(estimatedCost !== null || lastChargedCost !== null) && (
+              {!context && !isNativeWebView && !isFoodEntry && !historyMode && diaryActor && !pendingPhotos.length && !pendingBarcodeContext && (
+                diaryActive && diary ? (
+                  <div className="mb-3 rounded-2xl bg-green-50 p-3 text-sm text-gray-900">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong>{diary.savedDate ? 'Entry saved' : diary.draft ? 'Review your entry' : 'Log food or exercise'}</strong>
+                      <button type="button" disabled={diaryBusy || isListening} className="min-h-10 px-3 font-semibold text-[#267245] disabled:opacity-50" onClick={() => void sendDiary('cancel')}>
+                        {diaryDone ? 'Done' : 'Cancel'}
+                      </button>
+                    </div>
+                    <div role="status" className="max-h-[28dvh] overflow-auto whitespace-pre-wrap break-words">
+                      {diaryBusy ? 'Checking your entry…' : diary.message || (!diaryDone && 'Try “I walked 3 kilometres” or “Log one KFC Zinger Burger for lunch”.')}
+                    </div>
+                    {diaryDone ? (
+                      <Link className="mt-2 inline-block font-semibold text-[#267245] underline" href={diary.savedDate ? `/food?date=${diary.savedDate}` : '/food'}>Check diary</Link>
+                    ) : (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <span>{diary.draft ? 'Speak or type a correction, or save this entry.' : 'Review before saving.'}</span>
+                        {diary.draft && <button type="button" disabled={diaryBusy || isListening || !!input.trim()} className="min-h-11 rounded-xl bg-[#267245] px-4 font-semibold text-white disabled:opacity-50" onClick={() => void sendDiary('save')}>Save entry</button>}
+                      </div>
+                    )}
+                    <div className="mt-1 text-xs text-gray-700">{diary.charged ? `Charged ${diary.charged} credits` : 'Separate from chat. New requests use 3 or more paid credits.'}</div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={openDiary} disabled={loading || isListening} className="mb-2 min-h-10 rounded-xl bg-green-50 px-3 text-sm font-semibold text-[#267245] hover:bg-green-100 disabled:opacity-50">Log food or exercise</button>
+                )
+              )}
+              {!diaryActive && (estimatedCost !== null || lastChargedCost !== null) && (
                 <div className="flex flex-wrap gap-4 text-[13px] md:text-[11px] text-gray-500 mb-3">
                   {estimatedChatCost !== null && (
                     <span>
@@ -3280,7 +3439,7 @@ export default function VoiceChat({
                   <button
                     type="button"
                     onClick={openPhotoMenu}
-                    disabled={loading || isListening}
+                    disabled={loading || isListening || diaryActive}
                     className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50"
                     aria-label="Add photo or scan barcode"
                   >
@@ -3292,7 +3451,8 @@ export default function VoiceChat({
                       value={input}
                       onChange={(event) => setInput(event.target.value)}
                       onKeyDown={onComposerKeyDown}
-                      placeholder="Ask anything"
+                      readOnly={diaryBusy || !!diaryDone}
+                      placeholder={diaryActive ? (diaryDone ? 'Tap Done to return to chat' : diary?.message ? 'Answer or correct the entry' : 'Describe your meal or exercise') : 'Ask anything'}
                       rows={1}
                       className="max-h-[200px] min-h-[56px] w-full resize-none bg-transparent pl-5 pr-24 py-[14px] text-[18px] md:text-[16px] text-black placeholder-gray-500 focus:outline-none border-none focus:ring-0"
                     />
@@ -3301,7 +3461,7 @@ export default function VoiceChat({
                         <button
                           type="button"
                           onClick={isListening ? stopListening : startListening}
-                          disabled={loading}
+                          disabled={loading || diaryBusy || !!diaryDone}
                           className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
                             isListening
                               ? 'bg-red-500 text-white'
@@ -3314,9 +3474,9 @@ export default function VoiceChat({
                       )}
                       <button
                         type="submit"
-                        disabled={loading || isListening || (!input.trim() && pendingPhotos.length === 0)}
+                        disabled={loading || isListening || diaryBusy || !!diaryDone || (!input.trim() && pendingPhotos.length === 0)}
                         className="flex h-10 w-10 items-center justify-center rounded-full bg-black text-white hover:bg-gray-800 disabled:bg-gray-300 disabled:text-gray-500 transition-all shadow-sm"
-                        aria-label="Send message"
+                        aria-label={diaryActive ? 'Review entry' : 'Send message'}
                       >
                         <span className="material-symbols-outlined" style={{ fontSize: 18 }}>arrow_upward</span>
                       </button>

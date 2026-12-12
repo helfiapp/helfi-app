@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import PageHeader from '@/components/PageHeader'
+import MoodFaceIcon from '@/components/mood/MoodFaceIcon'
+import { useSession } from 'next-auth/react'
 import MoodPicker from '@/components/mood/MoodPicker'
 import IntensitySlider from '@/components/mood/IntensitySlider'
 import InfluenceChips from '@/components/mood/InfluenceChips'
@@ -11,7 +13,6 @@ import MoodTabs from '@/components/mood/MoodTabs'
 import MoodTagChips from '@/components/mood/MoodTagChips'
 import InsightsBottomNav from '@/app/insights/InsightsBottomNav'
 import { ArrowTrendingUpIcon, BeakerIcon, BoltIcon, MoonIcon, SparklesIcon } from '@heroicons/react/24/outline'
-import { useSession } from 'next-auth/react'
 
 type ContextResponse = {
   localDate: string
@@ -69,7 +70,7 @@ function chooseSuggestedAction(params: {
     return {
       kind: 'walk',
       title: 'Do a 5-minute walk',
-      detail: 'A short walk can quickly lift energy and mood.',
+      detail: 'If you like, take a short walk somewhere familiar.',
     }
   }
 
@@ -77,19 +78,62 @@ function chooseSuggestedAction(params: {
     return {
       kind: 'journal',
       title: 'Capture what worked today',
-      detail: 'Write 2 lines so you can repeat this good day.',
+      detail: 'What made this moment special?',
     }
   }
 
   return {
     kind: 'hydrate',
     title: 'Drink a glass of water now',
-    detail: 'Hydration helps keep mood and focus steadier.',
+    detail: 'Take a quiet moment for yourself.',
   }
 }
 
+function MoodWeek({ today }: { today: string }) {
+  const [entries, setEntries] = useState<{ localDate: string; mood: number }[] | null>(null)
+  const dates = useMemo(() => Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today + 'T12:00:00Z')
+    date.setUTCDate(date.getUTCDate() - 6 + index)
+    return date.toISOString().slice(0, 10)
+  }), [today])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(`/api/mood/entries?start=${dates[0]}&end=${today}`, { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.ok ? response.json() : null)
+      .then(result => {
+        if (!controller.signal.aborted && Array.isArray(result?.entries)) setEntries(result.entries)
+      }).catch(() => {})
+    return () => controller.abort()
+  }, [dates, today])
+
+  if (!entries) return null
+  return (
+    <section className="mt-4 rounded-[22px] bg-white dark:bg-gray-800 px-3 py-4 text-[#142F25] dark:text-gray-100">
+      <div className="flex items-center justify-between gap-2 px-2">
+        <h3 className="font-semibold">Last 7 days</h3>
+        <span className="text-sm">{entries.length} check-in{entries.length === 1 ? '' : 's'}</span>
+      </div>
+      <div className="mt-3 grid grid-cols-7">
+        {dates.map(date => {
+          const moods = entries.filter(entry => entry.localDate.slice(0, 10) === date)
+          const average = moods.length ? moods.reduce((sum, entry) => sum + Number(entry.mood), 0) / moods.length : null
+          return (
+            <div key={date} className={`flex flex-col items-center gap-2 rounded-xl py-2 text-xs ${date === today ? 'bg-[#E8F5EB] text-[#267245]' : ''}`}>
+              <span>{new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' })}</span>
+              {average ? <MoodFaceIcon level={Math.round(average)} size={24} /> : <span className="h-6 flex items-center">—</span>}
+              <span className="sr-only">{average ? `Average mood ${average.toFixed(1)} of 7` : 'No entry'}</span>
+              <strong>{Number(date.slice(-2))}</strong>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 export default function MoodCheckInPage() {
-  const { data: session } = useSession()
+  const {data: session} = useSession()
   const [mood, setMood] = useState<number | null>(null)
   const [tags, setTags] = useState<string[]>([])
   const [feelings, setFeelings] = useState<string[]>([])
@@ -154,7 +198,7 @@ export default function MoodCheckInPage() {
   }, [localDate])
 
   const save = async () => {
-    if (mood == null) return
+    if (mood == null || saving || banner?.type === 'success') return
     setSaving(true)
     setBanner(null)
     const pendingId =
@@ -168,7 +212,7 @@ export default function MoodCheckInPage() {
           mood,
           tags,
           note,
-          localDate,
+          localDate: localDateToday(),
           notificationId: pendingId || undefined,
           context: {
             localHour: new Date().getHours(),
@@ -226,20 +270,14 @@ export default function MoodCheckInPage() {
     [mood, intensityPercent, tags, feelings]
   )
 
-  const firstName = (() => {
-    const raw = String(session?.user?.name || '').trim()
-    if (!raw) return ''
-    return raw.split(' ')[0] || raw
-  })()
-
   return (
-    <div className="min-h-screen bg-[#f8f9fa] dark:bg-gray-900 pb-28">
-      <PageHeader title="Mood Tracker" backHref="/more" />
+    <div className="min-h-screen bg-[#F5F9F6] dark:bg-gray-900 pb-28">
+      <PageHeader title="Mood Diary" backHref="/more" />
       <MoodTabs />
 
-      <main className="max-w-3xl mx-auto px-4 pt-6 pb-32 md:pb-6">
+      <main className="max-w-3xl mx-auto px-3 sm:px-4 pt-4">
         {banner && (
-          <div
+          <div role="status"
             className={[
               'mb-4 rounded-xl border px-4 py-3 text-sm',
               banner.type === 'success'
@@ -251,35 +289,47 @@ export default function MoodCheckInPage() {
           </div>
         )}
 
-        <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-sm p-6 border border-slate-100 dark:border-gray-700">
-          <div className="mb-6 text-center px-2">
-            <h1 className="tracking-tight text-[30px] sm:text-[32px] font-bold leading-tight text-slate-800 dark:text-white">
-              How are you feeling{firstName ? `, ${firstName}` : ''}?
-            </h1>
-            <p className="text-slate-500 dark:text-gray-300 text-base font-medium leading-normal mt-2">
-              Pick the face that matches your vibe.
-            </p>
+        <MoodPicker value={mood} onChange={setMood} />
+        <details className="mt-3 rounded-2xl bg-white dark:bg-gray-800 px-4 sm:px-6 divide-y divide-[#E4EDE7] dark:divide-gray-700">
+          <summary className="cursor-pointer py-4 font-semibold text-[#267245] dark:text-green-300">
+            {note || tags.length || feelings.length ? 'Review your details' : 'Add a note or details'}
+          </summary>
+          <div className="py-4">
+            <div className="text-sm font-bold text-slate-800 dark:text-white">Note (optional)</div>
+            <textarea
+              aria-label="Mood note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={3}
+              maxLength={600}
+              placeholder="Write a quick note…"
+              className="mt-3 w-full rounded-2xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-4 focus:ring-helfi-green/10"
+            />
+            <div className="mt-1 text-xs text-slate-400 dark:text-gray-400">
+              {note.length}/600
+            </div>
           </div>
 
-          <MoodPicker value={mood} onChange={setMood} />
+          <details className="py-4">
+            <summary className="cursor-pointer font-semibold text-[#142F25] dark:text-white">
+              How would you describe it? {feelings.length ? `(${feelings.length})` : ''}
+            </summary>
+            <div className="mt-4 space-y-4">
+              <IntensitySlider value={intensityPercent} onChange={setIntensityPercent} />
 
-          <div className="mt-6">
-            <IntensitySlider value={intensityPercent} onChange={setIntensityPercent} />
-          </div>
-
-          <div className="mt-6">
-            <MoodTagChips value={feelings} onChange={setFeelings} title="Emotions (optional)" />
-          </div>
-
-          <div className="mt-8">
-            <InfluenceChips value={tags} onChange={setTags} />
-          </div>
-
-          <div className="mt-8">
-            <details className="mt-2">
-              <summary className="cursor-pointer select-none text-base font-bold text-slate-800 dark:text-white px-1">
-                Optional details
-              </summary>
+              <MoodTagChips value={feelings} onChange={setFeelings} title="Choose any feelings" />
+            </div>
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-semibold text-[#142F25] dark:text-white">
+              What affected your mood? {tags.length ? `(${tags.length})` : ''}
+            </summary>
+            <div className="mt-4"><InfluenceChips value={tags} onChange={setTags} /></div>
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-semibold text-[#142F25] dark:text-white">
+              Health details
+            </summary>
               <div className="mt-4 space-y-3">
                 <ExpandableContextRow
                   label="Energy"
@@ -343,62 +393,28 @@ export default function MoodCheckInPage() {
                   <FivePointScale label="Activity level" value={physicalActivity} onChange={setPhysicalActivity} />
                 </ExpandableContextRow>
 
-                <div className="px-1">
-                  <div className="text-sm font-bold text-slate-800 dark:text-white">Note (optional)</div>
-                  <textarea
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    rows={3}
-                    maxLength={600}
-                    placeholder="Write a quick note…"
-                    className="mt-3 w-full rounded-2xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-4 focus:ring-helfi-green/10"
-                  />
-                  <div className="mt-1 text-xs text-slate-400 dark:text-gray-400">
-                    {note.length}/600
-                  </div>
-                </div>
               </div>
-            </details>
+          </details>
+        </details>
+        <button
+          type="button"
+          onClick={save}
+          disabled={mood == null || saving || banner?.type === 'success'}
+          className="mt-3 w-full min-h-[52px] rounded-2xl bg-[#267245] text-base font-semibold text-white hover:bg-[#1C5836] disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {saving ? 'Saving…' : 'Save mood'}
+        </button>
 
-            <div className="mt-4 text-xs text-slate-500 dark:text-gray-400 px-1">
-              Mood is required. Everything else is optional.
-            </div>
+        {session?.user?.id && <MoodWeek key={session.user.id} today={localDate} />}
+        <p className="mt-3 px-2 text-sm text-[#49655A] dark:text-gray-300">Just a mood is enough. All details are optional.</p>
+        {mood && (
+          <aside className="mt-4 rounded-2xl bg-[#E8F5EB] px-5 py-4 text-[#142F25]">
+            <h3 className="font-semibold">{suggestedAction.title}</h3>
+            <p className="mt-1 text-sm">{suggestedAction.detail}</p>
+          </aside>
+        )}
 
-            <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Next best step</div>
-              <div className="mt-1 text-sm font-bold text-emerald-900">{suggestedAction.title}</div>
-              <div className="mt-1 text-xs text-emerald-800">{suggestedAction.detail}</div>
-            </div>
-
-            <div className="hidden md:block mt-6">
-              <button
-                type="button"
-                onClick={save}
-                disabled={mood == null || saving}
-                className="w-full bg-helfi-green hover:bg-helfi-green-dark active:scale-[0.98] text-white text-lg font-bold py-4 rounded-2xl shadow-lg shadow-green-200/60 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {saving ? 'Saving…' : 'Log Mood'}
-                <span className="material-symbols-outlined text-[24px]">arrow_forward</span>
-              </button>
-            </div>
-          </div>
-        </div>
       </main>
-
-      <div className="md:hidden fixed bottom-20 left-0 right-0 p-4 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-gray-900 dark:via-gray-900/90 pt-10 z-40">
-        <div className="max-w-3xl mx-auto px-4">
-          <button
-            type="button"
-            onClick={save}
-            disabled={mood == null || saving}
-            className="w-full bg-helfi-green hover:bg-helfi-green-dark active:scale-[0.98] text-white text-lg font-bold py-4 rounded-2xl shadow-lg shadow-green-200/60 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {saving ? 'Saving…' : 'Log Mood'}
-            <span className="material-symbols-outlined text-[24px]">arrow_forward</span>
-          </button>
-        </div>
-      </div>
-
       <InsightsBottomNav />
     </div>
   )

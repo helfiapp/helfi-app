@@ -1,10 +1,11 @@
 'use client'
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import PageHeader from '@/components/PageHeader'
 import MoodTabs from '@/components/mood/MoodTabs'
 import MoodTrendGraph from '@/components/mood/MoodTrendGraph'
-import { emojiForMoodValue } from '@/components/mood/moodScale'
+import MoodFaceIcon from '@/components/mood/MoodFaceIcon'
+import { MOOD_FACE_OPTIONS } from '@/components/mood/moodScale'
 import MoodPieChart from '@/components/mood/MoodPieChart'
 import InsightsBottomNav from '@/app/insights/InsightsBottomNav'
 
@@ -63,7 +64,7 @@ function parseLocalDate(localDate: string) {
 function shiftDays(localDate: string, deltaDays: number) {
   const d = parseLocalDate(localDate)
   d.setUTCDate(d.getUTCDate() + deltaDays)
-  return asDateString(d)
+  return d.toISOString().slice(0, 10)
 }
 
 function daysBetweenInclusive(start: string, end: string) {
@@ -85,22 +86,22 @@ function moodSummaryFromAverage(avg: number) {
 
 function dotColorForAvg(avg: number | null) {
   if (avg == null) return 'bg-gray-300 dark:bg-gray-600'
-  if (avg >= 5) return 'bg-green-400'
-  if (avg >= 3.5) return 'bg-yellow-400'
-  return 'bg-red-400'
+  if (avg >= 5) return 'bg-[#359464]'
+  if (avg >= 3.5) return 'bg-[#687E91]'
+  return 'bg-[#BD4960]'
 }
 
 function firstDayOfMonth(localDate: string) {
   const d = parseLocalDate(localDate)
   d.setUTCDate(1)
-  return asDateString(d)
+  return d.toISOString().slice(0, 10)
 }
 
 function lastDayOfMonth(localDate: string) {
   const d = parseLocalDate(localDate)
   d.setUTCMonth(d.getUTCMonth() + 1)
   d.setUTCDate(0)
-  return asDateString(d)
+  return d.toISOString().slice(0, 10)
 }
 
 function mondayIndexFromUtcDate(localDate: string) {
@@ -129,7 +130,7 @@ function entryDayKey(entry: MoodEntry) {
 
 function monthLabelFromDate(localDate: string) {
   const d = parseLocalDate(localDate)
-  return d.toLocaleDateString(undefined, { month: 'short' })
+  return d.toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })
 }
 
 function actionDetails(kind: SuggestedActionKind) {
@@ -168,13 +169,13 @@ export default function MoodHistoryPage() {
   const [yearAverageMap, setYearAverageMap] = useState<Map<string, number>>(new Map())
   const [streakDays, setStreakDays] = useState<number>(0)
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({})
-  const [recentEntries, setRecentEntries] = useState<MoodEntry[]>([])
+  const [revision, setRevision] = useState(0)
   const [showAllEntries, setShowAllEntries] = useState(false)
   const [openEntryMenu, setOpenEntryMenu] = useState<string | null>(null)
   const [savedAction, setSavedAction] = useState<SuggestedActionKind | null>(null)
   const [breathingActive, setBreathingActive] = useState(false)
   const [breathingSecondsLeft, setBreathingSecondsLeft] = useState(60)
-  const weekScrollRef = useRef<HTMLDivElement | null>(null)
+  const [query, setQuery] = useState('')
 
   const [banner, setBanner] = useState<string | null>(null)
   useEffect(() => {
@@ -234,7 +235,7 @@ export default function MoodHistoryPage() {
     const range = (() => {
       if (timeframe === 'day') {
         const base = selectedDay || today
-        return { start: shiftDays(base, -6), end: base }
+        return { start: base, end: base }
       }
       if (timeframe === 'week') return { start: shiftDays(today, -6), end: today }
       if (timeframe === 'month') return { start: shiftDays(today, -29), end: today }
@@ -242,20 +243,9 @@ export default function MoodHistoryPage() {
     })()
 
     const load = async () => {
-      let hasCache = false
-      try {
-        const cacheKey = `moodHistoryCache:${range.start}:${range.end}`
-        const cachedRaw = sessionStorage.getItem(cacheKey)
-        if (cachedRaw) {
-          const cached = JSON.parse(cachedRaw)
-          if (Array.isArray(cached?.entries)) {
-            setEntries(cached.entries)
-            hasCache = true
-          }
-        }
-      } catch {}
-
-      setLoading(!hasCache)
+      setLoading(true)
+      setTrendPct(null)
+      setEntries([])
       setError(null)
       try {
         const curRes = await fetch(`/api/mood/entries?start=${range.start}&end=${range.end}`, { cache: 'no-store' as any })
@@ -263,12 +253,6 @@ export default function MoodHistoryPage() {
         const cur = (await curRes.json()) as EntriesResponse
         if (ignore) return
         setEntries(Array.isArray(cur.entries) ? cur.entries : [])
-        try {
-          const cacheKey = `moodHistoryCache:${range.start}:${range.end}`
-          sessionStorage.setItem(cacheKey, JSON.stringify({ entries: cur.entries, cachedAt: Date.now() }))
-        } catch {}
-        if (!ignore) setLoading(false)
-
         const days = daysBetweenInclusive(range.start, range.end)
         const prev = {
           start: shiftDays(range.start, -days),
@@ -301,29 +285,12 @@ export default function MoodHistoryPage() {
       } catch (e: any) {
         if (!ignore) setError(e?.message || 'Failed to load history')
       } finally {
-        if (!ignore && !hasCache) setLoading(false)
+        if (!ignore) setLoading(false)
       }
     }
     load()
     return () => { ignore = true }
-  }, [timeframe, selectedDay])
-
-  useEffect(() => {
-    let ignore = false
-    const today = asDateString(new Date())
-    const start = shiftDays(today, -6)
-    const end = today
-    const loadRecent = async () => {
-      try {
-        const res = await fetch(`/api/mood/entries?start=${start}&end=${end}`, { cache: 'no-store' as any })
-        if (!res.ok) return
-        const j = (await res.json()) as EntriesResponse
-        if (!ignore) setRecentEntries(Array.isArray(j.entries) ? j.entries : [])
-      } catch {}
-    }
-    loadRecent()
-    return () => { ignore = true }
-  }, [entries])
+  }, [timeframe, selectedDay, revision])
 
   useEffect(() => {
     let ignore = false
@@ -369,18 +336,9 @@ export default function MoodHistoryPage() {
     }
     loadStreak()
     return () => { ignore = true }
-  }, [])
+  }, [revision])
 
-  const chartEntries = useMemo(() => {
-    if (timeframe !== 'day' && timeframe !== 'week') return entries
-    if (timeframe === 'day' && selectedDay) return entries
-    if (recentEntries.length === 0) return entries
-    const merged = new Map<string, MoodEntry>()
-    for (const entry of entries) merged.set(entry.id, entry)
-    for (const entry of recentEntries) merged.set(entry.id, entry)
-    return Array.from(merged.values())
-  }, [entries, recentEntries, timeframe, selectedDay])
-
+  const chartEntries = entries
   const points = useMemo(() => {
     const xs = chartEntries
       .slice()
@@ -414,54 +372,14 @@ export default function MoodHistoryPage() {
     })
   }, [chartEntries, timeframe, selectedDay])
 
-  const weekSummaryPoints = useMemo(() => {
-    if (timeframe !== 'week') return []
-    return daySeries.map((day) => {
-      const counts = new Map<number, number>()
-      for (const point of day.points) {
-        const value = Number(point.mood)
-        if (!Number.isFinite(value)) continue
-        counts.set(value, (counts.get(value) || 0) + 1)
-      }
-      let topMood: number | null = null
-      let topCount = -1
-      counts.forEach((count, mood) => {
-        if (count > topCount) {
-          topCount = count
-          topMood = mood
-        } else if (count === topCount && topMood != null && mood > topMood) {
-          topMood = mood
-        }
-      })
-      const stamp = new Date(`${day.day}T12:00:00`)
-      return {
-        timestamp: Number.isNaN(stamp.getTime()) ? `${day.day}T12:00:00` : stamp.toISOString(),
-        mood: topMood,
-        label: day.label,
-      }
-    })
-  }, [daySeries, timeframe])
-
-  useEffect(() => {
-    if (timeframe !== 'week' && timeframe !== 'day') return
-    if (loading) return
-    const el = weekScrollRef.current
-    if (!el) return
-    const scrollToEnd = () => {
-      const target = Math.max(0, el.scrollWidth - el.clientWidth)
-      el.scrollLeft = target
-    }
-    requestAnimationFrame(() => {
-      scrollToEnd()
-      setTimeout(scrollToEnd, 160)
-      setTimeout(scrollToEnd, 320)
-    })
-  }, [timeframe, daySeries.length, loading])
+  const weekSummaryPoints = useMemo(() => daySeries.map(({ day, points, label }) => ({
+    timestamp: new Date(`${day}T12:00:00`).toISOString(),
+    mood: points.length ? points.reduce((sum, point) => sum + point.mood, 0) / points.length : null,
+    label,
+  })), [daySeries])
 
   const recentGroups = useMemo(() => {
-    const source = timeframe === 'day'
-      ? (recentEntries.length ? recentEntries : chartEntries)
-      : chartEntries
+    const source = chartEntries
     const sorted = source
       .slice()
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
@@ -480,7 +398,7 @@ export default function MoodHistoryPage() {
       day,
       entries: (map.get(day) || []).slice().sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()),
     }))
-  }, [chartEntries, recentEntries, timeframe])
+  }, [chartEntries])
 
   const formatTime = (ts: any) => {
     try {
@@ -535,8 +453,13 @@ export default function MoodHistoryPage() {
 
   const topMoodValue = (topMood as any)?.mood as number | null
   const topMoodCount = (topMood as any)?.n as number | null
-  const entriesToRender = showAllEntries ? entries.slice(0, 12) : entries.slice(0, 5)
-  const hasMoreEntries = entries.length > 5
+  const filtered = entries.filter(entry => {
+    const feelings = safeTags(safeContext(entry.context).feelings)
+    return [entry.note, entryDayKey(entry), MOOD_FACE_OPTIONS[entry.mood - 1]?.label, ...safeTags(entry.tags), ...feelings]
+      .join(' ').toLowerCase().includes(query.trim().toLowerCase())
+  })
+  const entriesToRender = showAllEntries ? filtered : filtered.slice(0, 5)
+  const hasMoreEntries = filtered.length > 5
 
   const monthGrid = useMemo(() => {
     const today = asDateString(new Date())
@@ -557,10 +480,10 @@ export default function MoodHistoryPage() {
     const months: Array<{ key: string; label: string; cells: any[] }> = []
     const now = new Date()
     for (let i = 11; i >= 0; i--) {
-      const monthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))
-      const monthStart = asDateString(monthDate)
+      const monthDate = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 1))
+      const monthStart = monthDate.toISOString().slice(0, 10)
       const monthEndDate = new Date(Date.UTC(monthDate.getUTCFullYear(), monthDate.getUTCMonth() + 1, 0))
-      const monthEnd = asDateString(monthEndDate)
+      const monthEnd = monthEndDate.toISOString().slice(0, 10)
       const daysInMonth = Number(monthEnd.slice(8, 10))
       const pad = mondayIndexFromUtcDate(monthStart)
       const cells: any[] = []
@@ -582,7 +505,7 @@ export default function MoodHistoryPage() {
     const summary = [
       `Helfi mood summary (${timeframe})`,
       overallAverage == null ? 'Average mood: no data yet' : `Average mood: ${overallAverage.toFixed(1)} / 7`,
-      topMoodValue == null ? 'Top mood: no data yet' : `Top mood: ${emojiForMoodValue(topMoodValue)} (${topMoodCount || 0} times)`,
+      topMoodValue == null ? 'Top mood: no data yet' : `Top mood: ${MOOD_FACE_OPTIONS[topMoodValue - 1]?.label} (${topMoodCount || 0} times)`,
       `Current streak: ${streakDays} day${streakDays === 1 ? '' : 's'}`,
     ].join('\n')
 
@@ -633,7 +556,7 @@ export default function MoodHistoryPage() {
     }
     const applyUpdate = (item: MoodEntry) => item.id === entry.id ? { ...item, mood, note } : item
     setEntries((current) => current.map(applyUpdate))
-    setRecentEntries((current) => current.map(applyUpdate))
+    setRevision(v => v + 1)
     clearMoodHistoryCache()
     setOpenEntryMenu(null)
     setBanner('Mood check-in updated.')
@@ -651,18 +574,18 @@ export default function MoodHistoryPage() {
       return
     }
     setEntries((current) => current.filter((item) => item.id !== entry.id))
-    setRecentEntries((current) => current.filter((item) => item.id !== entry.id))
+    setRevision(v => v + 1)
     clearMoodHistoryCache()
     setOpenEntryMenu(null)
     setBanner('Mood check-in deleted.')
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 pb-24">
-      <PageHeader title="Mood" backHref="/mood" />
+    <div className="min-h-screen bg-[#F5F9F6] dark:bg-gray-900 pb-24">
+      <PageHeader title="Mood Diary" backHref="/mood" />
       <MoodTabs />
 
-      <main className="max-w-3xl mx-auto px-4 py-6">
+      <main className="max-w-3xl mx-auto px-3 sm:px-4 py-4">
         {banner && (
           <div className="mb-4 rounded-xl border border-green-200 bg-green-50 text-green-800 px-4 py-3 text-sm">
             {banner}
@@ -684,7 +607,7 @@ export default function MoodHistoryPage() {
                   }}
                   className="rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-2"
                 >
-                  {breathingActive ? `Reset running: ${breathingSecondsLeft}s` : 'Start 60s breathing'}
+                  {breathingActive ? `${breathingSecondsLeft % 10 === 0 || breathingSecondsLeft % 10 > 6 ? 'Breathe in' : 'Breathe out'} · ${breathingSecondsLeft}s` : 'Start breathing guide'}
                 </button>
                 {breathingActive && (
                   <button
@@ -704,30 +627,56 @@ export default function MoodHistoryPage() {
         )}
 
         <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 p-4">
-          <div className="flex h-12 w-full items-center justify-between rounded-full bg-white dark:bg-gray-800 p-1.5 shadow-sm border border-gray-100 dark:border-gray-700">
+          <div className="flex h-[52px] w-full items-center justify-between rounded-2xl bg-[#E8F5EB] dark:bg-gray-900 p-1">
             {(['day', 'week', 'month', 'year'] as const).map((t) => {
               const active = timeframe === t
               const label = t === 'day' ? 'Day' : t[0].toUpperCase() + t.slice(1)
               return (
                 <button
                   key={t}
+                  aria-pressed={active}
                   type="button"
                   onClick={() => {
                     setTimeframe(t)
                     if (t !== 'day') setSelectedDay(null)
                   }}
-                  className="relative flex flex-1 h-full items-center justify-center rounded-full transition-all"
+                  className="relative flex flex-1 h-full items-center justify-center rounded-xl motion-safe:transition-all"
                 >
                   <span className={`z-10 text-sm font-semibold ${active ? 'text-white' : 'text-gray-600 dark:text-gray-300'}`}>
                     {label}
                   </span>
-                  <span className={`absolute inset-0 rounded-full bg-helfi-green transition-all duration-300 ${active ? 'opacity-100 scale-100' : 'opacity-0 scale-95'}`} />
+                  <span className={`absolute inset-0 rounded-xl bg-[#267245] motion-safe:transition-all duration-300 ${active ? 'opacity-100 scale-100' : 'opacity-0 scale-95'}`} />
                 </button>
               )
             })}
           </div>
 
-          <div className="mt-3 flex items-center justify-end gap-2">
+          {timeframe === 'day' && (
+            <input type="date" aria-label="Day to review" value={selectedDay || asDateString(new Date())} max={asDateString(new Date())}
+              onChange={event => setSelectedDay(event.target.value || null)}
+              className="mt-3 w-full min-h-11 rounded-xl border border-gray-200 px-3 dark:bg-gray-900" />
+          )}
+          {timeframe === 'week' && !loading && !error && (
+            <div className="mt-4 grid grid-cols-7">
+              {daySeries.map(({day, points}) => {
+                const avg = dailyAverages.get(day)
+                const date = new Date(`${day}T12:00:00`)
+                return (
+                  <button key={day} type="button" onClick={() => {setSelectedDay(day); setTimeframe('day')}}
+                    aria-label={`${day}, ${points.length} check-ins${avg == null ? '' : ', average ' + avg.toFixed(1)}`}
+                    className="flex flex-col items-center gap-1 py-2 rounded-xl hover:bg-[#E8F5EB] dark:hover:bg-gray-700 text-xs text-[#49655A] dark:text-gray-200">
+                    <span>{date.toLocaleDateString(undefined, {weekday: 'short'})}</span>
+                    {avg == null ? <span className="h-8 flex items-center">—</span> : <MoodFaceIcon level={Math.round(avg)} size={32} />}
+                    <strong>{date.getDate()}</strong>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-sm text-[#49655A] dark:text-gray-200">
+              {entries.length} check-in{entries.length === 1 ? '' : 's'}{overallAverage != null && ` · ${overallAverage.toFixed(1)} / 7`}
+            </span>
             <button
               type="button"
               onClick={handleShareSummary}
@@ -738,19 +687,19 @@ export default function MoodHistoryPage() {
           </div>
 
           <div className="mt-4">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center flex-wrap gap-3 justify-between mb-4">
               <div className="flex flex-col gap-1">
                 <h3 className="text-gray-500 dark:text-gray-300 text-sm font-bold uppercase tracking-wider">
                   {chartMode === 'pie' ? 'Mood Breakdown' : 'Mood Wave'}
                 </h3>
                 <div className="flex items-baseline gap-2 flex-wrap">
-                  <p className="text-3xl font-bold tracking-tight text-gray-900 dark:text-white">
+                  <p className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
                     {overallAverage == null ? 'No data yet' : moodSummaryFromAverage(overallAverage)}
                   </p>
                   {trendPct != null && (
                     <span className="inline-flex items-center gap-1 text-helfi-green text-sm font-bold bg-helfi-green/10 px-2 py-0.5 rounded-full">
-                      <span className="material-symbols-outlined text-sm leading-none">trending_up</span>
-                      {Math.abs(trendPct).toFixed(0)}%
+                      <span className="material-symbols-outlined text-sm leading-none">{trendPct < 0 ? 'trending_down' : trendPct > 0 ? 'trending_up' : 'trending_flat'}</span>
+                      {trendPct > 0 ? '+' : ''}{trendPct.toFixed(0)}%
                     </span>
                   )}
                 </div>
@@ -761,11 +710,12 @@ export default function MoodHistoryPage() {
                   return (
                     <button
                       key={mode}
+                      aria-pressed={active}
                       type="button"
                       onClick={() => setChartMode(mode)}
                       className={[
                         'px-3 py-1 rounded-full text-xs font-semibold transition-colors',
-                        active ? 'bg-helfi-green text-white' : 'text-gray-600 dark:text-gray-300',
+                        active ? 'bg-[#267245] text-white' : 'text-gray-600 dark:text-gray-300',
                       ].join(' ')}
                     >
                       {mode === 'pie' ? 'Pie' : 'Wave'}
@@ -785,45 +735,26 @@ export default function MoodHistoryPage() {
 	              </div>
             ) : !hasEntries ? (
 	              <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300 px-4 py-6 text-sm">
-	                No mood entries yet. Add your first check‑in from the Mood tab.
+	                No check-ins for this period. <a href="/mood" className="underline font-semibold">Add a check-in</a>
 	              </div>
 	            ) : (
                 <div className="space-y-4">
                   {timeframe === 'day' ? (
                     <div className="space-y-2">
-                      <div className="text-xs text-gray-500 dark:text-gray-400">
-                        Swipe left or right to view each day.
-                      </div>
-                      <div
-                        ref={weekScrollRef}
-                        className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2 -mx-4 px-4 touch-pan-x"
-                      >
-                        {daySeries.map((day) => (
-                          <div key={day.day} className="min-w-full snap-center">
-                            <div className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-2">
-                              {day.label}
-                            </div>
-                            <div className="relative h-[220px] w-full rounded-2xl bg-white dark:bg-gray-900 shadow-sm border border-gray-100 dark:border-gray-700 p-4 overflow-visible">
-                              {chartMode === 'pie' ? (
-                                <MoodPieChart entries={day.points} />
-                              ) : (
-                                <MoodTrendGraph points={day.points} showTimeAxis />
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                      <div className="relative h-[240px]">
+                        {chartMode === 'pie' ? <MoodPieChart entries={entries} /> : <MoodTrendGraph points={points} showTimeAxis />}
                       </div>
                     </div>
                   ) : timeframe === 'week' ? (
                     <div className="space-y-2">
                       <div className="text-xs text-gray-500 dark:text-gray-400">
-                        Weekly summary of your most common mood each day.
+                        {chartMode === 'pie' ? 'All check-ins from the past seven days.' : 'Daily averages. Gaps mean no check-in.'}
                       </div>
                       <div className="relative h-[220px] w-full rounded-2xl bg-white dark:bg-gray-900 shadow-sm border border-gray-100 dark:border-gray-700 p-4 overflow-visible">
                         {chartMode === 'pie' ? (
                           <MoodPieChart entries={chartEntries} />
                         ) : (
-                          <MoodTrendGraph points={weekSummaryPoints} fillArea={false} spanGaps />
+                          <MoodTrendGraph points={weekSummaryPoints} fillArea={false} />
                         )}
                       </div>
                     </div>
@@ -887,7 +818,7 @@ export default function MoodHistoryPage() {
                                       key={e.id}
                                       className="relative inline-flex items-center gap-2 rounded-full border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-3 py-2"
                                     >
-                                      <span className="text-lg leading-none">{emojiForMoodValue(Number(e.mood))}</span>
+                                      <MoodFaceIcon level={Number(e.mood)} size={28} />
                                       <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">
                                         {formatTime(e.timestamp)}
                                       </span>
@@ -926,16 +857,16 @@ export default function MoodHistoryPage() {
             <div className="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700">
               <p className="text-gray-500 dark:text-gray-300 text-[11px] font-bold uppercase tracking-wider">Top Mood</p>
               <div className="mt-2 flex items-center justify-between">
-                <div className="text-3xl leading-none">{topMoodValue ? emojiForMoodValue(topMoodValue) : '🙂'}</div>
+                <div className="text-3xl leading-none">{topMoodValue ? <MoodFaceIcon level={topMoodValue} size={38} /> : '—'}</div>
                 <span className="text-xs font-semibold text-helfi-green bg-helfi-green/10 px-2 py-1 rounded-md">
                   {topMoodCount ? `${topMoodCount}x` : '0x'}
                 </span>
               </div>
             </div>
             <div className="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700">
-              <p className="text-gray-500 dark:text-gray-300 text-[11px] font-bold uppercase tracking-wider">Streak</p>
+              <p className="text-gray-500 dark:text-gray-300 text-[11px] font-bold uppercase tracking-wider">Days in a row</p>
               <div className="mt-2 flex items-center gap-2">
-                <span className="text-2xl">🔥</span>
+                <span className="material-symbols-outlined text-[#267245]">date_range</span>
                 <span className="text-xl font-bold text-helfi-green">{streakDays}</span>
                 <span className="text-xs text-gray-500 dark:text-gray-300">days</span>
               </div>
@@ -953,8 +884,8 @@ export default function MoodHistoryPage() {
               <h3 className="text-gray-900 dark:text-white text-base font-bold mb-3">This Month</h3>
               <div className="rounded-2xl p-4 border border-gray-100 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40">
                 <div className="grid grid-cols-7 gap-y-3 gap-x-2 text-center mb-2">
-                  {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => (
-                    <span key={d} className="text-[10px] font-bold text-gray-500 dark:text-gray-300 uppercase">{d}</span>
+                  {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, index) => (
+                    <span key={index} className="text-[10px] font-bold text-gray-500 dark:text-gray-300 uppercase">{d}</span>
                   ))}
                   {monthGrid.cells.map((cell, idx) => {
                     if (cell.type === 'pad') {
@@ -1020,7 +951,10 @@ export default function MoodHistoryPage() {
         </details>
 
         <div className="mt-6">
-          <h3 className="text-gray-900 dark:text-white text-lg font-bold mb-3 px-1">Recent entries</h3>
+          <h3 className="text-gray-900 dark:text-white text-lg font-bold mb-3 px-1">Entries in this period</h3>
+          <input type="search" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search check-ins"
+            placeholder="Search notes, moods or tags" className="mb-3 w-full min-h-12 rounded-2xl px-4 border border-gray-200 dark:bg-gray-800 dark:text-white" />
+          {query && filtered.length === 0 && <p role="status" className="text-sm text-gray-500">No matching check-ins.</p>}
           <div className="space-y-3">
             {entriesToRender.map((e) => {
               const tags = safeTags(e.tags)
@@ -1038,12 +972,12 @@ export default function MoodHistoryPage() {
                   <summary className="list-none cursor-pointer select-none">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full bg-helfi-green/10 flex items-center justify-center">
-                        <span className="text-xl">{emojiForMoodValue(Number(e.mood))}</span>
+                        <MoodFaceIcon level={Number(e.mood)} size={36} />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <div className="text-sm font-bold text-gray-900 dark:text-white truncate">
-                            {e.localDate}
+                            {MOOD_FACE_OPTIONS[Number(e.mood) - 1]?.label} · {formatDayLabel(entryDayKey(e))}
                           </div>
                           <div className="text-xs text-gray-500 dark:text-gray-300">
                             {time}
@@ -1074,6 +1008,10 @@ export default function MoodHistoryPage() {
                         {e.note}
                       </div>
                     )}
+                    <div className="flex flex-wrap gap-3 text-sm">
+                      <button type="button" className="min-h-11 px-4 rounded-xl bg-[#E8F5EB] font-semibold text-[#267245]" onClick={() => void editMoodEntry(e)}>Edit</button>
+                      <button type="button" className="min-h-11 px-4 rounded-xl bg-red-50 font-semibold text-red-700" onClick={() => void deleteMoodEntry(e)}>Delete</button>
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600 dark:text-gray-300">
                       {ctx.sleepMinutes != null && <div>Sleep: {minutesToHours(ctx.sleepMinutes)}</div>}
                       {ctx.stepsToday != null && <div>Steps: {Number(ctx.stepsToday).toLocaleString()}</div>}
@@ -1094,7 +1032,7 @@ export default function MoodHistoryPage() {
                 onClick={() => setShowAllEntries((prev) => !prev)}
                 className="text-sm font-semibold text-helfi-green hover:underline"
               >
-                {showAllEntries ? 'Show less' : `Show more (${Math.min(12, entries.length) - 5} more)`}
+                {showAllEntries ? 'Show less' : `Show more (${filtered.length - 5} more)`}
               </button>
             </div>
           )}

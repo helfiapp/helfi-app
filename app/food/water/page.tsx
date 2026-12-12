@@ -1103,13 +1103,15 @@ export default function WaterIntakePage() {
                     <button
                       key={drink.id}
                       type="button"
+                      aria-pressed={activeDrink === drink.id}
                       onClick={() => setActiveDrink(drink.id)}
-                      className={`flex items-center px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap ${
+                      className={`flex items-center gap-2.5 min-h-[46px] px-[15px] py-[9px] rounded-full border text-sm font-semibold whitespace-nowrap ${
                         activeDrink === drink.id
-                          ? 'bg-[#62b763] text-white'
-                          : 'bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
+                          ? 'border-[#CBE6D1] bg-[#E8F5EB] text-[#267245]'
+                          : 'border-transparent bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
                       }`}
                     >
+                      <img alt="" width={22} height={22} src={drink.icon} className="shrink-0" />
                       {drink.id}
                     </button>
                   ))}
@@ -1368,15 +1370,18 @@ export default function WaterIntakePage() {
       )}
       {drinkDetail && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40">
-          <div className="w-full max-w-md bg-[#f6f7f6] dark:bg-[#151d15] rounded-t-[32px] shadow-2xl max-h-[85vh] overflow-hidden">
+          <div className="w-full max-w-md bg-[#f6f7f6] dark:bg-[#151d15] rounded-t-[32px] shadow-2xl max-h-[85vh] overflow-hidden flex flex-col">
             <div className="flex flex-col items-center pt-3 pb-2">
               <div className="h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700"></div>
             </div>
-            <div className="px-6 pb-[calc(env(safe-area-inset-bottom)+24px)] space-y-4 overflow-y-auto overscroll-contain">
+            <div className="min-h-0 px-4 sm:px-6 pb-[calc(env(safe-area-inset-bottom)+24px)] space-y-4 overflow-y-auto overscroll-contain">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-base font-semibold text-[#111711] dark:text-white">Drink details</div>
-                  <div className="text-xs text-gray-500">Select a sweetener option.</div>
+                  <div className="text-base font-semibold text-[#111711] dark:text-white">
+                    {drinkSugarChoice === 'sugar' || drinkSugarChoice === 'honey'
+                      ? `How much ${drinkSugarChoice} did you add?`
+                      : 'Did you add sugar or honey?'}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1393,82 +1398,66 @@ export default function WaterIntakePage() {
                   Amount: {formatNumber(drinkDetail.amount)} {drinkDetail.unit === 'l' ? 'L' : drinkDetail.unit}
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDrinkSugarChoice('free')}
-                  className={`px-3 py-2 rounded-lg text-sm font-semibold border ${
-                    drinkSugarChoice === 'free'
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-white text-gray-700 border-gray-200'
-                  }`}
-                >
-                  Sugar-free
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrinkSugarChoice('sugar')}
-                  className={`px-3 py-2 rounded-lg text-sm font-semibold border ${
-                    drinkSugarChoice === 'sugar'
-                      ? 'bg-slate-800 text-white border-slate-800'
-                      : 'bg-white text-gray-700 border-gray-200'
-                  }`}
-                >
-                  Sugar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrinkSugarChoice('honey')}
-                  className={`px-3 py-2 rounded-lg text-sm font-semibold border ${
-                    drinkSugarChoice === 'honey'
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-white text-gray-700 border-gray-200'
-                  }`}
-                >
-                  Honey
-                </button>
+              <div className="flex flex-wrap gap-2">
+                {([['free', 'Sugar-free'], ['sugar', 'Sugar'], ['honey', 'Honey']] as const).map(([choice, label]) => (
+                  <button key={choice} type="button" onClick={() => setDrinkSugarChoice(choice)}
+                    aria-pressed={drinkSugarChoice === choice}
+                    className={`grow min-h-11 whitespace-nowrap rounded-[10px] px-2 text-sm font-semibold ${
+                      drinkSugarChoice === choice ? 'bg-[#267245] text-white' : 'bg-[#F0F4F2] text-[#16372B]'
+                    }`}>
+                    {drinkSugarChoice === choice && <span aria-hidden="true">✓ </span>}{label}
+                  </button>
+                ))}
               </div>
 
               {(drinkSugarChoice === 'sugar' || drinkSugarChoice === 'honey') && (
                 <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-500 mb-1">
-                      {drinkSugarChoice === 'honey' ? 'Honey amount' : 'Sugar amount'}
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="0.1"
-                        value={drinkSugarAmount}
-                        onChange={(e) => setDrinkSugarAmount(e.target.value)}
-                        onFocus={(e) => {
-                          setDrinkSugarAmount('')
-                          e.currentTarget.select()
-                        }}
-                        className="flex-1 min-w-0 h-11 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-3 text-[16px] text-gray-900 dark:text-white"
-                        placeholder="Enter amount"
-                      />
-                      <select
-                        value={drinkSugarUnit}
-                        onChange={(e) => setDrinkSugarUnit(e.target.value as SugarUnit)}
-                        className="h-11 min-w-[84px] rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-3 text-[16px] text-gray-700 dark:text-gray-200"
-                      >
-                        {SUGAR_UNITS.map((unit) => (
-                          <option key={unit} value={unit}>
-                            {unit}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    {drinkSugarChoice === 'honey' ? 'Honey amount' : 'Sugar amount'}
+                    <input
+                      type="number" inputMode="decimal" min="0" step="0.1"
+                      value={drinkSugarAmount}
+                      onChange={(e) => setDrinkSugarAmount(e.target.value)}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="mt-1 block w-full h-11 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-3 text-[16px] text-gray-900 dark:text-white"
+                      placeholder="Enter amount"
+                    />
+                  </label>
+                  <div role="group" aria-label="Unit of measure" className="flex flex-wrap bg-[#F0F4F2] p-1 rounded-[14px]">
+                    {SUGAR_UNITS.map(unit => (
+                      <button key={unit} type="button" aria-pressed={drinkSugarUnit === unit}
+                        onClick={() => setDrinkSugarUnit(unit)}
+                        className={`grow min-h-11 rounded-[10px] px-1 whitespace-nowrap text-[13px] ${
+                          drinkSugarUnit === unit ? 'bg-white font-bold text-[#267245]' : 'font-semibold text-[#465D54]'
+                        }`}>
+                        {drinkSugarUnit === unit && <span aria-hidden="true">✓ </span>}
+                        {unit === 'g' ? 'Grams' : unit === 'tsp' ? 'Teaspoon' : 'Tablespoon'}
+                      </button>
+                    ))}
                   </div>
+                  {(() => {
+                    const amount = Number(drinkSugarAmount)
+                    if (!Number.isFinite(amount) || amount <= 0) return null
+                    const grams = drinkSugarChoice === 'honey' ? honeyToGrams(amount, drinkSugarUnit) : sugarToGrams(amount, drinkSugarUnit)
+                    const macros = sweetenerToMacros(grams, drinkSugarChoice)
+                    return (
+                      <div aria-live="polite" className="text-sm text-[#16372B] dark:text-white">
+                        <strong>{macros.calories} calories from {drinkSugarChoice}</strong>
+                        <p>Carbs {macros.carbs} g · Sugar {macros.sugar} g</p>
+                      </div>
+                    )
+                  })()}
+                  <p className="text-xs text-gray-600 dark:text-gray-300">
+                    {activeDrink === 'Tea' || activeDrink === 'Coffee'
+                      ? 'Added milk? Log it separately in your Food Diary.'
+                      : `To count the calories in your ${activeDrink.toLowerCase()}, add it to your Food Diary.`}
+                  </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={handleSweetenedDrink}
                       disabled={drinkDetailSaving}
-                      className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-60"
+                      className="col-span-2 min-h-11 rounded-lg bg-[#267245] text-white text-sm font-semibold disabled:opacity-60"
                     >
                       Add with {drinkSugarChoice === 'honey' ? 'honey' : 'sugar'}
                     </button>
@@ -1500,7 +1489,7 @@ export default function WaterIntakePage() {
                       type="button"
                       onClick={() => navigateDrinkNutrition('favorites')}
                       disabled={drinkDetailSaving}
-                      className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60 col-span-2"
+                      className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
                     >
                       Add from favorites
                     </button>
@@ -1547,7 +1536,7 @@ export default function WaterIntakePage() {
                       type="button"
                       onClick={() => navigateDrinkNutrition('favorites')}
                       disabled={drinkDetailSaving}
-                      className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60 col-span-2"
+                      className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
                     >
                       Add from favorites
                     </button>

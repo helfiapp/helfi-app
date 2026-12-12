@@ -178,7 +178,6 @@ export default function BillingPage() {
         const res = await fetch('/api/billing/subscription')
         if (res.ok) {
           const data = await res.json()
-          console.log('Subscription data:', data) // Debug log
           if (data.hasSubscription && data.isActive) {
             setSubscription(data.subscription)
             setHasActiveSubscription(true)
@@ -402,6 +401,8 @@ export default function BillingPage() {
     await signOut({ callbackUrl: '/auth/signin' })
   }
 
+  const store = hasActiveSubscription ? subscription?.managementStore : null
+
   return (
     <div className="min-h-screen bg-gray-50 pb-[calc(7rem+env(safe-area-inset-bottom))]">
       <PageHeader title="Subscription & Billing" />
@@ -415,7 +416,7 @@ export default function BillingPage() {
               <div>
                 <h2 className="text-2xl font-bold text-gray-900">Current Subscription</h2>
                 <p className="text-gray-600 mt-1">
-                  {subscription.tier} 
+                  {store ? store.name : subscription.tier}
                   {subscription.credits > 0 && ` - ${subscription.credits.toLocaleString()} credits/month`}
                 </p>
               </div>
@@ -427,21 +428,30 @@ export default function BillingPage() {
             
             {subscription.stripeCurrentPeriodEnd && (
               <div className="mb-4 text-sm text-gray-600">
-                Next billing date: {new Date(subscription.stripeCurrentPeriodEnd).toLocaleDateString()}
+                {store || subscription.stripeCancelAtPeriodEnd ? 'Current period ends' : 'Next billing date'}{' '}
+                {new Date(subscription.stripeCurrentPeriodEnd).toLocaleDateString()}
               </div>
             )}
 
             {subscription.stripeCancelAtPeriodEnd && (
-              <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-sm text-yellow-800">
-                ⚠️ Your subscription will be canceled at the end of the current billing period.
+              <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-gray-900">
+                Your subscription will end after the current billing period.
               </div>
             )}
 
+            {store ? (
+              <div className="space-y-2">
+                <p>{store.message}</p>
+                <a className="inline-block font-semibold text-helfi-green underline" href={store.url}>
+                  Open {store.name} subscriptions
+                </a>
+              </div>
+            ) : (
             <div className="flex flex-wrap gap-3">
               <button
                 onClick={handleManagePortal}
                 disabled={isCreatingPortalSession}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="whitespace-nowrap text-sm px-2 sm:px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isCreatingPortalSession ? 'Opening portal…' : 'Manage subscription'}
               </button>
@@ -450,7 +460,7 @@ export default function BillingPage() {
                 <button
                   onClick={handleCancelSubscription}
                   disabled={isManagingSubscription}
-                  className="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="whitespace-nowrap text-sm px-2 sm:px-4 py-3 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isManagingSubscription ? 'Processing...' : 'Cancel Subscription'}
                 </button>
@@ -461,9 +471,9 @@ export default function BillingPage() {
                 <button
                   onClick={() => handleChangePlan('plan_10_monthly', (subscription.monthlyPriceCents || 0) > 1000 ? 'downgrade' : 'upgrade')}
                   disabled={isManagingSubscription}
-                  className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="whitespace-nowrap text-sm px-2 sm:px-4 py-3 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {(subscription.monthlyPriceCents || 0) > 1000 ? 'Downgrade to $10/month' : 'Switch to $10/month'}
+                  {(subscription.monthlyPriceCents || 0) > 1000 ? 'Downgrade to A$10/month' : 'Switch to A$10/month'}
                 </button>
               )}
               
@@ -471,9 +481,9 @@ export default function BillingPage() {
                 <button
                   onClick={() => handleChangePlan('plan_20_monthly', (subscription.monthlyPriceCents || 0) > 2000 ? 'downgrade' : 'upgrade')}
                   disabled={isManagingSubscription}
-                  className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="whitespace-nowrap text-sm px-2 sm:px-4 py-3 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {(subscription.monthlyPriceCents || 0) > 2000 ? 'Downgrade to $20/month' : 'Switch to $20/month'}
+                  {(subscription.monthlyPriceCents || 0) > 2000 ? 'Downgrade to US$20/month' : 'Switch to US$20/month'}
                 </button>
               )}
               
@@ -481,9 +491,9 @@ export default function BillingPage() {
                 <button
                   onClick={() => handleChangePlan('plan_30_monthly', (subscription.monthlyPriceCents || 0) > 3000 ? 'downgrade' : 'upgrade')}
                   disabled={isManagingSubscription}
-                  className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="whitespace-nowrap text-sm px-2 sm:px-4 py-3 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {(subscription.monthlyPriceCents || 0) > 3000 ? 'Downgrade to $30/month' : 'Switch to $30/month'}
+                  {(subscription.monthlyPriceCents || 0) > 3000 ? 'Downgrade to US$30/month' : 'Switch to US$30/month'}
                 </button>
               )}
               
@@ -491,26 +501,31 @@ export default function BillingPage() {
                 <button
                   onClick={() => handleChangePlan('plan_50_monthly', (subscription.monthlyPriceCents || 0) > 5000 ? 'downgrade' : 'upgrade')}
                   disabled={isManagingSubscription}
-                  className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="whitespace-nowrap text-sm px-2 sm:px-4 py-3 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {(subscription.monthlyPriceCents || 0) > 5000 ? 'Downgrade to $50/month' : 'Switch to $50/month'}
+                  {(subscription.monthlyPriceCents || 0) > 5000 ? 'Downgrade to US$50/month' : 'Switch to US$50/month'}
                 </button>
               )}
             </div>
+            )}
           </div>
         )}
 
         {/* Available Plans */}
+        {!store && (
         <div className="bg-white rounded-lg shadow-sm p-6 mb-8">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-2xl font-bold text-gray-900">Plans</h2>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 min-[840px]:grid-cols-2 min-[1320px]:grid-cols-4 gap-5">
             {/* $10 plan */}
-            <div className="border border-gray-200 rounded-2xl p-8 shadow-sm hover:shadow-md transition-shadow bg-white">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">$10 / month</h3>
-              <p className="text-3xl font-bold text-gray-900 mb-1">Monthly wallet: 700 credits</p>
+            <div className="border border-gray-200 rounded-2xl flex flex-col px-5 py-6 shadow-sm hover:shadow-md transition-shadow bg-white">
+              <h3 className="text-base font-semibold text-gray-900 mb-2">A$10 / month</h3>
+              <p className="mt-2 mb-1 text-sm text-gray-600">
+                Monthly wallet
+                <span className="block text-xl font-semibold text-gray-900">700 credits</span>
+              </p>
               <p className="text-xs text-gray-500 mb-4">Credits refresh monthly. No rollover.</p>
               <ul className="space-y-2 mb-6 text-sm text-gray-600">
                 <li className="flex items-center"><span className="w-4 h-4 text-green-500 mr-2">✓</span> All features unlocked</li>
@@ -520,16 +535,19 @@ export default function BillingPage() {
               <button
                 onClick={() => startCheckout('plan_10_monthly')}
                 disabled={isCreatingCheckout === 'plan_10_monthly'}
-                className="w-full bg-helfi-green text-white px-4 py-2 rounded-lg hover:bg-helfi-green/90 transition-colors disabled:opacity-60"
+                className="w-full bg-[#267245] text-white whitespace-nowrap text-sm font-medium mt-auto px-2 py-3 rounded-lg hover:bg-green-900 transition-colors disabled:opacity-60"
               >
-                {isCreatingCheckout === 'plan_10_monthly' ? 'Redirecting…' : 'Choose $10 Plan'}
+                {isCreatingCheckout === 'plan_10_monthly' ? 'Redirecting…' : 'Choose A$10 Plan'}
               </button>
             </div>
 
             {/* $20 plan */}
-            <div className="border border-gray-200 rounded-2xl p-8 shadow-sm hover:shadow-md transition-shadow bg-white">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">$20 / month</h3>
-              <p className="text-3xl font-bold text-gray-900 mb-1">Monthly wallet: 1,400 credits</p>
+            <div className="border border-gray-200 rounded-2xl flex flex-col px-5 py-6 shadow-sm hover:shadow-md transition-shadow bg-white">
+              <h3 className="text-base font-semibold text-gray-900 mb-2">US$20 / month</h3>
+              <p className="mt-2 mb-1 text-sm text-gray-600">
+                Monthly wallet
+                <span className="block text-xl font-semibold text-gray-900">1,400 credits</span>
+              </p>
               <p className="text-xs text-gray-500 mb-4">Credits refresh monthly. No rollover.</p>
               <ul className="space-y-2 mb-6 text-sm text-gray-600">
                 <li className="flex items-center"><span className="w-4 h-4 text-green-500 mr-2">✓</span> All features unlocked</li>
@@ -539,19 +557,22 @@ export default function BillingPage() {
               <button
                 onClick={() => startCheckout('plan_20_monthly')}
                 disabled={isCreatingCheckout === 'plan_20_monthly'}
-                className="w-full bg-helfi-green text-white px-4 py-2 rounded-lg hover:bg-helfi-green/90 transition-colors disabled:opacity-60"
+                className="w-full bg-[#267245] text-white whitespace-nowrap text-sm font-medium mt-auto px-2 py-3 rounded-lg hover:bg-green-900 transition-colors disabled:opacity-60"
               >
-                {isCreatingCheckout === 'plan_20_monthly' ? 'Redirecting…' : 'Choose $20 Plan'}
+                {isCreatingCheckout === 'plan_20_monthly' ? 'Redirecting…' : 'Choose US$20 Plan'}
               </button>
             </div>
 
             {/* $30 plan */}
-            <div className="border-2 border-helfi-green rounded-2xl p-8 relative shadow-sm hover:shadow-lg transition-shadow bg-white">
-              <div className="absolute -top-3 left-1/2 transform -translate-x-1/2">
-                <span className="bg-helfi-green text-white px-3 py-1 rounded-full text-sm font-medium">Most Popular</span>
+            <div className="border-2 border-helfi-green rounded-2xl flex flex-col px-5 py-6 relative shadow-sm hover:shadow-lg transition-shadow bg-white">
+              <div className="absolute whitespace-nowrap -top-3 left-1/2 transform -translate-x-1/2">
+                <span className="bg-[#267245] text-white px-3 py-1 rounded-full text-sm font-medium">Most Popular</span>
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">$30 / month</h3>
-              <p className="text-3xl font-bold text-gray-900 mb-1">Monthly wallet: 2,100 credits</p>
+              <h3 className="text-base font-semibold text-gray-900 mb-2">US$30 / month</h3>
+              <p className="mt-2 mb-1 text-sm text-gray-600">
+                Monthly wallet
+                <span className="block text-xl font-semibold text-gray-900">2,100 credits</span>
+              </p>
               <p className="text-xs text-gray-500 mb-4">Credits refresh monthly. No rollover.</p>
               <ul className="space-y-2 mb-6 text-sm text-gray-600">
                 <li className="flex items-center"><span className="w-4 h-4 text-green-500 mr-2">✓</span> All features unlocked</li>
@@ -561,16 +582,19 @@ export default function BillingPage() {
               <button
                 onClick={() => startCheckout('plan_30_monthly')}
                 disabled={isCreatingCheckout === 'plan_30_monthly'}
-                className="w-full bg-helfi-green text-white px-4 py-2 rounded-lg hover:bg-helfi-green/90 transition-colors disabled:opacity-60"
+                className="w-full bg-[#267245] text-white whitespace-nowrap text-sm font-medium mt-auto px-2 py-3 rounded-lg hover:bg-green-900 transition-colors disabled:opacity-60"
               >
-                {isCreatingCheckout === 'plan_30_monthly' ? 'Redirecting…' : 'Choose $30 Plan'}
+                {isCreatingCheckout === 'plan_30_monthly' ? 'Redirecting…' : 'Choose US$30 Plan'}
               </button>
             </div>
 
             {/* $50 plan */}
-            <div className="border border-gray-200 rounded-2xl p-8 shadow-sm hover:shadow-md transition-shadow bg-white">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">$50 / month</h3>
-              <p className="text-3xl font-bold text-gray-900 mb-1">Monthly wallet: 3,500 credits</p>
+            <div className="border border-gray-200 rounded-2xl flex flex-col px-5 py-6 shadow-sm hover:shadow-md transition-shadow bg-white">
+              <h3 className="text-base font-semibold text-gray-900 mb-2">US$50 / month</h3>
+              <p className="mt-2 mb-1 text-sm text-gray-600">
+                Monthly wallet
+                <span className="block text-xl font-semibold text-gray-900">3,500 credits</span>
+              </p>
               <p className="text-xs text-gray-500 mb-4">Credits refresh monthly. No rollover.</p>
               <ul className="space-y-2 mb-6 text-sm text-gray-600">
                 <li className="flex items-center"><span className="w-4 h-4 text-green-500 mr-2">✓</span> All features unlocked</li>
@@ -580,49 +604,50 @@ export default function BillingPage() {
               <button
                 onClick={() => startCheckout('plan_50_monthly')}
                 disabled={isCreatingCheckout === 'plan_50_monthly'}
-                className="w-full bg-gray-900 text-white px-4 py-2 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-60"
+                className="w-full bg-gray-900 text-white whitespace-nowrap text-sm font-medium mt-auto px-2 py-3 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-60"
               >
-                {isCreatingCheckout === 'plan_50_monthly' ? 'Redirecting…' : 'Choose $50 Plan'}
+                {isCreatingCheckout === 'plan_50_monthly' ? 'Redirecting…' : 'Choose US$50 Plan'}
               </button>
             </div>
           </div>
         </div>
+        )}
 
         {/* Credits */}
         <div className="bg-white rounded-lg shadow-sm p-6 mb-8">
           <h2 className="text-2xl font-bold text-gray-900 mb-6">Buy Extra Credits</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-            <div className="border border-gray-200 rounded-lg p-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">Try with $5 (250 credits)</h3>
+          <div className="grid grid-cols-1 min-[1080px]:grid-cols-3 gap-5">
+            <div className="border border-gray-200 rounded-lg p-5 flex flex-col">
+              <h3 className="text-base font-semibold text-gray-900 mb-2">Try with US$5 (250 credits)</h3>
               <p className="text-sm text-gray-600 mb-6">One‑time top‑up. Credits valid for 12 months.</p>
               <button
                 onClick={() => startCheckout('credits_250')}
                 disabled={isCreatingCheckout === 'credits_250'}
-                className="w-full bg-helfi-green text-white px-4 py-2 rounded-lg hover:bg-helfi-green/90 transition-colors disabled:opacity-60"
+                className="w-full bg-[#267245] text-white whitespace-nowrap text-sm font-medium mt-auto px-2 py-3 rounded-lg hover:bg-green-900 transition-colors disabled:opacity-60"
               >
-                {isCreatingCheckout === 'credits_250' ? 'Redirecting…' : 'Buy $5 Credits'}
+                {isCreatingCheckout === 'credits_250' ? 'Redirecting…' : 'Buy US$5 Credits'}
               </button>
             </div>
-            <div className="border border-gray-200 rounded-lg p-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">$10 (500 credits)</h3>
+            <div className="border border-gray-200 rounded-lg p-5 flex flex-col">
+              <h3 className="text-base font-semibold text-gray-900 mb-2">US$10 (500 credits)</h3>
               <p className="text-sm text-gray-600 mb-6">One‑time top‑up. Credits valid for 12 months.</p>
               <button
                 onClick={() => startCheckout('credits_500')}
                 disabled={isCreatingCheckout === 'credits_500'}
-                className="w-full bg-helfi-green text-white px-4 py-2 rounded-lg hover:bg-helfi-green/90 transition-colors disabled:opacity-60"
+                className="w-full bg-[#267245] text-white whitespace-nowrap text-sm font-medium mt-auto px-2 py-3 rounded-lg hover:bg-green-900 transition-colors disabled:opacity-60"
               >
-                {isCreatingCheckout === 'credits_500' ? 'Redirecting…' : 'Buy $10 Credits'}
+                {isCreatingCheckout === 'credits_500' ? 'Redirecting…' : 'Buy US$10 Credits'}
               </button>
             </div>
-            <div className="border border-gray-200 rounded-lg p-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">$20 (1,000 credits)</h3>
+            <div className="border border-gray-200 rounded-lg p-5 flex flex-col">
+              <h3 className="text-base font-semibold text-gray-900 mb-2">US$20 (1,000 credits)</h3>
               <p className="text-sm text-gray-600 mb-6">One‑time top‑up. Credits valid for 12 months.</p>
               <button
                 onClick={() => startCheckout('credits_1000')}
                 disabled={isCreatingCheckout === 'credits_1000'}
-                className="w-full bg-helfi-green text-white px-4 py-2 rounded-lg hover:bg-helfi-green/90 transition-colors disabled:opacity-60"
+                className="w-full bg-[#267245] text-white whitespace-nowrap text-sm font-medium mt-auto px-2 py-3 rounded-lg hover:bg-green-900 transition-colors disabled:opacity-60"
               >
-                {isCreatingCheckout === 'credits_1000' ? 'Redirecting…' : 'Buy $20 Credits'}
+                {isCreatingCheckout === 'credits_1000' ? 'Redirecting…' : 'Buy US$20 Credits'}
               </button>
             </div>
           </div>

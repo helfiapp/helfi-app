@@ -4,7 +4,7 @@ import React, { useMemo } from 'react'
 import { Pie } from 'react-chartjs-2'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import type { ChartData, ChartOptions } from 'chart.js'
-import { emojiForMoodValue, moodColorForValue, MOOD_FACE_OPTIONS } from '@/components/mood/moodScale'
+import { moodColorForValue, MOOD_FACE_OPTIONS } from '@/components/mood/moodScale'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
@@ -41,41 +41,6 @@ export default function MoodPieChart({ entries }: { entries: MoodEntry[] }) {
     return { slices: result, timeMap: times }
   }, [entries])
 
-  const emojiSize = useMemo(() => {
-    const totalEntries = slices.reduce((sum, slice) => sum + slice.count, 0)
-    const weight = Math.max(slices.length, Math.ceil(totalEntries / 2))
-    const size = 72 - weight * 8
-    return Math.max(22, Math.min(64, size))
-  }, [slices])
-
-  const emojiPlugin = useMemo(() => ({
-    id: 'emojiLabels',
-    afterDatasetsDraw: (chart: any) => {
-      const meta = chart.getDatasetMeta(0)
-      if (!meta?.data?.length) return
-      const { ctx } = chart
-      const fontSize = emojiSize
-      ctx.save()
-      ctx.font = `${fontSize}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      if (slices.length === 1) {
-        const { left, right, top, bottom } = chart.chartArea
-        const centerX = (left + right) / 2
-        const centerY = (top + bottom) / 2
-        ctx.fillText(emojiForMoodValue(slices[0].value), centerX, centerY)
-      } else {
-        meta.data.forEach((arc: any, index: number) => {
-          const slice = slices[index]
-          if (!slice) return
-          const center = arc.getCenterPoint()
-          ctx.fillText(emojiForMoodValue(slice.value), center.x, center.y)
-        })
-      }
-      ctx.restore()
-    },
-  }), [slices, emojiSize])
-
   const data: ChartData<'pie', number[], string> = useMemo(() => {
     return {
       labels: slices.map((slice) => slice.label),
@@ -83,7 +48,8 @@ export default function MoodPieChart({ entries }: { entries: MoodEntry[] }) {
         {
           data: slices.map((slice) => slice.count),
           backgroundColor: slices.map((slice) => moodColorForValue(slice.value)),
-          borderWidth: 0,
+          borderWidth: 2,
+          borderColor: '#fff',
         },
       ],
     }
@@ -91,7 +57,9 @@ export default function MoodPieChart({ entries }: { entries: MoodEntry[] }) {
 
   const options: ChartOptions<'pie'> = useMemo(() => ({
     responsive: true,
+    animation: typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? false : { duration: 480 },
     maintainAspectRatio: false,
+    cutout: '50%',
     events: ['click'],
     plugins: {
       legend: { display: false },
@@ -237,8 +205,8 @@ export default function MoodPieChart({ entries }: { entries: MoodEntry[] }) {
 
   return (
     <div className="relative h-full w-full flex flex-col">
-      <div className="h-48 w-full">
-        <Pie data={data} options={options} plugins={[emojiPlugin]} />
+      <div className="relative min-h-0 flex-1 w-full">
+        <Pie data={data} options={options} />
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 px-1">
         {slices.map((slice) => (

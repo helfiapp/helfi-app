@@ -14,7 +14,7 @@ import {
 } from 'chart.js'
 import type { ChartData, ChartOptions } from 'chart.js'
 import 'chartjs-adapter-date-fns'
-import { MOOD_LEVELS, emojiForMoodValue } from '@/components/mood/moodScale'
+import { MOOD_LEVELS, moodColorForValue } from '@/components/mood/moodScale'
 
 ChartJS.register(
   CategoryScale,
@@ -67,32 +67,6 @@ export default function MoodTrendGraph({
     ]
   }, [points])
 
-  const emojiPlugin = useMemo(() => ({
-    id: 'emojiPoints',
-    afterDatasetsDraw: (chart: any) => {
-      const meta = chart.getDatasetMeta(0)
-      if (!meta?.data?.length) return
-      const dataset = chart.data.datasets?.[0]
-      if (!dataset) return
-      const { ctx, chartArea } = chart
-      const fontSize = 28
-      ctx.save()
-      ctx.font = `${fontSize}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      meta.data.forEach((point: any, index: number) => {
-        const raw = (dataset.data as any[])?.[index]
-        if (raw?.synthetic) return
-        const moodValue = Number(raw?.y)
-        if (!Number.isFinite(moodValue)) return
-        const emoji = emojiForMoodValue(moodValue)
-        const y = Math.max(point.y - (fontSize * 0.9), chartArea.top + fontSize * 0.6)
-        ctx.fillText(emoji, point.x, y)
-      })
-      ctx.restore()
-    },
-  }), [])
-
   const formatTime = (ts: string) => {
     try {
       const d = new Date(ts)
@@ -128,7 +102,7 @@ export default function MoodTrendGraph({
           pointRadius: (ctx) => ((ctx.raw as any)?.synthetic ? 0 : 3),
           pointHoverRadius: (ctx) => ((ctx.raw as any)?.synthetic ? 0 : 5),
           pointHitRadius: (ctx) => ((ctx.raw as any)?.synthetic ? 0 : 18),
-          pointBackgroundColor: 'rgb(34, 197, 94)',
+          pointBackgroundColor: ctx => moodColorForValue(Number(ctx.parsed?.y)),
         },
       ],
     }
@@ -136,6 +110,7 @@ export default function MoodTrendGraph({
 
   const options: ChartOptions<'line'> = useMemo(() => ({
     responsive: true,
+    animation: typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? false : { duration: 480 },
     maintainAspectRatio: false,
     events: ['click'],
     plugins: {
@@ -284,8 +259,8 @@ export default function MoodTrendGraph({
 
   return (
     <div className="h-full w-full flex flex-col">
-      <div className="h-48 w-full">
-        <Line data={data as any} options={options as any} plugins={[emojiPlugin]} />
+      <div className="relative min-h-0 flex-1 w-full">
+        <Line data={data as any} options={options as any} />
       </div>
       {showLegend && (
         <div className="mt-2 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-300 px-1">

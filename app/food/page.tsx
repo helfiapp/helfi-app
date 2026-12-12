@@ -1369,6 +1369,18 @@ const formatEnergyValue = (value: number | null | undefined, unit: 'kcal' | 'kJ'
   return `${rounded} ${unit}`
 }
 
+// A fallback zero from an old incomplete entry is not a measured zero.
+const displayedEntryEnergy = (entry: any, calculated: unknown) => {
+  const energy = foodNumberOrNull(calculated)
+  if (energy !== 0) return energy
+  const declared = [entry?.total, entry?.nutrition].some(t =>
+    foodNumberOrNull(t?.calories ?? t?.kcal ?? t?.energy ?? t?.cal) === 0)
+  if (declared) return 0
+  const items = entry?.items
+  return Array.isArray(items) && items.length > 0 &&
+    items.every(it => foodNumberOrNull(it?.calories) === 0) ? 0 : null
+}
+
 const formatEnergyNumber = (value: number | null | undefined, unit: 'kcal' | 'kJ') => {
   if (value === null || value === undefined) return '—'
   const numeric = Number(value)
@@ -28049,14 +28061,10 @@ Please add nutritional information manually if needed.`);
                         (hasExplicitDrinkMeta || (!forceFoodIconForFavorite && Boolean(drinkLiquidHint)))
                       const entryTotals = isWaterEntry ? null : getEntryTotals(food)
                       const waterCaloriesValue = isWaterEntry ? getSweetenedWaterCalories(food?.label || food?.description) : null
-                      const entryCaloriesValue =
-                        isWaterEntry
-                          ? waterCaloriesValue
-                          : Number.isFinite(Number(entryTotals?.calories))
-                          ? Number(entryTotals?.calories)
-                          : null
-                      const entryCaloriesLabel =
-                        entryCaloriesValue === null ? null : `${formatEnergyNumber(entryCaloriesValue, energyUnit)} ${energyUnit}`
+                      const entryCaloriesValue = isWaterEntry ? waterCaloriesValue : displayedEntryEnergy(food, entryTotals?.calories)
+                      const entryCaloriesLabel = entryCaloriesValue === null
+                        ? (isWaterEntry ? null : 'Energy unknown')
+                        : `${formatEnergyNumber(entryCaloriesValue, energyUnit)} ${energyUnit}`
                       const waterLabel = isWaterEntry ? String(food?.label || 'Water') : null
                       const waterIconSrc = isWaterEntry ? getWaterIconSrc(waterLabel) : null
                       const drinkIconSrc = isDrinkEntry ? getWaterIconSrc(drinkMeta?.type || baseEntryLabel) : null
@@ -28586,13 +28594,15 @@ Please add nutritional information manually if needed.`);
                         const totals = visibleFoodEntries.reduce(
                           (acc, entry) => {
                             const t = getEntryTotals(entry)
-                            acc.calories += Number(t.calories || 0)
+                            const energy = displayedEntryEnergy(entry, t.calories)
+                            if (energy == null) acc.missingEnergy = true
+                            acc.calories += energy ?? 0
                             acc.protein += Number(t.protein || 0)
                             acc.carbs += Number(t.carbs || 0)
                             acc.fat += Number(t.fat || 0)
                             return acc
                           },
-                          { calories: 0, protein: 0, carbs: 0, fat: 0 },
+                          { calories: 0, protein: 0, carbs: 0, fat: 0, missingEnergy: false },
                         )
                         const drinkTotalMl = visibleFoodEntries.reduce((sum, entry) => {
                           const meta = getDrinkMetaFromEntry(entry)
@@ -28605,10 +28615,16 @@ Please add nutritional information manually if needed.`);
                           0,
                         ) + drinkTotalMl
                         const summaryParts: string[] = []
-                        if (totals.calories > 0) summaryParts.push(`${formatEnergyNumber(totals.calories, energyUnit)} ${energyUnit}`)
-                        if (totals.protein > 0) summaryParts.push(`${Math.round(totals.protein)}g Protein`)
-                        if (totals.carbs > 0) summaryParts.push(`${Math.round(totals.carbs)}g Carbs`)
-                        if (totals.fat > 0) summaryParts.push(`${Math.round(totals.fat)}g Fat`)
+                        if (visibleFoodEntries.length > 0) {
+                          if (!totals.missingEnergy || totals.calories > 0) {
+                            summaryParts.push(`${formatEnergyNumber(totals.calories, energyUnit)} ${energyUnit}`)
+                          }
+                          if (totals.missingEnergy) summaryParts.push(totals.calories > 0 ? 'partial total' : 'Energy unknown')
+                          const grams = (value: number) => Math.round(value * 10) / 10
+                          if (totals.protein > 0) summaryParts.push(`${grams(totals.protein)}g Protein`)
+                          if (totals.carbs > 0) summaryParts.push(`${grams(totals.carbs)}g Carbs`)
+                          if (totals.fat > 0) summaryParts.push(`${grams(totals.fat)}g Fat`)
+                        }
                         if (waterTotalMl > 0) summaryParts.push(`Water ${formatWaterMl(waterTotalMl)}`)
                         summaryText = summaryParts.length > 0 ? summaryParts.join(', ') : 'No entries yet'
                       }
