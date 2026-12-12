@@ -35,7 +35,9 @@ export function assistantFoodNeedsDetails(values: AssistantFoodValues, indices: 
   if (choices.some((choice: any) => !selected.includes(choice.ingredientIndex))) throw new Error('The source choices do not match the missing foods.')
   const alternatives = choices.map((choice: any) => `For ${choice.quantity} ${choice.unit} ${choice.requestedName}, actual catalog records are ${choice.options.map((option: any) => `“${option.name}”${option.unmatchedTerms.length ? ` (does not specify ${option.unmatchedTerms.join(', ')})` : ''}`).join('; ')}.`).join(' ')
   const question = reason === 'portion'
-    ? `What size or measured amount did you have for ${names}? I need a portion recorded for that food, such as its weight or a listed serving.`
+    ? selected.every(index => values.ingredients[index].size)
+      ? `I have the size for ${names}, but could not verify its recorded portion. What was the measured weight?`
+      : `What size or measured amount did you have for ${names}? I need a portion recorded for that food, such as its weight or a listed serving.`
     : alternatives ? `I couldn't match the exact description for ${names}. ${alternatives} Which record should I use, or would you prefer to keep the original description? The amounts are already retained. A choice only prepares a new review; it does not save the meal.`
     : `I couldn't match ${names} to a food record. Can you describe the food using its catalog name? The stated amounts are already retained.`
   const root = values.recipe ? 'recipe.ingredients' : 'ingredients'
@@ -78,8 +80,15 @@ const schemas: Record<AssistantFoodOperationId, AssistantOperation['input']> = {
 function normalize(operation: AssistantFoodOperationId, input: Record<string, AssistantValue>, context: AssistantContext): AssistantFoodValues {
   const value = validateAssistantValue(schemas[operation], input) as Record<string, any>
   const source = operation === 'food.diary.create' ? value.ingredients : value.recipe.ingredients
+  // A single counted food can carry its preparation in the structured
+  // meal name alone. Require the same exact noun and no other descriptors.
+  const prepared = operation === 'food.diary.create' && source.length === 1
+    ? value.name.trim().match(/^(?:hard[ -]boiled|soft[ -]boiled|boiled|poached|fried|scrambled|grilled|roasted|baked|steamed) ([a-z]+)$/i)
+    : null
   const requests: AssistantMeasuredIngredient[] = source.map((entry: any) => {
-    const name = entry.name.trim(), brand = entry.brand?.trim(), country = entry.country?.toUpperCase()
+    const original = entry.name.trim(), brand = entry.brand?.trim(), country = entry.country?.toUpperCase()
+    const name = prepared && !brand && entry.unit === 'each' && [original.toLowerCase(), original.toLowerCase() + 's'].includes(prepared[1].toLowerCase())
+      ? prepared[0] : original
     if (!name || entry.brand !== undefined && !brand || country && !/^[A-Z]{2}$/.test(country)) fail('Please provide exact food names, brands and two-letter countries.')
     return { name, quantity: entry.quantity, unit: entry.unit, ...(entry.size ? { size: entry.size } : {}), ...(brand ? { brand } : {}), ...(country ? { country } : {}), display: `${entry.quantity} ${entry.unit} ${entry.size ? `${entry.size} ` : ''}${name}` }
   })

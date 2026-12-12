@@ -17,11 +17,15 @@ export function verifiedUsdaRecordedPortionOptions(row: any) {
   const nutrition = (grams: number) => Object.fromEntries(Object.entries(base).map(([key, value]) => [key, value === null ? null : Number(value) * grams / 100]))
   const basic = { id: `usda:${exact.fdcId}:100g`, source: 'usda' as const, foodName: row.name, label: '100 g', serving_size: '100 g', grams: 100, ml: null, unit: 'g' as const, ...nutrition(100) }
   return [basic, ...exact.portions.map((portion, index) => {
-    const label = `${portion.amount} ${portion.modifier} — ${portion.grams} g`
+    // The USDA modifier may give only the size. Preserve it verbatim in
+    // provenance and include the source food noun in the count label.
+    const noun = 'countNoun' in portion ? ` ${portion.countNoun}` : ''
+    const label = `${portion.amount} ${portion.modifier}${noun} — ${portion.grams} g`
+    const ml = 'fluidOunces' in portion ? portion.fluidOunces * 29.5735295625 : null
     // Match the normal USDA portion-index IDs; keep the authoritative CSV row
     // separately so existing saved serving selections continue to reopen.
     return { id: `usda:${exact.fdcId}:${index}`, source: 'usda' as const, foodName: row.name,
-      label, serving_size: label, grams: portion.grams, ml: portion.fluidOunces * 29.5735295625, unit: 'g' as const,
+      label, serving_size: label, grams: portion.grams, ml, unit: 'g' as const,
       ...nutrition(portion.grams), __sourcePortion: { provider: recorded.provider, fdcId: exact.fdcId, portionId: portion.id,
         amount: portion.amount, modifier: portion.modifier, gramWeight: portion.grams,
         url: recorded.downloadUrl, archiveSha256: recorded.downloadSha256 } }

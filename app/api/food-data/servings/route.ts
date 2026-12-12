@@ -44,8 +44,8 @@ export async function GET(request: NextRequest) {
     if (source === 'usda') {
       // Exact, cited SR Legacy portions can remain available when the provider
       // omits them. Keep the original FDC row and its actual per-100g nutrients.
-      if (id === '171890') {
-        const local = await prisma.foodLibraryItem.findFirst({ where: { fdcId: 171890, source: 'usda_sr_legacy' }, select: {
+      if (id === '171890' || id === '173424') {
+        const local = await prisma.foodLibraryItem.findFirst({ where: { fdcId: Number(id), source: 'usda_sr_legacy' }, select: {
           fdcId: true, source: true, name: true, servingSize: true, calories: true, proteinG: true, carbsG: true, fatG: true, fiberG: true, sugarG: true,
         } })
         const verified = verifiedUsdaRecordedPortionOptions(local)

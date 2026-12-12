@@ -4115,6 +4115,9 @@ function voiceOrdinaryIdentityMatches(query: string, item: any) {
   if (!requested.split(' ').filter(Boolean).every(token => available.has(token))) return false
   const unrequested = (pattern: RegExp) => Array.from(candidate.matchAll(new RegExp(pattern.source, 'g')))
     .some(match => !new RegExp(`\\b${escapeRegex(match[0])}\\b`).test(requested))
+  // A newly available sized hard-boiled portion must never decide the
+  // cooking method of a generic egg, or replace a different preparation.
+  if (unrequested(/\bhard boiled\b/)) return false
   if (unrequested(/\b(?:liver|heart|gizzard|giblet|kidney|organ|offal|broth|stock|gravy|sauce|soup|candy|cookie|cake|dessert|pudding|custard|roll|substitute|creamer|whitener|bar)\b/)) return false
   if (/\bskin\b/.test(candidate) && !/\bskin\b/.test(requested) && !/\bmeat\b/.test(candidate)) return false
   if (/\bmilk\b/.test(requested)) {
@@ -4323,6 +4326,7 @@ function requestedIngredientBasis(ingredient: any, found: any) {
       const description = singularFoodText(counted[2])
       const portionSize = description.match(/\b(extra large|small|medium|large|regular)\b/)?.[1]
       if (size && portionSize !== size) continue
+      if (!size && portionSize && option.__sourcePortion && ingredient.requireRecordedPortion) continue
       const noun = description.replace(/\b(?:extra large|small|medium|large|regular)\b/g, '').trim()
       if (/\b(?:g|gram|kg|kilogram|ml|millilitre|milliliter|l|litre|liter|oz|ounce|lb|pound|cup|tbsp|tablespoon|tsp|teaspoon|fluid)\b/.test(noun)) continue
       if (/^servings?$/.test(unit) ? noun !== 'serving' : !noun || noun === 'serving' || !noun.split(' ').every(token => names.has(token))) continue
