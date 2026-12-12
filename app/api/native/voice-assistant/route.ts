@@ -6657,12 +6657,14 @@ async function structuredFoodSourceChoices(values: any, indices: number[]) {
   finally { scope.close() }
 }
 
-async function prepareStructuredAssistantFood(request: NextRequest, actorId: string, operation: unknown, rawValues: unknown): Promise<AssistantFoodPreparation> {
+async function prepareStructuredAssistantFood(request: NextRequest, actorId: string, operation: unknown, rawValues: unknown, accountCountry?: string | null): Promise<AssistantFoodPreparation> {
   const values = validateAssistantFoodServiceValues(operation, rawValues)
+  const profileCountry = accountCountry?.trim().toUpperCase()
+  const country = values.country || (profileCountry && /^[A-Z]{2}$/.test(profileCountry) ? profileCountry : undefined)
   const batches: any[] = []
   for (let offset = 0; offset < values.ingredients.length; offset += 12) {
     const requested = values.ingredients.slice(offset, offset + 12)
-    const built = await buildVoiceMealDraft({ meal: values.meal, mealName: values.name, country: values.country, ingredients: requested.map(ingredient => ({ ...ingredient, requireRecordedPortion: true })) }, '', values.localDate, values.country)
+    const built = await buildVoiceMealDraft({ meal: values.meal, mealName: values.name, country, ingredients: requested.map(ingredient => ({ ...ingredient, requireRecordedPortion: true })) }, '', values.localDate, country)
     if (built?.canConfirm === false && ['food_source_unavailable', 'food_serving_unavailable', 'food_amount_ambiguous'].includes(built.reasonCode)) {
       const resolved = built.food?.items || []
       const missing = requested.flatMap((ingredient, index) => resolved.some((item: any) => item.requestedName === ingredient.name && item.requestedAmount === ingredient.display) ? [] : [offset + index])
@@ -6713,7 +6715,7 @@ export async function POST(request: NextRequest) {
         if (!user || user.id !== (web || native)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
         const consent = await aiConsentRequiredResponse(request)
         if (consent) return consent
-        const preparation = await prepareStructuredAssistantFood(request, user.id, structured.structuredFood.operation, structured.structuredFood.values)
+        const preparation = await prepareStructuredAssistantFood(request, user.id, structured.structuredFood.operation, structured.structuredFood.values, user.country)
         return NextResponse.json({ success: true, preparation, chargedCredits: 0 })
       } catch (error: any) {
         if (error instanceof AssistantContractError && error.code === 'missing_fields') return NextResponse.json({ error: error.message, code: 'missing_fields', fields: error.fields, ...(Array.isArray((error as any).choices) && (error as any).choices.length ? { choices: (error as any).choices } : {}) }, { status: 422 })
