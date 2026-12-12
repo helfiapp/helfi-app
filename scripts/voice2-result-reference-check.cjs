@@ -34,6 +34,37 @@ async function run(){
   const [saved]=normal.h.state().exercise
   assert.equal(saved.exerciseTypeId,42);assert.equal(saved.durationMinutes,36)
   assert.equal(saved.distanceKm,3);assert.equal(Math.round(saved.calories),139)
+  // Reuse the same command after both completion and cancellation. A new
+  // catalogue identity proves the old result cannot supply the new write.
+  for(const id of [57,68,79]){
+   const before=f.saved(),priorIds=before.steps.map(s=>s.id),original=clone(command)
+   const filtered=plan();filtered.steps[0].values.limit=10
+   for(const different of [filtered,plan('run'),plan('walking',36,['data','entries','0','id']),{...plan(),steps:plan().steps.reverse()}]){
+    await assert.rejects(()=>f.handle(different),error=>error.code==='invalid_reference')
+    assert.deepEqual(f.saved(),before)
+   }
+   items[1].id=id;normal.type({...items[1],met:3.3})
+   const next=await f.handle(command),current=next.currentStepIds.map(key=>next.steps.find(s=>s.id===key))
+   assert.equal(current[1].status,'review');assert.equal(current[1].prepared.data.normal.draft.exercise.exerciseTypeId,id)
+   assert(current.every(s=>!priorIds.includes(s.id)))
+   assert.deepEqual(command,original);assert.deepEqual(current.map(s=>s.values),original.steps.map(s=>s.values))
+   const {api,args}=require('./voice-session-control-check.cjs')
+   const pointer={id:next.id,actorId:next.actorId,revision:next.revision}
+   const view={...f.r.plannerSnapshot(normal.ctx(),next),...pointer}
+   const evidence={userId:next.actorId,configuration:{assistantSessionId:next.id},session:next,view,turns:[],
+    job:{args:args(original),baseline:{revision:before.revision,stepIds:priorIds}},evidence:{assistantContext:pointer}}
+   const result=api.deriveVoiceToolResultFromOwnedState(evidence)
+   assert.equal(result.status,'review_draft');assert.equal(result.saved,false)
+   const altered=clone(evidence)
+   altered.job.args.assistantCommand.steps[1].values.distanceKm=5
+   assert.throws(()=>api.deriveVoiceToolResultFromOwnedState(altered),error=>error.code==='voice_tool_result_not_verified')
+   assert.equal(normal.calls.post,1)
+   const corrected=await f.handle({type:'correct',stepId:current[1].id,values:{distanceKm:3}})
+   assert.equal(corrected.steps.at(-1).prepared.data.normal.draft.exercise.exerciseTypeId,id)
+   await f.handle({type:'stop'})
+   await assert.rejects(()=>f.handle({type:'advance'}),error=>error.code==='stopped')
+  }
+  items[1].id=42;normal.type({...items[1],met:3.3})
   const distanceOnly=plan('walk')
   delete distanceOnly.steps[1].values.durationMinutes
   const estimate=(await fresh().handle(distanceOnly)).steps[1]
