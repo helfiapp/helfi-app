@@ -412,7 +412,7 @@ export default function SplashPage() {
           </div>
         </div>
         <Image
-          src="/WEBSITE%20IMAGES/FOOD%20DIARY/WOMAN%20WITH%20SALMON%20MEAL.png"
+          src="/WEBSITE IMAGES/FOOD DIARY/WOMAN WITH SALMON MEAL.png"
           alt="A home-cooked meal of salmon and vegetables"
           width={2752}
           height={1536}
@@ -450,9 +450,9 @@ export default function SplashPage() {
             <Link href="/auth/signin" className={styles.cta}>Open Helfi on the web <span aria-hidden="true">↗</span></Link>
           </div>
           <div className={styles.devices} aria-hidden="true">
-            <Image src="/MOBILE%20MOCKUPS/FOOD%20DIARY/MOBILE%20PHONE%20MOCKUPS/WATER%20LOGGING-portrait.png"
+            <Image src="/MOBILE MOCKUPS/FOOD DIARY/MOBILE PHONE MOCKUPS/WATER LOGGING-portrait.png"
               alt="" width={235} height={465} sizes="(max-width: 600px) 42vw, 235px" />
-            <Image src="/MOBILE%20MOCKUPS/FOOD%20DIARY/MOBILE%20PHONE%20MOCKUPS/ENERGY%20SUMMARY%20CIRCLES-portrait.png"
+            <Image src="/MOBILE MOCKUPS/FOOD DIARY/MOBILE PHONE MOCKUPS/ENERGY SUMMARY CIRCLES-portrait.png"
               alt="" width={254} height={505} sizes="(max-width: 600px) 46vw, 254px" />
           </div>
         </div>
