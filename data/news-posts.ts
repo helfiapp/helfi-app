@@ -27,86 +27,69 @@ export type NewsPost = {
 export const newsPosts: NewsPost[] = [
   {
     slug: 'mobile-apps-coming-soon',
-    title: 'Helfi iOS and Android Apps Are Coming Soon',
+    title: 'How to use Helfi on Android and iPhone',
     excerpt:
-      'We are building dedicated iPhone and Android apps so daily tracking is faster, simpler, and always with you.',
+      'Download Helfi from Google Play in Australia or the United States. On iPhone, use Helfi in your browser.',
     category: 'Product Update',
     publishedAt: '2026-02-14',
-    updatedAt: '2026-02-14',
-    readingTime: '8 min read',
+    updatedAt: '2026-12-12',
+    readingTime: '2 min read',
     author: 'Helfi Team',
-    seoTitle: 'Helfi iOS and Android Apps Coming Soon | Apple Health, Google Health, Sleep Coach',
+    seoTitle: 'Helfi on Android and iPhone | Google Play and web access',
     seoDescription:
-      'Helfi is launching iOS and Android apps with Apple Health support, Google health data support, and a new sleep coach experience.',
+      'Get Helfi for Android in Australia and the United States. Learn how to use the web app on iPhone and review a meal before saving.',
     heroImage: '/news-images/ios-android-apps-coming-soon-banner.png',
-    heroImageAlt: 'Helfi iOS and Android apps coming soon banner',
+    heroImageAlt: 'Using Helfi on a phone at mealtime',
     internalLinks: [
       {
-        label: 'Explore Food Photo Notes and Nutrition Logging',
+        label: 'Get Helfi on Google Play',
+        href: 'https://play.google.com/store/apps/details?id=ai.helfi.app',
+      },
+      {
+        label: 'Sign in on the web',
+        href: '/auth/signin',
+      },
+      {
+        label: 'Create a free account',
+        href: '/auth/signin?mode=signup',
+      },
+      {
+        label: 'Explore the food diary',
         href: '/features/nutrition-food',
       },
       {
-        label: 'See AI insights features',
+        label: 'See weekly insights',
         href: '/features/ai-insights',
       },
       {
-        label: 'Read pricing options',
-        href: '/pricing',
+        label: 'See plans and credits',
+        href: '/#pricing',
       },
     ],
     sections: [
       {
-        heading: 'Why we are building mobile apps now',
+        heading: 'Android in Australia and the United States',
         paragraphs: [
-          'Over the last few months, we kept hearing the same honest feedback from members: "I like using Helfi, but I need it to be easier when I am not at my desk." That one line shaped this entire decision. People are logging meals in parking lots, checking hydration at work, and trying to keep routines on busy family days. A phone-first experience makes that much easier.',
-          'The web app is still an important part of our platform, especially for deeper weekly review. But for daily actions, mobile simply wins. It is faster, more natural, and always available when you need it. So instead of forcing one format for everyone, we are building what actually fits real life: full iOS and Android apps that work as smoothly as your day-to-day routine.',
+          'Install Helfi from the Google Play link below. If you already use Helfi on the web, sign in with the same account so you can keep using your diary.',
         ],
       },
       {
-        heading: 'What will feel different on mobile',
+        heading: 'Using Helfi on iPhone',
         paragraphs: [
-          'Our goal is not to create a flashy app that looks good in screenshots and slows down in real use. The goal is practical speed. We are designing fast flows so common actions are just a few taps: log food, add water, review your key trend, and move on. You should not need ten steps to do something simple.',
-          'We are also paying close attention to clarity. Mobile screens are small, so every screen has to earn its place. That means cleaner layouts, fewer confusing menus, and better prompts that explain what to do next in plain language. The result we are aiming for is calm and useful, not crowded or overwhelming.',
+          'The iPhone app is not yet available in the App Store. Open helfi.ai in Safari and sign in or create a free account. You can use the web app without installing anything.',
         ],
       },
       {
-        heading: 'Apple Health support for iPhone users',
+        heading: 'Try your first meal',
         paragraphs: [
-          'For iPhone users, Apple Health support is a big part of the upcoming experience. People already collect useful activity and health signals there, and we want Helfi to make that data easier to understand. Instead of opening multiple apps and mentally stitching everything together, we are building one place where that information can be viewed in context.',
-          'The real value is not just seeing numbers. It is seeing what those numbers mean when combined with your food, hydration, and routines. A step count by itself can be easy to ignore. But when it sits next to sleep trend changes and meal timing, patterns become easier to spot. That is where better decisions usually come from.',
-        ],
-        bullets: [
-          'Connect iPhone health data into your Helfi trend view',
-          'Review activity in context with nutrition and routine data',
-          'Turn raw numbers into clearer, practical takeaways',
+          'Open the food diary and take a clear photo. Check the ingredients and portions before you save. For example, if you shared a main course, adjust your serving to match what you ate. Add any dressing or cooking oil you know was used.',
+          'Photo results are estimates. After free uses, a food photo costs 10 credits and a photo recheck costs 1 credit. You can also enter foods manually.',
         ],
       },
       {
-        heading: 'Google health data support on Android',
+        heading: 'When you want to speak instead of type',
         paragraphs: [
-          'On Android, we are building around Google health data through Health Connect support. Android users deserve the same quality of experience as iPhone users, and we are treating that as a core priority, not an afterthought. The same principles apply: simple setup, clean views, and useful summaries.',
-          'We know Android devices vary a lot, so reliability matters even more. We are testing to make sure syncing feels stable and understandable. If something is not connected, the app should tell you clearly. If data is available, it should appear where you expect it. Clear behavior builds trust, and trust is everything in a health product.',
-        ],
-      },
-      {
-        heading: 'Sleep coach is in active development',
-        paragraphs: [
-          'Many members asked us for better support around sleep because sleep affects almost everything else: appetite, cravings, mood, training energy, and recovery. That is why we are building a dedicated sleep coach experience, not just a single sleep score screen. The aim is to help you understand your direction over time, not make you stress over one bad night.',
-          'The sleep coach will focus on practical pattern spotting. For example, if your routine slips on late nights after certain habits, that should be easy to see. If a simple bedtime change starts helping your trend, that should also be clear. We want this to feel like useful guidance from someone who knows your weekly data, not random generic advice.',
-        ],
-      },
-      {
-        heading: 'Privacy and control still come first',
-        paragraphs: [
-          'Anytime health data is involved, privacy is not optional. We are keeping the same principle on mobile that we use everywhere else: collect only what is needed, make controls clear, and avoid confusing permission behavior. You should always understand what is connected and why.',
-          'As we move closer to release, we will publish clearer setup notes inside the app and in our support pages so people can make informed choices. Good privacy is not only about rules behind the scenes. It is also about clear language, clear toggles, and no surprises.',
-        ],
-      },
-      {
-        heading: 'Release plan and what comes next',
-        paragraphs: [
-          'We will roll this out in stages. First, we will share previews and focused updates in News. Then we will open phased access so we can test performance and make quick improvements. This gives us room to listen and fix details before full scale rollout, which usually creates a better product for everyone.',
-          'In short, this is not just a design project. It is a practical upgrade for people trying to stay consistent with their health. We are building the mobile apps to help daily tracking feel easier, smarter, and more sustainable. Thank you for all the feedback that got us here, and please keep it coming.',
+          'Voice options depend on your device and account. The phone app requires an active subscription or purchased credits for Talk to Helfi. Live calls have separate access requirements. If voice is unavailable, you can type your request or enter the details in your diary.',
         ],
       },
     ],
