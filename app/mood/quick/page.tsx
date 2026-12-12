@@ -76,7 +76,7 @@ export default function QuickMoodCheckInPage() {
   }, [localDate])
 
   const save = async () => {
-    if (mood == null) return
+    if (mood == null || saving || banner?.type === 'success') return
     setSaving(true)
     setBanner(null)
     const pendingId =
@@ -90,7 +90,7 @@ export default function QuickMoodCheckInPage() {
           mood,
           tags,
           note,
-          localDate,
+          localDate: localDateToday(),
           notificationId: pendingId || undefined,
           context: {
             localHour: new Date().getHours(),
@@ -129,12 +129,12 @@ export default function QuickMoodCheckInPage() {
   const supplementsValue = context ? (context.supplements.count > 0 ? 'Saved in Helfi' : 'None saved') : null
 
   return (
-    <div className="min-h-screen bg-[#f8f9fa] dark:bg-gray-900 pb-40">
+    <div className="min-h-screen bg-[#F5F9F6] dark:bg-gray-900 pb-28">
       <PageHeader title="Quick Check‑In" backHref="/dashboard" />
 
-      <main className="max-w-3xl mx-auto px-4 pt-6 pb-72 md:pb-6">
+      <main className="max-w-3xl mx-auto px-3 sm:px-4 pt-4">
         {banner && (
-          <div
+          <div role="status"
             className={[
               'mb-4 rounded-xl border px-4 py-3 text-sm',
               banner.type === 'success'
@@ -146,31 +146,46 @@ export default function QuickMoodCheckInPage() {
           </div>
         )}
 
-        <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-sm p-6 border border-slate-100 dark:border-gray-700">
-          <div className="mb-6 text-center px-2">
-            <h1 className="tracking-tight text-[30px] sm:text-[32px] font-bold leading-tight text-slate-800 dark:text-white">
-              How are you feeling right now?
-            </h1>
-            <p className="text-slate-500 dark:text-gray-300 text-base font-medium leading-normal mt-2">
-              Tap a face, pick what’s affecting you, done.
-            </p>
+        <MoodPicker value={mood} onChange={setMood} />
+        <details className="mt-3 rounded-2xl bg-white dark:bg-gray-800 px-4 sm:px-6 divide-y divide-[#E4EDE7] dark:divide-gray-700">
+          <summary className="cursor-pointer py-4 font-semibold text-[#267245] dark:text-green-300">
+            {note || tags.length || feelings.length ? 'Review your details' : 'Add a note or details'}
+          </summary>
+          <div className="py-4">
+            <div className="text-sm font-bold text-slate-800 dark:text-white">Note (optional)</div>
+            <textarea
+              aria-label="Mood note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={3}
+              maxLength={600}
+              placeholder="Write a quick note…"
+              className="mt-3 w-full rounded-2xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-4 focus:ring-helfi-green/10"
+            />
+            <div className="mt-1 text-xs text-slate-400 dark:text-gray-400">
+              {note.length}/600
+            </div>
           </div>
 
-          <MoodPicker value={mood} onChange={setMood} />
+          <details className="py-4">
+            <summary className="cursor-pointer font-semibold text-[#142F25] dark:text-white">
+              How would you describe it? {feelings.length ? `(${feelings.length})` : ''}
+            </summary>
+            <div className="mt-4 space-y-4">
 
-          <div className="mt-6">
-            <MoodTagChips value={feelings} onChange={setFeelings} title="Emotions (optional)" />
-          </div>
-
-          <div className="mt-8">
-            <InfluenceChips value={tags} onChange={setTags} />
-          </div>
-
-          <div className="mt-8">
-            <details className="mt-2">
-              <summary className="cursor-pointer select-none text-base font-bold text-slate-800 dark:text-white px-1">
-                Optional details
-              </summary>
+              <MoodTagChips value={feelings} onChange={setFeelings} title="Choose any feelings" />
+            </div>
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-semibold text-[#142F25] dark:text-white">
+              What affected your mood? {tags.length ? `(${tags.length})` : ''}
+            </summary>
+            <div className="mt-4"><InfluenceChips value={tags} onChange={setTags} /></div>
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-semibold text-[#142F25] dark:text-white">
+              Health details
+            </summary>
               <div className="mt-4 space-y-3">
                 <ExpandableContextRow
                   label="Energy"
@@ -223,70 +238,24 @@ export default function QuickMoodCheckInPage() {
                   <FivePointScale label="Activity level" value={physicalActivity} onChange={setPhysicalActivity} />
                 </ExpandableContextRow>
 
-                <div className="px-1">
-                  <div className="text-sm font-bold text-slate-800 dark:text-white">Note (optional)</div>
-                  <textarea
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    rows={3}
-                    maxLength={600}
-                    placeholder="Write a quick note…"
-                    className="mt-3 w-full rounded-2xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-4 focus:ring-helfi-green/10"
-                  />
-                  <div className="mt-1 text-xs text-slate-400 dark:text-gray-400">
-                    {note.length}/600
-                  </div>
-                </div>
               </div>
-            </details>
+          </details>
+        </details>
+        <button
+          type="button"
+          onClick={save}
+          disabled={mood == null || saving || banner?.type === 'success'}
+          className="mt-3 w-full min-h-[52px] rounded-2xl bg-[#267245] text-base font-semibold text-white hover:bg-[#1C5836] disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {saving ? 'Saving…' : 'Save mood'}
+        </button>
+        <button type="button" onClick={() => window.history.back()} className="min-h-11 w-full text-sm font-semibold text-[#267245] dark:text-green-300">
+          Not now
+        </button>
 
-            <div className="mt-4 text-xs text-slate-500 dark:text-gray-400 px-1">
-              Mood is required. Everything else is optional.
-            </div>
-          </div>
+        <p className="mt-3 px-2 text-sm text-[#49655A] dark:text-gray-300">Just a mood is enough. All details are optional.</p>
 
-          <div className="hidden md:grid grid-cols-2 gap-3 mt-6">
-            <button
-              type="button"
-              onClick={() => window.history.back()}
-              className="w-full rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-4 font-bold text-gray-800 dark:text-gray-200 active:scale-[0.98] transition-transform"
-            >
-              Remind me later
-            </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={mood == null || saving}
-              className="w-full bg-helfi-green hover:bg-helfi-green-dark active:scale-[0.98] text-white text-lg font-bold py-4 rounded-2xl shadow-lg shadow-green-200/60 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {saving ? 'Saving…' : 'Save'}
-              <span className="material-symbols-outlined text-[24px]">check</span>
-            </button>
-          </div>
-        </div>
       </main>
-
-      <div className="md:hidden fixed bottom-20 left-0 right-0 p-4 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-gray-900 dark:via-gray-900/90 pt-10 z-40">
-        <div className="max-w-3xl mx-auto px-4 flex flex-col gap-3">
-          <button
-            type="button"
-            onClick={() => window.history.back()}
-            className="w-full rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-4 font-bold text-gray-800 dark:text-gray-200 active:scale-[0.98] transition-transform"
-          >
-            Remind me later
-          </button>
-          <button
-            type="button"
-            onClick={save}
-            disabled={mood == null || saving}
-            className="w-full bg-helfi-green hover:bg-helfi-green-dark active:scale-[0.98] text-white text-lg font-bold py-4 rounded-2xl shadow-lg shadow-green-200/60 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {saving ? 'Saving…' : 'Save'}
-            <span className="material-symbols-outlined text-[24px]">check</span>
-          </button>
-        </div>
-      </div>
-
       <InsightsBottomNav />
     </div>
   )
