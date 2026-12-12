@@ -67,6 +67,28 @@ function references(value: unknown, visit: (value: Reference) => void): void {
   if (Array.isArray(value)) { value.forEach(item => references(item, visit)); return }
   if (value && typeof value === 'object') Object.values(value).forEach(item => references(item, visit))
 }
+// A list is not a single exercise. Resolve only a unique public catalogue
+// name or pace. A distance-only walk may use the sole ordinary walking pace
+// for a labelled estimate at review. Never rely on search order or hidden IDs.
+function exerciseTypeId(result: any, values: AssistantArguments) {
+  const { selection, data } = result
+  const search = selection?.search?.trim().toLowerCase()
+  const name = search === 'walk' ? 'walking' : search === 'run' ? 'running' : search
+  const { distanceKm, durationMinutes, speedKph } = values
+  const pace = typeof distanceKm === 'number' && typeof durationMinutes === 'number' && durationMinutes > 0
+    ? distanceKm * 60 / durationMinutes : speedKph
+  const distanceOnly = name === 'walking' && typeof distanceKm === 'number' &&
+    durationMinutes === undefined && speedKph === undefined && values.steps === undefined && values.caloriesKcal === undefined
+  if (name && !selection.offset && !data.truncated && (speedKph === undefined || pace === speedKph)) {
+    const matches = data.entries.filter((row: { name: string }) => {
+      const label = row.name.trim().toLowerCase()
+      if (distanceOnly) return /^walking, \d+(?:\.\d+)? km\/h$/.test(label)
+      return label === name || typeof pace === 'number' && (label === `${name}, ${pace} km/h` || label === `${name}, brisk, ${pace} km/h`)
+    })
+    if (matches.length === 1) return matches[0].id
+  }
+  throw new AssistantContractError('missing_fields', 'Which kind of exercise did you mean?', ['values.exerciseTypeId'])
+}
 function resolve(step: StepState, session: AssistantSession, registry: AssistantRegistry) {
   const resolveValue = (value: unknown): any => {
     if (!reference(value)) {
@@ -82,6 +104,10 @@ function resolve(step: StepState, session: AssistantSession, registry: Assistant
     // Internal receipts/ownership fields cannot become hidden argument inputs.
     // Match snapshot JSON serialization, including omission of undefined keys.
     let result: any = sourceOperation.plannerResult ? copy(sourceOperation.plannerResult(sourceStep.result)) : sourceStep.result
+    if (step.operation === 'exercise.create' && step.values.exerciseTypeId === value &&
+        sourceStep.operation === 'exercise.types' && value.path.length === 1 && value.path[0] === 'id') {
+      return exerciseTypeId(result, step.values)
+    }
     for (const field of value.path) { if (!result || typeof result !== 'object' || !Object.hasOwn(result, field)) return fail('invalid_reference', 'That earlier result does not contain the requested field.'); result = result[field] }
     // Saved content is returned as data, never interpreted recursively as a
     // second reference or command (including strings containing instructions).
@@ -363,7 +389,14 @@ export function createAssistantRuntime(options: AssistantRuntimeOptions) {
           const action = operation(context, current.operation)
           let values: Record<string, AssistantValue>
           try { values = validateAssistantValue(action.input, resolve(current, session, options.registry)) as Record<string, AssistantValue> }
-          catch (error) { if (error instanceof AssistantContractError && error.code === 'missing_fields') { current.status = 'needs_details'; current.missing = error.fields; await save(); return copy(session) } throw error }
+          catch (error) {
+            if (!(error instanceof AssistantContractError) || error.code !== 'missing_fields') throw error
+            current.status = 'needs_details'; current.missing = error.fields
+            if (current.operation === 'exercise.create' && error.fields.includes('values.exerciseTypeId')) {
+              current.clarification = { message: 'Which kind of exercise did you mean?' }
+            }
+            await save(); return copy(session)
+          }
           if (action.kind === 'read') {
             await options.authorize(context, action, 'read')
             if (context.signal?.aborted) fail('stopped', 'This information request stopped before reading.')
