@@ -146,6 +146,34 @@ async function acquire(id: string) { const job = await jobApi.ownedFoodJob(userI
 async function pending(work: Promise<any>) { await assert.rejects(work, (error: any) => error instanceof jobApi.FoodJobPending) }
 
 async function main() {
+  const image = { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + 'a'.repeat(40000), detail: 'high' } }
+  const photo = { ...params, messages: [{ role: 'user', content: [image] }] }
+  for (const oversized of [
+    { ...params, max_completion_tokens: 6145 },
+    { ...params, messages: [{ role: 'user', content: '米'.repeat(6000) }] },
+    { ...params, messages: [{ role: 'user', content: [image, image] }] },
+  ]) {
+    reset()
+    const attempt = await acquire((await newJob()).id)
+    await assert.rejects(attempt.completion({}, oversized), /food_job_generation_limit/)
+    assert.equal(starts, 0)
+    assert.equal(attempt.state.stages.length, 0)
+  }
+  reset()
+  const limitedJob = await newJob()
+  const limited = await acquire(limitedJob.id)
+  await pending(limited.completion({}, photo))
+  const expensive = { ...recordedCompletion, promptTokens: 18432, completionTokens: 6144 }
+  Object.assign(limited.state.stages[0], { status: 'completed', result: expensive })
+  await limited.save()
+  await limited.release()
+  const replay = await acquire(limitedJob.id)
+  assert.equal((await replay.completion({}, photo)).completionTokens, 6144)
+  await assert.rejects(replay.completion({}, params), /food_job_generation_limit/)
+  assert.equal(starts, 1)
+  assert.equal(events.length, 0)
+  assert.equal(users.get(userId)!.additionalCredits, 100)
+  console.log('PASS photo size and cumulative usage limit new starts without preventing recovery or charging failed jobs')
   reset()
   const requestId = crypto.randomUUID()
   const duplicateJobs = await Promise.all(Array.from({ length: 10 }, () => newJob(requestId)))

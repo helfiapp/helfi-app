@@ -14,6 +14,11 @@ const LEASE_MS = 40_000
 const REQUEST_BUDGET_MS = 16_000
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_STAGES = 16
+// A stage count alone cannot bound a repair loop. Count the provider's actual
+// input and output (including reasoning) across resumes before another start.
+const MAX_PRIOR_TOKENS = 24_576
+const MAX_PROMPT_BYTES = 16_384
+const MAX_STAGE_OUTPUT = 6_144
 const JOB_ID = /^[A-Za-z0-9_-]{16,128}$/
 const REQUEST_ID = /^[A-Za-z0-9_-]{16,128}$/
 
@@ -38,6 +43,29 @@ export class FoodJobPending extends Error {
 }
 export class FoodJobError extends Error {
   constructor(public code: string, public status = 502) { super(code); this.name = 'FoodJobError' }
+}
+
+function checkGenerationLimits(stages: Stage[], params: any) {
+  let used = 0
+  for (const stage of stages) {
+    if (stage.status !== 'completed' || !stage.result) throw new FoodJobError('food_job_stage_unavailable', 503)
+    for (const tokens of [stage.result.promptTokens, stage.result.completionTokens]) {
+      if (!Number.isSafeInteger(tokens) || tokens < 0) throw new FoodJobError('food_background_invalid_usage')
+      used += tokens
+    }
+  }
+  const output = params.max_completion_tokens ?? params.max_tokens ?? MAX_STAGE_OUTPUT
+  // Each stage can see the same one photo. Its encoded bytes are not text.
+  let images = 0
+  const prompt = JSON.stringify([params.messages, params.response_format], (key, value) => {
+    if (key !== 'image_url' || typeof value?.url !== 'string') return value
+    images++
+    return { detail: value.detail }
+  })
+  if (used >= MAX_PRIOR_TOKENS || images > 1 || Buffer.byteLength(prompt) > MAX_PROMPT_BYTES ||
+      !Number.isSafeInteger(output) || output < 1 || output > MAX_STAGE_OUTPUT) {
+    throw new FoodJobError('food_job_generation_limit', 422)
+  }
 }
 export const isFoodJobPending = (error: unknown): error is FoodJobPending => error instanceof FoodJobPending
 // Pending yields must escape every optional-repair catch. A swallowed yield
@@ -257,6 +285,7 @@ export class FoodJobExecution {
     if (stage?.status === 'starting') throw new FoodJobError('food_background_start_uncertain', 503)
     if (Date.now() - this.startedAt > REQUEST_BUDGET_MS - 8000) throw new FoodJobPending()
     if (!stage) {
+      checkGenerationLimits(this.state.stages, params)
       stage = { key, status: 'starting' }
       this.state.stages[index] = stage
       await this.save()
