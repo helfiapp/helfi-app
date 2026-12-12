@@ -18,7 +18,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { lookupFoodNutrition, searchFatSecretFoods } from '@/lib/food-data';
 import { fillMissingNutrition, foodNutritionLookupName, isFoodPhotoCandidateIdentity, nutritionCandidateScale, NUTRITION_FIELDS } from '@/lib/food/nutrition-provenance';
-import { foodNumberOrNull } from '@/lib/food/openfoodfacts';
+import { foodNumberOrNull, hasCoreFoodNutrition } from '@/lib/food/openfoodfacts';
 import { convertFoodAmount, parseFoodServing } from '@/native/src/lib/foodUnits';
 import { CreditManager, CREDIT_COSTS } from '@/lib/credit-system';
 import { hasFreeCredits, consumeFreeCredit, type FreeCreditType, ensureFreeCreditColumns, NEW_USER_FREE_CREDITS } from '@/lib/free-credits';
@@ -449,10 +449,8 @@ const hasCardReadyNutrition = (item: any): boolean => {
   const name = String(item?.name || '').trim();
   const servingSize = String(item?.serving_size || '').trim();
   if (!name || !servingSize) return false;
-  return ['calories', 'protein_g', 'carbs_g', 'fat_g'].every((key) => {
-    const value = Number(item?.[key]);
-    return Number.isFinite(value);
-  });
+  return hasCoreFoodNutrition(item) &&
+    (item.servings === undefined || (foodNumberOrNull(item.servings) ?? 0) > 0);
 };
 
 const itemsCanCreateCards = (items: any[] | null | undefined): boolean => {
@@ -622,28 +620,6 @@ const isSodaDrinkQuery = (value: string | null | undefined): boolean => {
   if (!normalized) return false;
   if (/\b(baking soda|bicarbonate|sodium bicarbonate)\b/.test(normalized)) return false;
   return /\b(carbonated soda|soft drink|cola|soda drink|soda water|sparkling drink)\b/.test(normalized) || normalized === 'soda';
-};
-
-// Pull likely components from the AI's prose description to add missing guessed items.
-const inferComponentsFromAnalysis = (analysis: string | null | undefined): string[] => {
-  if (!analysis) return [];
-  const lower = analysis.toLowerCase();
-  const withIdx = lower.indexOf(' with ');
-  if (withIdx === -1) return [];
-  const afterWith = analysis.slice(withIdx + 6);
-  const firstSentence = afterWith.split(/[.]/)[0] || afterWith;
-  const parts = firstSentence
-    .split(/,| and | & /i)
-    .map((p) => p.trim())
-    .filter((p) => p.length >= 3 && p.split(/\s+/).length <= 6);
-  const unique: string[] = [];
-  for (const p of parts) {
-    const lowerPart = p.toLowerCase();
-    if (!unique.some((u) => u.toLowerCase() === lowerPart)) {
-      unique.push(p);
-    }
-  }
-  return unique.slice(0, 8);
 };
 
 const normalizeComponentName = (value: string) =>
@@ -1782,7 +1758,7 @@ const harmonizeDiscretePortionItems = (
       caloriesPerPiece: 250,
       proteinPerPiece: 22,
       fatPerPiece: 18,
-      label: (n) => `${n} patty${n > 1 ? 'ies' : 'y'} (4–6 oz)`,
+      label: (n) => `${n} ${n === 1 ? 'patty' : 'patties'}`,
     },
     {
       key: 'bacon',
@@ -1837,6 +1813,22 @@ const harmonizeDiscretePortionItems = (
     const explicitCount = extractExplicitPieceCount(labelSource);
 
     const defaults = DISCRETE_DEFAULTS.find((d) => containsAny(labelSource, d.keywords));
+    if (defaults?.key === 'patty') {
+      // Nutrition describes the whole serving. A small patty or a second serving
+      // is not evidence that the reported calories are for one larger patty.
+      const count = extractExplicitPieceCount(servingSize) ?? explicitCount;
+      if (count) item.piecesPerServing = count;
+      if (!applyWeightDefaults || hasWeightUnitText(labelSource) || Number(item.customGramsPerServing) > 0) continue;
+      // Keep the plain beef default only when the portion has no stated weight.
+      if (!/\bbeef\b|^(?:\d+\s+)?(?:burger\s+)?patt(?:y|ie|ies)$/i.test(name.trim())) continue;
+      const pieces = count ?? 1;
+      item.customGramsPerServing = defaults.gramsPerPiece * pieces;
+      if (!servingSize.trim()) item.serving_size = count ? defaults.label!(count) : `${item.customGramsPerServing} g`;
+      if (item.calories == null) item.calories = defaults.caloriesPerPiece * pieces;
+      if (item.protein_g == null) item.protein_g = defaults.proteinPerPiece! * pieces;
+      if (item.fat_g == null) item.fat_g = defaults.fatPerPiece! * pieces;
+      continue;
+    }
     const weightDefaults = WEIGHT_ONLY_DEFAULTS.find((d) => containsAny(labelSource, d.keywords));
     if (!explicitCount) continue;
     const existingServings =
@@ -1928,201 +1920,6 @@ const harmonizeDiscretePortionItems = (
 
   const total = computeTotalsFromItems(cloned);
   return { items: cloned, total };
-};
-
-// Burger-specific heuristics: ensure core components exist and have realistic macros.
-const ensureBurgerComponents = (items: any[] | null, analysis: string | null | undefined): { items: any[]; total: any | null } => {
-  const base = Array.isArray(items) ? normalizeGuessFlags(items) : [];
-  const text = (analysis || '').toLowerCase();
-  const names = base.map((it) => String(it?.name || '').toLowerCase());
-  const looksLikeBurger =
-    text.includes('burger') ||
-    names.some((n) => n.includes('burger') || n.includes('patty') || n.includes('bun'));
-
-  if (!looksLikeBurger) {
-    return { items: base, total: computeTotalsFromItems(base) };
-  }
-
-  const hasKeyword = (keywords: string[]) =>
-    base.some((it) => {
-      const n = String(it?.name || '').toLowerCase();
-      return keywords.some((k) => n.includes(k));
-    });
-
-  const ensureItem = (keywords: string[], createItem: () => any) => {
-    if (!hasKeyword(keywords)) {
-      base.push({ ...createItem(), isGuess: true });
-    }
-  };
-
-  // Normalize patties to explicit counts only (avoid inferred pieces).
-  base.forEach((it) => {
-    const n = String(it?.name || '').toLowerCase();
-    if (!n.includes('patty')) return;
-
-    const existingServings =
-      Number.isFinite(Number(it.servings)) && Number(it.servings) > 0 ? Number(it.servings) : 1;
-    const nameOnly = replaceWordNumbers(String(it?.name || '').trim());
-    const labelSource = replaceWordNumbers(`${it?.name || ''} ${it?.serving_size || ''}`.trim());
-    const servingSizeRaw = String(it?.serving_size || '');
-    const servingHasWeight = hasWeightUnitText(servingSizeRaw);
-    const servingExplicit = extractExplicitDiscreteCountFromServing(servingSizeRaw);
-    const explicitCount = servingExplicit ?? (servingHasWeight ? extractExplicitPieceCount(labelSource) : (extractExplicitPieceCount(nameOnly) ?? extractExplicitPieceCount(labelSource)));
-
-    it.servings = Math.round(existingServings * 1000) / 1000;
-
-    if (!explicitCount) {
-      delete (it as any).piecesPerServing;
-      delete (it as any).pieces;
-      if (/^\s*\d+\s+/.test(String(it?.name || ''))) {
-        it.name = String(it.name || '').replace(/^\s*\d+\s+/, '').trim();
-      }
-      if (!it.serving_size) {
-        it.serving_size = '115 g';
-      }
-      if (!it.customGramsPerServing) {
-        it.customGramsPerServing = 115;
-      }
-
-      const calories = Number(it.calories ?? NaN);
-      const protein = Number(it.protein_g ?? NaN);
-      const fat = Number(it.fat_g ?? NaN);
-      if (!Number.isFinite(calories) || calories < 200) {
-        it.calories = 250;
-      }
-      if (!Number.isFinite(protein) || protein < 18) {
-        it.protein_g = 22;
-      }
-      if (!Number.isFinite(fat) || fat < 12) {
-        it.fat_g = 18;
-      }
-      return;
-    }
-
-    const piecesPerServing = explicitCount;
-    const totalPieces = Math.max(1, piecesPerServing * existingServings);
-    (it as any).piecesPerServing = piecesPerServing;
-
-    const perPieceCalories =
-      totalPieces > 0 && Number.isFinite(Number(it.calories)) ? Number(it.calories) / totalPieces : 0;
-    const perPieceProtein =
-      totalPieces > 0 && Number.isFinite(Number(it.protein_g)) ? Number(it.protein_g) / totalPieces : 0;
-    const perPieceFat =
-      totalPieces > 0 && Number.isFinite(Number(it.fat_g)) ? Number(it.fat_g) / totalPieces : 0;
-
-    if (!Number.isFinite(perPieceCalories) || perPieceCalories < 200) {
-      it.calories = Math.round(250 * totalPieces);
-    }
-    if (!Number.isFinite(perPieceProtein) || perPieceProtein < 18) {
-      it.protein_g = Math.round(22 * totalPieces * 10) / 10;
-    }
-    if (!Number.isFinite(perPieceFat) || perPieceFat < 12) {
-      it.fat_g = Math.round(18 * totalPieces * 10) / 10;
-    }
-    if (!it.serving_size) {
-      it.serving_size = `${piecesPerServing} patty${piecesPerServing > 1 ? 'ies' : 'y'} (4–6 oz)`;
-    }
-    if (!it.customGramsPerServing) {
-      it.customGramsPerServing = piecesPerServing * 115;
-    }
-  });
-
-  ensureItem(['patty', 'pattie'], () => ({
-    name: 'Beef patty',
-    brand: null,
-    serving_size: '115 g',
-    servings: 1,
-    calories: 250,
-    protein_g: 22,
-    carbs_g: 0,
-    fat_g: 18,
-    fiber_g: 0,
-    sugar_g: 0,
-    customGramsPerServing: 115,
-  }));
-
-  ensureItem(['bun'], () => ({
-    name: 'Burger bun',
-    brand: null,
-    serving_size: '1 bun',
-    servings: 1,
-    calories: 150,
-    protein_g: 5,
-    carbs_g: 28,
-    fat_g: 3,
-    fiber_g: 1,
-    sugar_g: 3,
-  }));
-
-  ensureItem(['cheese'], () => ({
-    name: 'Cheddar cheese slice',
-    brand: null,
-    serving_size: '25 g',
-    servings: 1,
-    calories: 100,
-    protein_g: 6,
-    carbs_g: 1,
-    fat_g: 9,
-    fiber_g: 0,
-    sugar_g: 0,
-    customGramsPerServing: 25,
-  }));
-
-  ensureItem(['bacon'], () => ({
-    name: 'Bacon slice',
-    brand: null,
-    serving_size: '15 g',
-    servings: 1,
-    calories: 45,
-    protein_g: 3,
-    carbs_g: 0,
-    fat_g: 3.5,
-    fiber_g: 0,
-    sugar_g: 0,
-    customGramsPerServing: 15,
-  }));
-
-  ensureItem(['lettuce'], () => ({
-    name: 'Lettuce',
-    brand: null,
-    serving_size: '10 g',
-    servings: 1,
-    calories: 5,
-    protein_g: 0.5,
-    carbs_g: 1,
-    fat_g: 0,
-    fiber_g: 0.5,
-    sugar_g: 0,
-  }));
-
-  ensureItem(['tomato'], () => ({
-    name: 'Tomato',
-    brand: null,
-    serving_size: '40 g',
-    servings: 1,
-    calories: 10,
-    protein_g: 0.5,
-    carbs_g: 2,
-    fat_g: 0,
-    fiber_g: 0.5,
-    sugar_g: 1.5,
-  }));
-
-  ensureItem(['sauce', 'mayo', 'mayonnaise', 'ketchup', 'mustard'], () => ({
-    name: 'Burger sauce',
-    brand: null,
-    serving_size: '1 tbsp',
-    servings: 1,
-    calories: 100,
-    protein_g: 0,
-    carbs_g: 1,
-    fat_g: 11,
-    fiber_g: 0,
-    sugar_g: 1,
-  }));
-
-  const total = computeTotalsFromItems(base);
-  return { items: base, total };
 };
 
 // Detect when the AI returned a generic single card instead of per-component items
@@ -2263,6 +2060,11 @@ const sanitizeStructuredItems = (items: any[], preserveUnknownNutrients = false)
     .map((it) => ({
       ...it,
       name: typeof it.name === 'string' ? it.name.trim() : '',
+      // A missing estimate is recoverable from complete macros. Preserve declared zero.
+      ...(preserveUnknownNutrients && it.calories == null &&
+        [it.protein_g, it.carbs_g, it.fat_g].every(value => foodNumberOrNull(value) != null)
+        ? { calories: deriveCaloriesFromMacros(it.protein_g, it.carbs_g, it.fat_g), isGuess: true }
+        : {}),
       fiber_g: normalizeOptionalNutrient(it.fiber_g),
       sugar_g: normalizeOptionalNutrient(it.sugar_g),
     }))
@@ -2343,60 +2145,6 @@ const buildMultiComponentFallback = (
   const synthesizedTotal =
     total && typeof total === 'object' ? total : computeTotalsFromItems(items) || null;
   return { items, total: synthesizedTotal };
-};
-
-const buildCardReadyEmergencyFallback = (
-  names: string[],
-  analysis: string | null | undefined,
-  total: any | null | undefined,
-): { items: any[]; total: any | null } => {
-  const candidates = dedupeComponentList(
-    normalizeComponentList([
-      ...names,
-      ...inferComponentsFromAnalysis(analysis),
-      ...splitAnalysisIntoComponents(analysis),
-    ]),
-  )
-    .filter((name) => !isGenericPlaceholderName(name))
-    .slice(0, 10);
-
-  const fallbackNames = candidates.length > 0 ? candidates : ['Visible food'];
-  const totalCalories = Number(total?.calories ?? NaN);
-  const useTotalSplit = Number.isFinite(totalCalories) && totalCalories >= 50;
-  const splitCount = fallbackNames.length;
-
-  const items = fallbackNames.map((name) => {
-    const estimate = estimatedGuessMacrosForName(name);
-    if (useTotalSplit) {
-      const scale = Math.max(0.25, totalCalories / splitCount / Math.max(estimate.calories, 1));
-      return {
-        name,
-        brand: null,
-        serving_size: 'estimated serving',
-        servings: 1,
-        calories: Math.round(estimate.calories * scale),
-        protein_g: Math.round(estimate.protein_g * scale * 10) / 10,
-        carbs_g: Math.round(estimate.carbs_g * scale * 10) / 10,
-        fat_g: Math.round(estimate.fat_g * scale * 10) / 10,
-        fiber_g: 0,
-        sugar_g: 0,
-        isGuess: true,
-      };
-    }
-
-    return {
-      name,
-      brand: null,
-      serving_size: 'estimated serving',
-      servings: 1,
-      ...estimate,
-      fiber_g: 0,
-      sugar_g: 0,
-      isGuess: true,
-    };
-  });
-
-  return { items, total: computeTotalsFromItems(items) || null };
 };
 
 // Initialize OpenAI client only when API key is available
@@ -4263,11 +4011,6 @@ CRITICAL REQUIREMENTS:
       }
     }
 
-    // Burger-specific enrichment: ensure core components and realistic per-item macros.
-    const burgerEnriched = ensureBurgerComponents(resp.items || [], resp.analysis);
-    resp.items = burgerEnriched.items;
-    resp.total = burgerEnriched.total || resp.total;
-
     if (resp.items && Array.isArray(resp.items) && listedComponents.length > 0) {
       const renamed = renameGenericItemsWithComponents(resp.items, listedComponents);
       if (renamed.changed) {
@@ -4511,30 +4254,6 @@ CRITICAL REQUIREMENTS:
       }
     }
 
-    // Final safety net for image analyses: never return a single multi-ingredient summary card.
-    // If we can detect multiple components but still only have one item, split into multiple
-    // editable cards (macros left blank) to preserve per-ingredient UX.
-    if (
-      isImageAnalysis &&
-      preferMultiDetect &&
-      !packagedMode &&
-      resp.items &&
-      Array.isArray(resp.items) &&
-      resp.items.length <= 1 &&
-      (analysisLooksMulti || looksLikeMultiIngredientSummary(resp.items))
-    ) {
-      const fallback = buildMultiComponentFallback(analysisTextForFollowUp, resp.total);
-      if (fallback.items.length > 1) {
-        resp.items = fallback.items;
-        if (!resp.total) {
-          resp.total = fallback.total || resp.total || null;
-        }
-        itemsSource = itemsSource === 'none' ? 'component_split' : `${itemsSource}+component_split`;
-        itemsQuality = 'weak';
-        console.warn('✅ Split multi-ingredient summary into separate cards (macros left blank).');
-      }
-    }
-
     // Enforce multi-item output for meal analyses (non-packaged) so the UI never shows a single card.
     if (
       !STRICT_AI_ONLY_ITEMS &&
@@ -4627,17 +4346,11 @@ CRITICAL REQUIREMENTS:
         .join(' ')
         .toLowerCase();
       const hasFriedCue = /\b(fried|battered|breaded|crumbed|wedge|wedges|fries|chips|tartar)\b/i.test(joinedNames);
-      const minTotal =
-        componentCount >= 4
-          ? 350
-          : componentCount >= 3
-          ? 250
-          : componentCount >= 2
-          ? 180
-          : 0;
-      const minTotalWithCue = hasFriedCue ? Math.max(minTotal, 300) : minTotal;
-
-      if (Number.isFinite(totalCalories) && totalCalories > 0 && totalCalories < minTotalWithCue) {
+      // A light meal can have many ingredients. Avoid a second photo pass that
+      // would discard reliable food records or repeat the incomplete-card repair.
+      if (hasFriedCue && totalCalories > 0 && totalCalories < 300 &&
+          itemsCanCreateCards(resp.items) && itemsCoverComponentList(resp.items, listedComponents) &&
+          !resp.items.some((item: any) => item.nutritionProvenance?.status === 'database-assisted-estimate')) {
         try {
           const repairComponents = normalizeComponentList(
             listedComponents.length > 0
@@ -4687,8 +4400,9 @@ CRITICAL REQUIREMENTS:
             !Array.isArray(parsed) && typeof (parsed as any)?.total === 'object'
               ? (parsed as any).total
               : null;
-          if (items.length > 0 && !itemsResultIsInvalid(items, componentCount > 1)) {
-            resp.items = sanitizeStructuredItems(items, useFoodPhotoModel);
+          const repaired = sanitizeStructuredItems(items, useFoodPhotoModel);
+          if (repaired.length >= componentCount && itemsCanCreateCards(repaired) && itemsCoverComponentList(repaired, listedComponents)) {
+            resp.items = repaired;
             resp.total = total || computeTotalsFromItems(resp.items) || resp.total;
             itemsSource = itemsSource === 'none' ? 'consistency_repair' : `${itemsSource}+consistency_repair`;
             itemsQuality = validateStructuredItems(resp.items) ? 'valid' : itemsQuality;
@@ -4771,31 +4485,6 @@ CRITICAL REQUIREMENTS:
       } catch (repairErr) {
         rethrowFoodJobControl(repairErr)
         console.warn('Final card-ready image repair failed (non-fatal):', repairErr);
-      }
-    }
-
-    if (
-      isImageAnalysis &&
-      wantStructured &&
-      !packagedMode &&
-      !labelScan &&
-      !itemsCanCreateCards(resp.items)
-    ) {
-      const fallbackNames = [
-        ...listedComponents,
-        ...(Array.isArray(resp.items) ? resp.items.map((item: any) => String(item?.name || '')) : []),
-      ];
-      const fallback = buildCardReadyEmergencyFallback(
-        fallbackNames,
-        analysisTextForFollowUp || resp.analysis || analysis,
-        resp.total,
-      );
-      if (itemsCanCreateCards(fallback.items)) {
-        resp.items = fallback.items;
-        resp.total = fallback.total || computeTotalsFromItems(resp.items) || resp.total || null;
-        itemsSource = itemsSource === 'none' ? 'card_ready_emergency_fallback' : `${itemsSource}+card_ready_emergency_fallback`;
-        itemsQuality = 'weak';
-        console.warn('⚠️ Analyzer: used emergency estimated ingredient cards after AI repair missed card data.');
       }
     }
 
