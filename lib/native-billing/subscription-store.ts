@@ -25,3 +25,16 @@ export function subscriptionSourceLabel(value: unknown): string {
   if (source === 'admin') return 'Admin'
   return 'Unknown'
 }
+
+export function getSubscriptionStore(value: unknown) {
+  const source = normalizeSubscriptionSource(value)
+  if (source !== 'apple_iap' && source !== 'google_iap') return null
+  const name = subscriptionSourceLabel(source)
+  return {
+    name,
+    url: source === 'apple_iap'
+      ? 'https://apps.apple.com/account/subscriptions'
+      : 'https://play.google.com/store/account/subscriptions',
+    message: `Manage or cancel this subscription through ${name}.`,
+  }
+}

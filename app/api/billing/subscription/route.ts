@@ -5,7 +5,7 @@ import { createSign } from 'crypto'
 import { authOptions } from '@/lib/auth'
 import { getUserIdFromNativeAuth } from '@/lib/native-auth'
 import { prisma } from '@/lib/prisma'
-import { ensureSubscriptionStoreColumns } from '@/lib/native-billing/subscription-store'
+import { ensureSubscriptionStoreColumns, getSubscriptionStore } from '@/lib/native-billing/subscription-store'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '', { apiVersion: '2024-06-20' })
 
@@ -287,10 +287,10 @@ export async function GET(request: NextRequest) {
     const isActive = !endDate || endDate > now
     const appleCancelAtPeriodEnd = appleSubscriptionState?.autoRenewStatus === 0
 
-    // Get Stripe subscription details if available
+    // A previous web subscription can leave a Stripe ID on a store plan.
+    const managementStore = getSubscriptionStore(subscription.source)
     let stripeSubscription = null
-    // Safely access stripeSubscriptionId field (may not exist in Prisma types yet)
-    let stripeSubscriptionId = (subscription as any).stripeSubscriptionId || null
+    let stripeSubscriptionId = managementStore ? null : subscription.stripeSubscriptionId || null
     
     if (stripeSubscriptionId) {
       try {
@@ -302,7 +302,7 @@ export async function GET(request: NextRequest) {
           stripeSubscriptionId = null
         }
       }
-    } else {
+    } else if (!managementStore) {
       // Try to find Stripe subscription by customer email
       try {
         const customers = await stripe.customers.list({
@@ -383,6 +383,7 @@ export async function GET(request: NextRequest) {
         startDate: subscription.startDate?.toISOString() || subscription.startDate,
         endDate: subscription.endDate?.toISOString() || subscription.endDate || null,
         stripeSubscriptionId,
+        managementStore,
         source: subscription.source || (stripeSubscriptionId ? 'stripe' : null),
         storeProductId: subscription.storeProductId || null,
         storeTransactionId: subscription.storeTransactionId || null,
@@ -469,6 +470,11 @@ export async function POST(request: NextRequest) {
 
     if (!dbSubscription) {
       return NextResponse.json({ error: 'No active subscription found' }, { status: 400 })
+    }
+
+    const managementStore = getSubscriptionStore(dbSubscription.source)
+    if (managementStore) {
+      return NextResponse.json({ error: managementStore.message, message: managementStore.message }, { status: 409 })
     }
 
     // Find or get Stripe subscription
