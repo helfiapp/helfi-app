@@ -340,8 +340,8 @@ export default function MoodPreferencesPage() {
   })
 
   return (
-    <div className="min-h-screen bg-[#f8f9fa] dark:bg-gray-900 pb-28">
-      <div className="sticky top-0 z-40 bg-[#f8f9fa]/95 dark:bg-gray-900/95 backdrop-blur-md px-4 py-3 flex items-center justify-between border-b border-slate-200/60 dark:border-gray-800">
+    <div className="min-h-screen bg-[#F5F9F6] dark:bg-gray-900 pb-28">
+      <div className="sticky top-0 z-40 bg-[#F5F9F6]/95 dark:bg-gray-900/95 backdrop-blur-md px-4 py-3 flex items-center justify-between border-b border-slate-200/60 dark:border-gray-800">
         <button
           type="button"
           onClick={() => router.back()}
@@ -358,7 +358,7 @@ export default function MoodPreferencesPage() {
 
       <MoodTabs />
 
-      <main className="max-w-md mx-auto px-6 pt-6">
+      <main className="max-w-3xl mx-auto px-3 sm:px-4 pt-4">
         {banner && (
           <div
             className={[
@@ -374,15 +374,15 @@ export default function MoodPreferencesPage() {
 
         <Link
           href="/notifications/reminders"
-          className="mb-4 inline-flex items-center justify-center w-full rounded-xl border border-helfi-green text-helfi-green font-bold py-3 hover:bg-helfi-green/10 transition-colors"
+          className="mb-4 inline-flex items-center justify-center w-full rounded-xl bg-[#E8F5EB] text-[#267245] font-semibold py-3 hover:bg-helfi-green/10 transition-colors"
         >
-          Set your notifications
+          All notification settings
         </Link>
 
-        <div className="bg-white dark:bg-gray-800 rounded-2xl p-5 shadow-sm border border-slate-100 dark:border-gray-700">
+        <div className="bg-white dark:bg-gray-800 rounded-[22px] p-4 sm:p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-100 dark:bg-sky-900/30 text-sky-600 dark:text-sky-300">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#E8F5EB] text-[#267245]">
                 <span className="material-symbols-outlined">notifications</span>
               </div>
               <div className="flex flex-col">
@@ -399,7 +399,7 @@ export default function MoodPreferencesPage() {
               disabled={saving || loading || notificationsBusy}
               className={[
                 'relative inline-flex h-7 w-12 items-center rounded-full transition-colors duration-300',
-                enabled ? 'bg-helfi-green' : 'bg-slate-200 dark:bg-gray-700',
+                enabled ? 'bg-[#267245]' : 'bg-slate-200 dark:bg-gray-700',
                 (saving || loading || notificationsBusy) ? 'opacity-60 cursor-not-allowed' : '',
               ].join(' ')}
               aria-pressed={enabled}
@@ -428,7 +428,7 @@ export default function MoodPreferencesPage() {
                   else setBanner({ type: 'success', message: 'Notifications are enabled.' })
                 }}
                 disabled={notificationsBusy}
-                className="mt-3 w-full rounded-xl bg-helfi-green hover:bg-helfi-green-dark text-white font-bold py-3 transition-colors disabled:opacity-50"
+                className="mt-3 w-full rounded-xl bg-[#267245] hover:bg-[#1C5836] text-white font-bold py-3 transition-colors disabled:opacity-50"
               >
                 Turn on notifications
               </button>
@@ -443,6 +443,7 @@ export default function MoodPreferencesPage() {
                 return (
                   <button
                     key={n}
+                    aria-pressed={active}
                     type="button"
                     onClick={() => {
                       if (n > maxFrequency) {
@@ -456,9 +457,9 @@ export default function MoodPreferencesPage() {
                     }}
                     disabled={!enabled}
                     className={[
-                      'flex-1 rounded-full px-4 py-2 text-sm font-bold transition-all border',
+                      'flex-1 rounded-xl min-h-11 text-sm font-bold transition-colors border',
                       active
-                        ? 'bg-white dark:bg-gray-900 text-helfi-green border-helfi-green shadow-sm'
+                        ? 'bg-[#267245] text-white border-transparent'
                         : 'bg-white dark:bg-gray-900 text-slate-700 dark:text-gray-200 border-slate-200 dark:border-gray-700',
                       !enabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-slate-50 dark:hover:bg-gray-800/60',
                     ].join(' ')}
@@ -568,7 +569,7 @@ export default function MoodPreferencesPage() {
               type="button"
               onClick={() => save()}
               disabled={saving || loading}
-              className="w-full rounded-2xl bg-helfi-green hover:bg-helfi-green-dark text-white text-base font-bold py-4 transition-colors disabled:opacity-50"
+              className="w-full rounded-2xl bg-[#267245] hover:bg-[#1C5836] text-white text-base font-bold py-4 transition-colors disabled:opacity-50"
             >
               {saving ? 'Saving…' : 'Save'}
             </button>
@@ -580,12 +581,12 @@ export default function MoodPreferencesPage() {
           </div>
         </div>
 
-        <div className="mt-4 bg-white dark:bg-gray-800 rounded-2xl p-5 shadow-sm border border-slate-100 dark:border-gray-700">
+        <div className="mt-4 bg-white dark:bg-gray-800 rounded-[22px] p-4 sm:p-6">
           <div className="flex items-center justify-between">
             <div>
               <div className="text-sm font-bold text-slate-800 dark:text-white">Send reminder now</div>
               <div className="text-xs text-slate-500 dark:text-gray-400">
-                Triggers a quick mood notification to this device.
+                Send a test notification to this device.
               </div>
             </div>
             <button
@@ -614,7 +615,7 @@ export default function MoodPreferencesPage() {
                 }
               }}
               disabled={sendingNow}
-              className="px-3 py-2 rounded-xl bg-helfi-green text-white text-sm font-bold hover:bg-helfi-green-dark disabled:opacity-60"
+              className="px-3 py-2 rounded-xl bg-[#267245] text-white text-sm font-bold hover:bg-helfi-green-dark disabled:opacity-60"
             >
               {sendingNow ? 'Sending…' : 'Send'}
             </button>
