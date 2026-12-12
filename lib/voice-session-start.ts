@@ -16,13 +16,22 @@ const VOICE_HOLD = 'voice-duration'
 const INFRA_HOLD = 'voice-infrastructure'
 const INFRA_UNITS = BigInt('3000000000') // Explicit conservative $0.05 service allocation, not an AWS invoice.
 const OPERATOR_ACCOUNT = 'cmcku4yvq000010l6z4ttp0ib'
-const OPERATOR_AUTHORIZED_AT = Date.parse('2026-10-19T00:30:00Z')
-const OPERATOR_EXPIRY = Date.parse('2026-10-20T00:25:00Z')
-// The owner approved US$3 TOTAL, including US$0.918289288333 already spent.
-// These two immutable US$1 lots keep historical + new authority below US$3.
-// Do not renew the expired 18 October lot or derive IDs from a call/date.
-const OPERATOR_AUTHORIZATIONS = Object.freeze(['owner-voice-repair-2026-10-19-allowance-1', 'owner-voice-repair-2026-10-19-allowance-2'])
-const OPERATOR_EVIDENCE = 'owner-explicit-usd3-total-voice-verification-2026-10-19T0030Z'
+// Fixed approvals only. An attempt, retry or new day must never renew a lot.
+const OPERATOR_WINDOWS = [
+  {
+    start: Date.parse('2026-10-19T00:30:00Z'),
+    expiry: Date.parse('2026-10-20T00:25:00Z'),
+    ids: ['owner-voice-repair-2026-10-19-allowance-1', 'owner-voice-repair-2026-10-19-allowance-2'],
+    evidence: 'owner-explicit-usd3-total-voice-verification-2026-10-19T0030Z',
+  },
+  {
+    // One US$1 lot for voice. The other US$2 of this round is reserved for photos.
+    start: Date.parse('2026-12-12T05:05:00Z'),
+    expiry: Date.parse('2026-12-13T05:00:00Z'),
+    ids: ['owner-voice-test-2026-12-12-allowance-1'],
+    evidence: 'owner-explicit-usd3-total-photo-and-voice-verification-2026-12-12',
+  },
+] as const
 const BACKEND_RESERVE_UNITS = BigInt('1800000000')
 const SHUTDOWN_RESERVE_MS = 60000
 const MINIMUM_DURATION_MS = 15000
@@ -86,13 +95,14 @@ export async function startMeteredLiveVoiceSession(input: { request: NextRequest
     // for the account until the preceding one is verified closed.
     await allocationGate(userId)
     let operatorFundingId: string | undefined
-    if (userId === OPERATOR_ACCOUNT && Date.now() >= OPERATOR_AUTHORIZED_AT && Date.now() < OPERATOR_EXPIRY) {
+    const window = OPERATOR_WINDOWS.find(w => started >= w.start && started < w.expiry)
+    if (userId === OPERATOR_ACCOUNT && window) {
       let largestAvailable = BigInt(-1)
-      for (const authorizationId of OPERATOR_AUTHORIZATIONS) {
-        const funding = await registerVoiceOperatorTestBudget({ kind: 'operator_test_budget', accountId: userId, authorizationId, fundingEvidenceId: OPERATOR_EVIDENCE, fundingConfirmed: true, fundedUsdMicros: BigInt(1000000), expiresAtMs: OPERATOR_EXPIRY })
+      for (const authorizationId of window.ids) {
+        const funding = await registerVoiceOperatorTestBudget({ kind: 'operator_test_budget', accountId: userId, authorizationId, fundingEvidenceId: window.evidence, fundingConfirmed: true, fundedUsdMicros: BigInt(1000000), expiresAtMs: window.expiry })
         // This is only selection. The existing ledger rechecks and reserves
         // the same lot atomically, so concurrent calls cannot overspend it.
-        if (funding.userId === userId && funding.kind === 'operator_test_budget' && !funding.revokedAt && new Date(funding.expiresAt).getTime() === OPERATOR_EXPIRY && BigInt(funding.providerBudgetCostUnits) === BigInt('60000000000') && BigInt(funding.spentCostUnits) >= BigInt(0) && BigInt(funding.heldCostUnits) >= BigInt(0)) {
+        if (funding.userId === userId && funding.kind === 'operator_test_budget' && !funding.revokedAt && new Date(funding.expiresAt).getTime() === window.expiry && BigInt(funding.providerBudgetCostUnits) === BigInt('60000000000') && BigInt(funding.spentCostUnits) >= BigInt(0) && BigInt(funding.heldCostUnits) >= BigInt(0)) {
           const available = BigInt(funding.providerBudgetCostUnits) - BigInt(funding.spentCostUnits) - BigInt(funding.heldCostUnits)
           // Inspect both fixed allowances. A small qualifying remainder must
           // not shorten the call while a larger funded allowance is unused.
