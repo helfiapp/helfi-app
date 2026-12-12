@@ -6673,7 +6673,9 @@ export default function FoodDiary() {
     const base = itemsSig || macroSig
     if (!base) return ''
     const dateKey = dateKeyForEntry(entry) || targetDate || ''
-    return [dateKey, cat, desc, base].join('|')
+    // Identical drinks from separate water entries are intentional, even seconds apart.
+    const waterId = String(entry?.nutrition?.__waterLogId || entry?.total?.__waterLogId || '').trim()
+    return [dateKey, cat, desc, base, waterId].join('|')
   }
 
   const collapseNearDuplicates = (entries: any[], targetDate: string) => {
@@ -10310,7 +10312,7 @@ const applyStructuredItems = (
               fetch('/api/food-log/delete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id }),
+                body: JSON.stringify({ id, exactIdOnly: true }),
               }).catch((err) => console.warn('Duplicate cleanup delete failed', err)),
             ),
           )
