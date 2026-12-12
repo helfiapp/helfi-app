@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { getUserIdFromNativeAuth } from '@/lib/native-auth'
 import { prisma } from '@/lib/prisma'
 import Stripe from 'stripe'
+import { ensureSubscriptionStoreColumns, getSubscriptionStore } from '@/lib/native-billing/subscription-store'
 
 async function getBillingEmail(req: NextRequest): Promise<string | null> {
   const session = await getServerSession(authOptions)
@@ -25,6 +26,17 @@ export async function POST(req: NextRequest) {
     const email = await getBillingEmail(req)
     if (!email) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    await ensureSubscriptionStoreColumns()
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: { subscription: { select: { source: true } } },
+    })
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const managementStore = getSubscriptionStore(user.subscription?.source)
+    if (managementStore) {
+      return NextResponse.json({ error: managementStore.message, message: managementStore.message }, { status: 409 })
     }
 
     const secretKey = process.env.STRIPE_SECRET_KEY
