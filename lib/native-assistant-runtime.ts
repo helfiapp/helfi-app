@@ -14,6 +14,7 @@ type StepState = AssistantPlanStep & {
   reviewDigest?: string
   actionId?: string
   result?: unknown
+  exerciseSource?: { local: string; id: string }
 }
 export type AssistantSession = { id: string; actorId: string; revision: number; status: 'active' | 'completed' | 'stopped'; steps: StepState[]; currentStepIds?: string[] }
 /** The app supplies durable owned storage and an exclusive renewable lease.
@@ -62,6 +63,11 @@ function bounded(value: unknown, reserveCharacters = 0, reserveBytes = 0): void 
 }
 function keys(value: object, allowed: string[]) { if (Object.keys(value).some(key => !allowed.includes(key))) fail('unknown_field', 'That request contains unsupported fields.') }
 const reference = (value: unknown): value is Reference => Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value as object, '$from')
+// Keep the signed command literal while binding its lookup to this plan only.
+function referenceId(step: StepState, ref: Reference) {
+  const binding = step.exerciseSource
+  return binding && step.values.exerciseTypeId === ref && ref.$from === binding.local ? binding.id : ref.$from
+}
 function references(value: unknown, visit: (value: Reference) => void): void {
   if (reference(value)) { visit(value); return }
   if (Array.isArray(value)) { value.forEach(item => references(item, visit)); return }
@@ -97,7 +103,7 @@ function resolve(step: StepState, session: AssistantSession, registry: Assistant
       return value
     }
     keys(value, ['$from', 'path'])
-    const index = session.steps.indexOf(step), source = session.steps.findIndex(item => item.id === value.$from)
+    const index = session.steps.indexOf(step), source = session.steps.findIndex(item => item.id === referenceId(step, value))
     if (source < 0 || source >= index || session.steps[source].status !== 'completed' || !Array.isArray(value.path) || value.path.length > 10 || value.path.some(key => typeof key !== 'string' || ['__proto__', 'constructor', 'prototype'].includes(key))) return fail('invalid_reference', 'Choose a verified result from an earlier step.')
     const sourceStep = session.steps[source], sourceOperation = registry.get(sourceStep.operation)
     // References use exactly the public result contract shown to the planner.
@@ -195,7 +201,7 @@ export function createAssistantRuntime(options: AssistantRuntimeOptions) {
               const compact = session.steps.find(item => item.status === 'completed' && !protectedIds.has(item.id) && (Object.keys(item.values).length || item.prepared || item.reviewDigest || item.reviewedAt !== undefined))
               if (compact) { compact.values = {}; delete compact.prepared; delete compact.reviewDigest; delete compact.reviewedAt; continue }
               const required = new Set<string>()
-              session.steps.filter(item => !['completed', 'cancelled'].includes(item.status)).forEach(item => references(item.values, ref => required.add(ref.$from)))
+              session.steps.filter(item => !['completed', 'cancelled'].includes(item.status)).forEach(item => references(item.values, ref => required.add(referenceId(item, ref))))
               const index = session.steps.findIndex(item => item.status === 'completed' && !protectedIds.has(item.id) && !required.has(item.id))
               if (index < 0) throw error
               const removed = session.steps.splice(index, 1)[0]
@@ -232,17 +238,32 @@ export function createAssistantRuntime(options: AssistantRuntimeOptions) {
             if (!/^[A-Za-z0-9_-]{1,80}$/.test(step.id) || localIds.has(step.id) || !step.values || typeof step.values !== 'object' || Array.isArray(step.values)) return fail('invalid_plan', 'Each action needs its own name and fields.')
             localIds.add(step.id)
           })
-          const reservedIds = new Set([...existingIds, ...localIds]), scopedIds = new Map<string, string>()
+          // Cancelled names are also part of the voice job's pre-request baseline.
+          const priorIds = new Set(session.steps.map(item => item.id))
+          const reservedIds = new Set([...priorIds, ...localIds]), scopedIds = new Map<string, string>()
           command.steps.forEach(step => {
             let id = step.id, attempt = 0
-            if (existingIds.has(id)) {
+            if (priorIds.has(id)) {
               do { id = `step_${digest({ actorId: context.actorId, sessionId, revision: session.revision, localId: step.id, attempt: attempt++ }).slice(0, 40)}` } while (reservedIds.has(id))
             }
             scopedIds.set(step.id, id); reservedIds.add(id)
           })
+          const freshLookups = new Set<Reference>()
+          command.steps.forEach((step, index) => {
+            const ref = step.values.exerciseTypeId
+            if (step.operation !== 'exercise.create' || !reference(ref) || !Array.isArray(ref.path) || ref.path.length !== 1 || ref.path[0] !== 'id') return
+            const source = command.steps.slice(0, index).find(item => item.id === ref.$from)
+            const past = retained.find(item => item.id === ref.$from)
+            if (source?.operation !== 'exercise.types' || past?.operation !== source.operation || typeof source.values.search !== 'string') return
+            // Older step inputs can be compacted. Use the verified selection,
+            // including defaults, so a different search/filter stays ambiguous.
+            const result = past.result as any
+            if (result?.verified === true && result.actorId === context.actorId && result.selection &&
+                digest(result.selection) === digest({ limit: 20, offset: 0, ...source.values })) freshLookups.add(ref)
+          })
           const scopeValues = (value: any): any => {
             if (reference(value)) {
-              if (existingIds.has(value.$from) && localIds.has(value.$from)) return fail('invalid_reference', 'That result name refers to both an earlier result and a new action. Please choose an unambiguous result.')
+              if (existingIds.has(value.$from) && localIds.has(value.$from) && !freshLookups.has(value)) return fail('invalid_reference', 'That result name refers to both an earlier result and a new action. Please choose an unambiguous result.')
               return { ...copy(value), $from: scopedIds.get(value.$from) ?? value.$from }
             }
             if (Array.isArray(value)) return value.map(scopeValues)
@@ -259,7 +280,7 @@ export function createAssistantRuntime(options: AssistantRuntimeOptions) {
           }
           while (previous.length + command.steps.length > 20) prunePrevious()
           const ids = new Set(previous.map(item => item.id))
-          const added = planned.map(step => {
+          const added = planned.map((step, index) => {
             keys(step, ['id', 'operation', 'values'])
             if (!/^[A-Za-z0-9_-]{1,80}$/.test(step.id) || ids.has(step.id) || !step.values || typeof step.values !== 'object' || Array.isArray(step.values)) return fail('invalid_plan', 'Each action needs its own name and fields.')
             const op = operation(context, step.operation)
@@ -269,7 +290,13 @@ export function createAssistantRuntime(options: AssistantRuntimeOptions) {
               if (!ids.has(value.$from) || !Array.isArray(value.path) || value.path.length > 10 || value.path.some(part => typeof part !== 'string' || ['__proto__', 'constructor', 'prototype'].includes(part))) return fail('invalid_reference', 'Choose a result from an earlier action.')
             })
             ids.add(step.id)
-            return { ...copy(step), status: 'pending' as const }
+            const added: StepState = { ...copy(step), status: 'pending' }
+            const original = command.steps[index].values.exerciseTypeId
+            if (reference(original) && freshLookups.has(original)) {
+              added.exerciseSource = { local: original.$from, id: scopedIds.get(original.$from)! }
+              added.values.exerciseTypeId = copy(original)
+            }
+            return added
           })
           for (;;) {
             try { bounded({ ...session, status: 'active', steps: [...previous, ...added] }); break }
