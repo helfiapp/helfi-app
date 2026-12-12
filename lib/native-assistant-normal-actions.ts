@@ -9,6 +9,8 @@ import { nativeVoiceMoodContextSummary, validateNativeVoiceMoodContext } from '.
 import { signNativeVoiceDraft } from './native-voice-review-token'
 import { resolveVoiceWallTime } from './native-voice-time'
 import { getHealthProfileForUser } from './exercise/health-profile'
+import { inferMetAndLabel } from './exercise/met'
+import { calculateExerciseCalories } from './exercise/calories'
 import { estimateVoiceExerciseDurationMinutes } from './exercise/voice-duration'
 import * as normalConfirmation from '@/app/api/native/voice-assistant/confirm/route'
 
@@ -100,11 +102,18 @@ export function createNativeAssistantNormalActions(options: {
         if (!snapshot) throw new Error('The selected exercise source could not be verified.')
         source = snapshot
         const estimated = values.durationMinutes === undefined
-        const durationMinutes = estimated ? estimateVoiceExerciseDurationMinutes({ exerciseName: snapshot.type.name, steps: values.steps, caloriesKcal: values.caloriesKcal }) : Math.round(values.durationMinutes)
+        const durationMinutes = estimated ? estimateVoiceExerciseDurationMinutes({ ...draft.exercise, exerciseName: snapshot.type.name }) : Math.round(values.durationMinutes)
         if (!durationMinutes) throw new AssistantContractError('missing_fields', 'How long did this exercise take? I will keep the details you already gave me.', ['values.durationMinutes'])
         draft.exercise.durationMinutes = durationMinutes
+        draft.exercise.estimatedDuration = estimated
         draft.exercise.exerciseName = snapshot.type.name
-        summary = `Log ${snapshot.type.name} for ${draft.exercise.durationMinutes} minutes${estimated ? ` (estimated from the stated ${values.steps !== undefined ? 'steps' : 'calories'} using the normal app calculation)` : ''} on ${clock.localDate}${values.distanceKm !== undefined ? `, ${values.distanceKm} km` : ''}${values.caloriesKcal !== undefined ? `, ${draft.exercise.caloriesKcal} stated calories` : ', using the normal app calorie calculation'}${values.steps !== undefined ? `, ${values.steps} steps` : ''}${values.speedKph !== undefined ? `, speed ${Math.round(values.speedKph * 10) / 10} km/h` : ''}.`
+        const inferred = inferMetAndLabel({ exerciseName: snapshot.type.name, baseMet: snapshot.type.met, durationMinutes, distanceKm: values.distanceKm })
+        const calories = draft.exercise.caloriesKcal ?? Math.round(calculateExerciseCalories({ met: inferred.met, weightKg: snapshot.weightKg, durationMinutes }))
+        if (!Number.isFinite(calories)) throw new Error('Please check your saved weight before logging this exercise.')
+        if (values.caloriesKcal === undefined) draft.exercise.estimatedCaloriesKcal = calories
+        const basis = values.steps !== undefined ? 'the stated steps' : values.caloriesKcal !== undefined ? 'the stated calories'
+          : values.speedKph !== undefined ? 'distance and your stated speed' : 'distance and the selected walking pace'
+        summary = `Log ${snapshot.type.name} for ${durationMinutes} minutes${estimated ? ` (estimated from ${basis})` : ''} on ${clock.localDate}${values.localTime ? ` at ${values.localTime}` : ''}${values.distanceKm !== undefined ? `, ${values.distanceKm} km` : ''}, ${calories} ${values.caloriesKcal !== undefined ? 'stated' : 'estimated'} calories${values.steps !== undefined ? `, ${values.steps} steps` : ''}${values.speedKph !== undefined ? `, speed ${Math.round(values.speedKph * 10) / 10} km/h` : ''}.`
       } else throw new Error('This creation operation is not registered.')
       draft.summary = summary; draft.confirmationMessage = summary
       return { data: { draft, preparedAt: Date.now(), source }, summary, cost: { kind: 'free', maximumCredits: 0 } }
@@ -135,7 +144,14 @@ export function createNativeAssistantNormalActions(options: {
       if (reviewedTime !== null && normal.draft.action !== 'mood' && new Date(normal.draft.action === 'water' ? row.createdAt : row.startTime).getTime() !== reviewedTime) return false
       if (normal.draft.action === 'water') return row.amount === normal.draft.water.amount && row.unit === normal.draft.water.unit && row.category === normal.draft.water.category && row.label === normal.draft.water.label
       if (normal.draft.action === 'mood') return row.mood === normal.draft.mood.mood && row.note === normal.draft.mood.note.trim() && JSON.stringify(row.tags) === JSON.stringify([...new Set(normal.draft.mood.tags)]) && Object.entries(normal.draft.mood.context || {}).every(([key,value]) => JSON.stringify(row.context?.[key]) === JSON.stringify(value)) && (!normal.draft.localTime || row.context?.localHour === Number(normal.draft.localTime.slice(0,2)))
-      return row.exerciseTypeId === normal.draft.exercise.exerciseTypeId && row.durationMinutes === Math.round(normal.draft.exercise.durationMinutes) && (normal.draft.exercise.distanceKm === undefined || row.distanceKm === normal.draft.exercise.distanceKm) && (normal.draft.exercise.caloriesKcal === undefined || row.calories === Math.round(normal.draft.exercise.caloriesKcal)) && (normal.draft.exercise.steps === undefined || row.rawPayload?.steps === Math.round(normal.draft.exercise.steps)) && (normal.draft.exercise.speedKph === undefined || row.rawPayload?.speedKph === Math.round(normal.draft.exercise.speedKph * 10) / 10)
+      const exercise = normal.draft.exercise
+      return row.exerciseTypeId === exercise.exerciseTypeId && row.durationMinutes === Math.round(exercise.durationMinutes)
+        && (exercise.estimatedDuration === undefined || row.rawPayload?.estimatedDuration === exercise.estimatedDuration)
+        && (exercise.distanceKm === undefined || row.distanceKm === exercise.distanceKm)
+        && (exercise.caloriesKcal === undefined || row.calories === Math.round(exercise.caloriesKcal))
+        && (exercise.estimatedCaloriesKcal === undefined || typeof row.calories === 'number' && Math.round(row.calories) === exercise.estimatedCaloriesKcal)
+        && (exercise.steps === undefined || row.rawPayload?.steps === Math.round(exercise.steps))
+        && (exercise.speedKph === undefined || row.rawPayload?.speedKph === Math.round(exercise.speedKph * 10) / 10)
     },
   }
   const dependencies: NativeAssistantCoreDependencies = {

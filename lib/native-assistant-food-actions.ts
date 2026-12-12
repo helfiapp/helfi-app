@@ -169,7 +169,11 @@ export function createNativeAssistantFoodOperations(services: AssistantFoodServi
     prepare: async (context, raw) => {
       await authorize(context); const values = normalize(operation, raw, context); await budget(context, values)
       const normal = await services.prepare(context, operation, values); await authorize(context); const food = validateNormal(normal, values, context); await budget(context, values, food)
-      const ingredientReview = values.ingredients.map((item, i) => `${item.display}${item.brand ? `; brand ${item.brand}` : ''}${item.country ? `; country ${item.country}` : ''}; resolved source ${String(food.items[i].__voiceSourceFood.name)}`).join('\n')
+      const ingredientReview = values.ingredients.map((item, i) => {
+        const source = food.items[i].__voiceSourceFood
+        const country = item.country || (source.kind === 'FAST_FOOD' ? source.country : undefined)
+        return `${item.display}${item.brand ? `; brand ${item.brand}` : ''}${country ? `; country ${country}` : ''}; resolved source ${String(source.name)}`
+      }).join('\n')
       const completeRecipe = values.recipe ? `\nRecipe yield: ${values.recipe.servings}. ${values.destination === 'diary' ? `Servings eaten: ${values.servingsEaten}.` : 'Library only; no diary entry.'}\nSteps:\n${values.recipe.steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}` : ''
       const data = wire({ actorId: context.actorId, operation, values, normal })
       return { data, sourceVersion: digest(data), cost: { kind: 'free', maximumCredits: 0 }, summary: `${values.destination === 'library' ? 'Save to recipe library' : `Log to ${values.meal} on ${values.localDate}`}: ${values.name}\n${ingredientReview}${completeRecipe}\nSource calories: ${food.nutrition.calories} kcal. Unknown nutrients remain unreported.` }

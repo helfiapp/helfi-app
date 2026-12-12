@@ -6,10 +6,13 @@ const fs=require('node:fs'),path=require('node:path'),ts=require('typescript'),a
 const base=fixture.base,clone=value=>JSON.parse(JSON.stringify(value)),owner='synthetic-user'
 const mood=base.load('lib/native-voice-mood-context.ts')
 const duration=base.load('lib/exercise/voice-duration.ts')
+const exerciseMath={...base.load('lib/exercise/met.ts'),...base.load('lib/exercise/calories.ts')}
 const registry={},registryCode=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../lib/native-assistant-registry.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('exports','require',registryCode)(registry,name=>{throw Error('Forbidden registry dependency '+name)});const time=base.load('lib/native-voice-time.ts')
 function setup(options={}){
  base.AuditDate.setNow(Date.UTC(2026,9,17,1));const h=base.harness(),calls={post:0,get:0,read:0},drafts=[];let weight=70,actor=owner,loseResponse=false,readMode='ok',type={id:1,name:'yoga',met:3},typeReads=0,healthReads=0
  h.route.URL=URL;h.route.estimateVoiceExerciseDurationMinutes=duration.estimateVoiceExerciseDurationMinutes;
+ Object.assign(h.route,exerciseMath,{getHealthProfileForUser:async()=>({weightKg:weight})})
+ h.route.prisma.exerciseType.findUnique=async()=>clone(type)
  const request=()=>new fixture.NextRequest('https://helfi.example.invalid/api/native/assistant',{headers:{authorization:'Bearer synthetic'}})
  const response=result=>new Response(JSON.stringify(result.body),{status:result.status})
  const confirmation={POST:async req=>{calls.post++;drafts.push(clone((await req.clone().json()).draft));const result=await h.route.POST(req);if(result.status!==200)throw Error('Synthetic normal handler rejected: '+result.body.error);if(loseResponse)throw Error('Synthetic lost POST response');return response(result)},GET:async req=>{calls.get++;return response(await h.route.GET(req))}}
@@ -17,7 +20,7 @@ function setup(options={}){
   prepareNativeVoiceRecordAction:async()=>{throw Error('Unexpected unprepared record path')},prepareVoicePreferenceAction:async()=>{throw Error('Unexpected unprepared preference path')},prepareVoiceNotificationAction:async()=>{throw Error('Unexpected unprepared notification path')},readVoiceAppData:async()=>{throw Error('Unexpected unprepared read path')},
   invokeNativeVoiceRecordRoute:async(_req,call)=>{calls.read++;assert.equal(call.method,'GET');let rows=clone(call.entity==='water'?h.state().water:call.entity==='exercise'?h.state().exercise:h.state().mood);if(readMode==='other')rows=rows.map(row=>({...row,userId:'other'}));if(readMode==='missing')rows=[];if(readMode==='changed')rows=rows.map(row=>({...row,amount:999,note:'changed',durationMinutes:999}));if(readMode==='time')rows=rows.map(row=>({...row,createdAt:'2026-10-17T02:00:00.000Z',startTime:'2026-10-17T02:00:00.000Z'}));return call.entity==='water'?{logs:rows}:{entries:rows}},
  }
- const module=base.load('lib/native-assistant-normal-actions.ts',helpers),api=module.createNativeAssistantNormalActions({request:request(),authenticate:async()=>actor,trustedTimeZone:()=> 'Australia/Melbourne',db:{exerciseType:{findUnique:async({where})=>{const index=typeReads++,current=options.typeSequence?.[index]||type;return where.id===current.id?clone(current):null}}}})
+ const module=base.load('lib/native-assistant-normal-actions.ts',{...helpers,...exerciseMath}),api=module.createNativeAssistantNormalActions({request:request(),authenticate:async()=>actor,trustedTimeZone:()=> 'Australia/Melbourne',db:{exerciseType:{findUnique:async({where})=>{const index=typeReads++,current=options.typeSequence?.[index]||type;return where.id===current.id?clone(current):null}}}})
  const ctx=()=>({actorId:owner,localDate:'2026-10-17',capabilities:[]}),receipt={actionId:'09ae4b2a-2d4a-4550-8c53-f69094bf179e',receiptClaimed:true}
  return{...api,h,calls,drafts,ctx,receipt,request,typeReads:()=>typeReads,healthReads:()=>healthReads,weight:value=>{weight=value},actor:value=>{actor=value},type:value=>{type=value},lose:value=>{loseResponse=value},readMode:value=>{readMode=value},...options}
 }
@@ -55,6 +58,35 @@ async function run(){
  })
  await check('explicit duration wins over count estimate and keeps distance, steps, calories and speed in actual normal save/readback',async()=>{
   const f=setup(),prepared=await f.creations.prepare(f.ctx(),'exercise.create',{exerciseTypeId:1,durationMinutes:12.6,steps:5000,caloriesKcal:450,distanceKm:3,speedKph:6.55});assert.equal(prepared.data.draft.exercise.durationMinutes,13);assert.doesNotMatch(prepared.summary,/estimated/);const result=await f.creations.execute(f.ctx(),prepared.data,f.receipt),row=f.h.state().exercise[0];assert.equal(row.durationMinutes,13);assert.equal(row.distanceKm,3);assert.equal(row.rawPayload.steps,5000);assert.equal(row.rawPayload.speedKph,6.6);assert.equal(row.calories,450);assert.equal(await f.creations.verify(f.ctx(),result,prepared.data),true)
+ })
+ await check('walk distance uses the selected pace or stated speed and keeps the estimate through review and save',async()=>{
+  for(const [name,values,minutes] of [
+    ['Walking, 5 km/h',{distanceKm:3.75},45],
+    ['Walking, brisk, 6.5 km/h',{distanceKm:3.25},30],
+    ['Walking, 5 km/h',{distanceKm:2,speedKph:6},20],
+    ['Walking',{steps:2500},25],
+    ['Walking',{caloriesKcal:100},20],
+  ]){
+   const f=setup();f.type({id:1,name,met:3.3})
+   const prepared=await f.creations.prepare(f.ctx(),'exercise.create',{exerciseTypeId:1,...values})
+   assert.equal(f.calls.post,0);assert.match(prepared.summary,new RegExp(minutes+' minutes \\(estimated'))
+   assert.equal(prepared.data.draft.exercise.estimatedDuration,true)
+   const result=await f.creations.execute(f.ctx(),prepared.data,f.receipt),row=f.h.state().exercise[0]
+   assert.equal(row.rawPayload.estimatedDuration,true);assert.equal(row.durationMinutes,minutes)
+   assert.equal(row.distanceKm,values.distanceKm??null);assert.equal(row.rawPayload.speedKph,values.speedKph??null)
+   assert.match(prepared.summary,new RegExp(Math.round(row.calories)+' '+(values.caloriesKcal?'stated':'estimated')+' calories'))
+   if(values.distanceKm===3.75)assert.equal(Math.round(row.calories),173)
+   assert.equal(await f.creations.verify(f.ctx(),result,prepared.data),true)
+   row.calories+=5
+   assert.equal(await f.creations.verify(f.ctx(),result,prepared.data),false)
+  }
+ })
+ await check('no walking pace, an unsupported duration or an uphill walk without a speed need clarification',async()=>{
+  for(const [name,distanceKm] of [['Walking, uphill',2],['Walking',2],['Walking, 5 km/h',130]]){
+   const f=setup();f.type({id:1,name,met:3.3})
+   await assert.rejects(()=>f.creations.prepare(f.ctx(),'exercise.create',{exerciseTypeId:1,distanceKm}),error=>error.code==='missing_fields'&&error.fields?.includes('values.durationMinutes'))
+   assert.equal(f.calls.post,0)
+  }
  })
  await check('missing duration without supported counts asks for that field; zero, unsupported and absent saved types cannot prepare',async()=>{
   for(const values of [{},{distanceKm:2,speedKph:6}]){const f=setup();await assert.rejects(()=>f.creations.prepare(f.ctx(),'exercise.create',{exerciseTypeId:1,...values}),error=>error.code==='missing_fields'&&error.fields?.includes('values.durationMinutes'));assert.equal(f.calls.post,0)}for(const values of [{steps:0},{caloriesKcal:0},{durationMinutes:0,steps:5000},{steps:1.5},{steps:500001},{durationMinutes:20,intensity:'vigorous'}]){const f=setup();await assert.rejects(()=>f.creations.prepare(f.ctx(),'exercise.create',{exerciseTypeId:1,...values}));assert.equal(f.calls.post,0)}const f=setup();await assert.rejects(()=>f.creations.prepare(f.ctx(),'exercise.create',{exerciseTypeId:99,steps:5000}),error=>error.code==='missing_fields'&&error.fields?.includes('values.exerciseTypeId'));assert.equal(f.calls.post,0)
