@@ -27,6 +27,7 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
   const pathname = usePathname()
   const router = useRouter()
   const isHomepage = pathname === '/'
+  const compactHeader = isHomepage || pathname?.startsWith('/features')
   const isPractitionerDirectory = pathname === '/practitioners' || pathname?.startsWith('/practitioners/')
   const loginHref = isPractitionerDirectory
     ? '/auth/signin?context=practitioner&next=/practitioner'
@@ -58,7 +59,7 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
         {
           label: 'Daily Check-ins',
           href: '/features/daily-check-ins',
-          description: 'Daily ratings, reminders, and health tips.',
+          description: 'Ratings, trends and reminders.',
           icon: (
             <svg className={iconClassName} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h10M7 12h10M7 17h6" />
@@ -150,7 +151,7 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
         {
           label: 'Supplement Safety',
           href: '/features/supplement-safety',
-          description: 'Interaction checks and stack safety.',
+          description: 'Review possible interactions.',
           icon: (
             <svg className={iconClassName} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
               <rect x="3.5" y="8" width="17" height="10" rx="5" />
@@ -272,7 +273,7 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
                 window.location.href = '/'
               }
             }}
-            className={`w-[72px] min-[360px]:w-24 sm:w-28 min-[1152px]:w-36 xl:w-40 ${isHomepage ? 'h-16 md:h-[88px]' : 'h-28 md:h-40'} cursor-pointer hover:opacity-80 transition-opacity ${showMobileBack ? 'hidden md:block' : ''}`}
+            className={`w-[72px] min-[360px]:w-24 sm:w-28 min-[1152px]:w-36 xl:w-40 ${compactHeader ? 'h-16 md:h-[88px]' : 'h-28 md:h-40'} cursor-pointer hover:opacity-80 transition-opacity ${showMobileBack ? 'hidden md:block' : ''}`}
             aria-label="Go to homepage"
           >
             <Image
@@ -330,7 +331,7 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
               className="inline-flex items-center gap-2 text-gray-700 hover:text-helfi-green transition-colors text-left py-2"
               aria-haspopup="true"
             >
-              Features
+              Features <span className="min-[960px]:hidden">&amp; demonstrations</span>
               <svg className="hidden min-[960px]:block h-4 w-4 text-gray-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                 <path d="M5.5 7.5l4.5 4.5 4.5-4.5" />
               </svg>
@@ -347,7 +348,7 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
                         {section.items.map((item) => (
                           <Link
                             key={item.href}
-                            href={item.href}
+                            href={item.href.startsWith('/features/') ? item.href + '#demos' : item.href}
                             className="group/item flex items-start gap-3 rounded-lg px-2 py-2.5 hover:bg-emerald-50 transition-colors"
                           >
                             <span className="mt-1">{item.icon}</span>
@@ -357,6 +358,12 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
                               </span>
                               <span className="block text-[11px] text-gray-500 leading-snug">
                                 {item.description}
+                                {item.href.startsWith('/features/') && (
+                                  <span className="mt-1 flex items-center gap-1 font-semibold text-[#267245]">
+                                    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path fill="currentColor" d="M2 0L10 5 2 10Z"/></svg>
+                                    Watch demos
+                                  </span>
+                                )}
                               </span>
                             </span>
                           </Link>
@@ -368,13 +375,13 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
                 <div className="mt-3 flex items-center justify-between rounded-xl bg-emerald-50/80 px-4 py-3">
                   <div>
                     <p className="text-sm font-semibold text-gray-900">Explore all features</p>
-                    <p className="text-xs text-gray-600">See the full platform breakdown in one place.</p>
+                    <p className="text-xs text-gray-600">Watch step-by-step demonstrations with sample entries.</p>
                   </div>
                   <Link
                     href="/features"
                     className="text-sm font-semibold text-helfi-green hover:text-helfi-green/80"
                   >
-                    Visit features →
+                    Browse demos →
                   </Link>
                 </div>
               </div>
