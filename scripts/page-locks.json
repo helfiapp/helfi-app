@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T13:05:53.246Z",
+  "generatedAt": "2026-12-13T13:21:11.179Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "46a7aa67b4c42a5252052e8069e58c32fe30317fe052bd0d8e01b8c5be4d838a",
@@ -162,7 +162,7 @@
     "components/InteractionAnalysis.tsx": "edd4bf4b998baf46e941124f9dafee9c1e2c4eae533cfd87fb1490bd5866aa21",
     "components/LayoutWrapper.tsx": "d5357819da4d97fdc97b0f300e9fc42bf3a249e7b9b006d91521b0833905c33f",
     "components/LowCreditsModal.tsx": "6fcdfcee848e3a9db43e7220455fedaed6917286a99b632a6a2bda0a395fab71",
-    "components/marketing/FeatureDemos.tsx": "f2386c30cbaf1d0072469f77e9628b433c0676052b3cc38169d1976f763eeabe",
+    "components/marketing/FeatureDemos.tsx": "093b52b2196082e205527f8e09742c33d9422c1f3a671cfddc3736390b57a37d",
     "components/marketing/FeaturePage.tsx": "3edc6761d3fa05b6b9c78aaaccdc5817ff1dacc8d476907a031ab696d3546e06",
     "components/marketing/MedicalDisclaimerBanner.tsx": "8cf7d58b9a4272b9f12a4f40af64a188dcdc9191d86d3d9b2e69e529560e2e7c",
     "components/marketing/MockupCarousel.tsx": "5b472072853bbd4c69960b4ea3246ec11a049d2b5ad9b579bb9f46a52e626169",
