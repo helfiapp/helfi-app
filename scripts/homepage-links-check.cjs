@@ -50,6 +50,11 @@ for (const feature of featurePages) {
   for (const demo of demos) {
     assert.ok(demo.steps.length >= 4 && demo.steps[demo.preview])
     demo.steps.forEach((step,i) => {
+      if (step.visual === 'energy') {
+        const expected = { 'Photograph a meal': '460 kcal', 'Build a meal': '118 kcal', 'Type a breakfast': '155 kcal' }[demo.title]
+        const screen = renderToStaticMarkup(React.createElement(FeatureDemos, { demos: [{ ...demo, preview: i }] }))
+        assert.ok(expected && screen.split('<b>' + expected + '</b>').length === 3, 'Ring and total must agree for ' + demo.title)
+      }
       assert.ok(step.screen && step.caption && step.rows.length, demo.title)
       if (i < demo.steps.length - 1) assert.ok(step.action || step.rows[step.target], demo.title)
       if (step.target != null) assert.ok(step.rows[step.target], demo.title)

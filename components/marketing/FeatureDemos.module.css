@@ -32,7 +32,7 @@
 .voice i { width:2cqw; transform-origin:center }
 .voice svg { width:15cqw; margin-right:4cqw; color:#267245 }
 .pie { height:85%; max-height:52cqw; aspect-ratio:1; border-radius:50%; background:conic-gradient(#55dfbf 50%,#36d885 50% 79.17%,#8ac7ff 79.17%); position:absolute }
-.ring { height:44cqw; max-height:92%; aspect-ratio:1; border-radius:50%; display:grid; place-items:center; background:conic-gradient(#2ca765 42%,#469de7 42% 72%,#fa687b 72%); position:absolute }
+.ring { height:44cqw; max-height:92%; aspect-ratio:1; border-radius:50%; display:grid; place-items:center; background:linear-gradient(135deg,#65cf88,#267245); position:absolute }
 .ring b { border-radius:50%; width:79%; aspect-ratio:1; display:grid; place-items:center; background:white; color:#133821; font-size:5cqw }
 .watch,.clock { display:flex; align-items:center; gap:5cqw; color:#267245; font-size:5cqw; font-weight:650 }
 .watch span { display:grid; gap:2cqw; place-items:center }

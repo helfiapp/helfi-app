@@ -60,7 +60,10 @@ function Artwork({ step }: { step: Step }) {
   )
   if (visual === 'barcode') return <span className={styles.barcode}><i /></span>
   if (visual === 'pie') return <span className={styles.pie} />
-  if (visual === 'energy') return <span className={styles.ring}><b>{rows.find(row => row[1]?.includes('kcal'))?.[1]}</b></span>
+  if (visual === 'energy') {
+    const total = rows.find(([label]) => ['Calories', 'Meal totals', 'Energy'].includes(label))?.[1]
+    return <span className={styles.ring}><b>{total}</b></span>
+  }
   if (visual === 'rating') {
     const score = rows.map(row => row[1]).find(value => value?.match(/^[0-6]/))?.[0]
     return <span className={styles.rating}>{[0,1,2,3,4,5,6].map(n =>
