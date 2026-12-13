@@ -1,5 +1,6 @@
 'use client'
 
+import { useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
@@ -35,7 +36,8 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
     : '/auth/signin?mode=signup'
   const iconClassName = 'h-4 w-4 text-helfi-green'
   const showMobileBack = mobileVariant === 'back'
-  const hideMobileCtas = mobileVariant === 'back'
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
 
   const megaMenuSections: MegaMenuSection[] = [
     {
@@ -230,8 +232,20 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
   }
 
   return (
-    <nav className="relative z-50 px-4 sm:px-6 lg:px-8 py-1">
-      <div className="max-w-[1400px] mx-auto flex justify-between items-center">
+    <nav
+      aria-label="Main"
+      className="relative z-50 px-4 sm:px-6 xl:px-8 py-1"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && menuOpen) {
+          setMenuOpen(false)
+          menuButton.current?.focus()
+        }
+      }}
+    >
+      <div className="max-w-[1400px] mx-auto flex justify-between items-center gap-3">
         <div className="flex items-center gap-3">
           {showMobileBack && (
             <button
@@ -258,7 +272,7 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
                 window.location.href = '/'
               }
             }}
-            className={`w-28 md:w-40 ${isHomepage ? 'h-16 md:h-[88px]' : 'h-28 md:h-40'} cursor-pointer hover:opacity-80 transition-opacity ${showMobileBack ? 'hidden md:block' : ''}`}
+            className={`w-[72px] min-[360px]:w-24 sm:w-28 min-[1152px]:w-36 xl:w-40 ${isHomepage ? 'h-16 md:h-[88px]' : 'h-28 md:h-40'} cursor-pointer hover:opacity-80 transition-opacity ${showMobileBack ? 'hidden md:block' : ''}`}
             aria-label="Go to homepage"
           >
             <Image
@@ -272,27 +286,58 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
           </button>
         </div>
 
-        <div className="hidden md:flex items-center space-x-7">
+        <div className="flex items-center gap-2 min-[360px]:gap-3 min-[960px]:hidden">
+          {!showMobileBack && (status === 'authenticated' ? (
+            <Link href="/dashboard" className="btn-primary text-sm">Dashboard</Link>
+          ) : (
+            <>
+              <Link href={loginHref} className="text-sm font-semibold text-[#267245] whitespace-nowrap">Log in</Link>
+              <Link href={signupHref} className="btn-primary whitespace-nowrap text-sm px-3">Sign up</Link>
+            </>
+          ))}
+          <button
+            type="button"
+            ref={menuButton}
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            aria-controls="public-navigation"
+            onClick={() => setMenuOpen(open => !open)}
+            className="grid h-11 w-11 place-items-center rounded-xl bg-green-50 text-[#267245]"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d={menuOpen ? 'M5 5l14 14M19 5L5 19' : 'M3 5h18M3 12h18M3 19h18'} />
+            </svg>
+          </button>
+        </div>
+        <div
+          id="public-navigation"
+          onClick={event => {
+            if ((event.target as Element).closest('a, button')) setMenuOpen(false)
+          }}
+          className={`${menuOpen ? 'flex' : 'hidden'} absolute inset-x-0 top-full flex-col items-stretch gap-1 bg-white p-4 shadow-lg max-h-[75dvh] overflow-y-auto text-left text-base font-medium whitespace-nowrap
+            min-[960px]:static min-[960px]:self-stretch min-[960px]:flex min-[960px]:flex-row min-[960px]:items-center min-[960px]:gap-4 min-[960px]:p-0 min-[960px]:shadow-none min-[960px]:overflow-visible min-[960px]:text-sm
+            min-[1100px]:gap-5 min-[1100px]:text-base xl:gap-7 xl:text-lg`}
+        >
           <Link
             href="/"
-            className="text-gray-700 hover:text-helfi-green transition-colors font-medium text-lg"
+            className="text-gray-700 hover:text-helfi-green transition-colors text-left py-2"
           >
             Home
           </Link>
-          <div className="relative group">
+          <div className="group flex items-center self-stretch">
             <Link
               href="/features"
-              className="inline-flex items-center gap-2 text-gray-700 hover:text-helfi-green transition-colors font-medium text-lg"
+              className="inline-flex items-center gap-2 text-gray-700 hover:text-helfi-green transition-colors text-left py-2"
               aria-haspopup="true"
             >
               Features
-              <svg className="h-4 w-4 text-gray-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <svg className="hidden min-[960px]:block h-4 w-4 text-gray-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                 <path d="M5.5 7.5l4.5 4.5 4.5-4.5" />
               </svg>
             </Link>
-            <div className="absolute left-1/2 top-full z-50 mt-0 w-[min(96vw,1120px)] -translate-x-1/2 translate-y-2 opacity-0 pointer-events-none transition-all duration-200 group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto pt-8">
+            <div className="hidden min-[960px]:block absolute left-1/2 top-full z-50 mt-0 w-[min(96vw,1120px)] whitespace-normal -translate-x-1/2 translate-y-2 opacity-0 pointer-events-none transition-all duration-200 group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto before:absolute before:inset-x-0 before:bottom-full before:h-1">
               <div className="rounded-2xl border border-emerald-100 bg-white shadow-xl p-5">
-                <div className="grid gap-10 md:grid-cols-3 lg:grid-cols-5">
+                <div className="grid gap-4 xl:gap-10 grid-cols-5">
                   {megaMenuSections.map((section) => (
                     <div key={section.title} className="space-y-2">
                       <p className="text-[11px] uppercase tracking-[0.18em] text-gray-500">
@@ -337,95 +382,64 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
           </div>
           <Link
             href="/practitioners"
-            className="text-gray-700 hover:text-helfi-green transition-colors font-medium text-lg"
+            className="text-gray-700 hover:text-helfi-green transition-colors text-left py-2"
           >
             Find a practitioner
           </Link>
           <button
             type="button"
             onClick={() => scrollToSection('pricing')}
-            className="text-gray-700 hover:text-helfi-green transition-colors font-medium text-lg"
+            className="text-gray-700 hover:text-helfi-green transition-colors text-left py-2"
           >
             Pricing
           </button>
           <Link
             href="/news"
-            className="text-gray-700 hover:text-helfi-green transition-colors font-medium text-lg"
+            className="text-gray-700 hover:text-helfi-green transition-colors text-left py-2"
           >
             News
           </Link>
           <button
             type="button"
             onClick={() => scrollToSection('why-helfi')}
-            className="text-gray-700 hover:text-helfi-green transition-colors font-medium text-lg"
+            className="text-gray-700 hover:text-helfi-green transition-colors text-left py-2"
           >
             Why Helfi
           </button>
           <button
             type="button"
             onClick={() => scrollToSection('faq')}
-            className="text-gray-700 hover:text-helfi-green transition-colors font-medium text-lg"
+            className="text-gray-700 hover:text-helfi-green transition-colors text-left py-2"
           >
             FAQ
           </button>
-          {status === 'authenticated' ? (
-            <Link
-              href="/dashboard"
-              className="btn-primary text-base px-5 py-2 bg-helfi-green hover:bg-green-600 text-white"
-            >
-              Go to Dashboard
-            </Link>
-          ) : (
-            <div className="flex items-center gap-3">
-              <Link
-                href={loginHref}
-                className="btn-secondary text-base px-5 py-2 text-helfi-green hover:bg-helfi-green hover:text-white transition-colors"
-              >
-                Log in
-              </Link>
-              <Link
-                href={signupHref}
-                className="btn-primary text-base px-5 py-2 bg-helfi-green hover:bg-green-600 text-white"
-              >
-                Create account
-              </Link>
-            </div>
-          )}
-        </div>
-
-        {!hideMobileCtas && (
-          <div className="md:hidden flex items-center gap-2 flex-wrap justify-end">
-            <Link
-              href="/affiliate/apply"
-              className="text-sm font-semibold text-helfi-green hover:text-green-700"
-            >
-              Affiliate
-            </Link>
+          <Link href="/affiliate/apply" className="py-2 text-gray-700 min-[960px]:hidden">Affiliate</Link>
+          <div className={showMobileBack ? 'contents' : 'hidden min-[960px]:contents'}>
             {status === 'authenticated' ? (
               <Link
                 href="/dashboard"
-                className="btn-primary text-base px-3 py-2 bg-helfi-green hover:bg-green-600 text-white"
+                className="btn-primary text-center text-sm min-[1152px]:text-base px-4 py-2 bg-helfi-green hover:bg-green-600 text-white"
               >
-                Dashboard
+                Go to Dashboard
               </Link>
             ) : (
-              <>
+              <div className="flex items-center gap-3">
                 <Link
                   href={loginHref}
-                  className="btn-secondary text-base px-3 py-2 text-helfi-green hover:bg-helfi-green hover:text-white transition-colors"
+                  className="btn-secondary text-center text-sm min-[1152px]:text-base px-4 py-2 text-helfi-green hover:bg-helfi-green hover:text-white transition-colors"
                 >
                   Log in
                 </Link>
                 <Link
                   href={signupHref}
-                  className="btn-primary text-base px-3 py-2 bg-helfi-green hover:bg-green-600 text-white"
+                  className="btn-primary text-center text-sm min-[1152px]:text-base px-4 py-2 bg-helfi-green hover:bg-green-600 text-white"
                 >
-                  Sign up
+                  Create account
                 </Link>
-              </>
+              </div>
             )}
           </div>
-        )}
+        </div>
       </div>
     </nav>
   )

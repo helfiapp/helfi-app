@@ -57,9 +57,13 @@ for (const [price, amount, id] of prices) {
 }
 const article = load('data/news-posts.ts').newsPostBySlug.get('mobile-apps-coming-soon')
 const links = article.internalLinks.map(link => link.href)
-for (const href of ['/#pricing', 'https://play.google.com/store/apps/details?id=ai.helfi.app']) {
-  assert.ok(page.includes('href="' + href + '"'), href)
-  assert.ok(links.includes(href), href)
-}
+assert.match(hero, /href="#pricing"/)
+assert.match(hero, /aria-label="Apple iPhone"/)
+assert.match(hero, /aria-label="Android"/)
+assert.match(hero, /<dialog[^>]*>.*Coming soon.*<\/dialog>/)
+assert.equal(page.match(/aria-haspopup="dialog"/g)?.length, 4)
+assert.doesNotMatch(page, /underline|play\.google\.com/)
+assert.ok(links.includes('/#pricing'))
+assert.ok(links.includes('https://play.google.com/store/apps/details?id=ai.helfi.app'))
 assert.doesNotMatch(page + article.title + article.excerpt, /watch demo|apps are coming soon|apps\.apple\.com/i)
 console.log('Public homepage and mobile news links passed')
