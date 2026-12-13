@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef } from 'react'
 import styles from './home.module.css'
+import { FeatureDemos } from '@/components/marketing/FeatureDemos'
+import foodDemos from '@/data/food-demos.json'
 import Image from 'next/image'
 import Link from 'next/link'
 import PublicFooter from '@/components/marketing/PublicFooter'
@@ -467,7 +469,7 @@ export default function SplashPage() {
           <div>
             <p className={styles.kicker}>Helfi on mobile</p>
             <h2>Your diary,<br />wherever you go.</h2>
-            <p className={styles.explain}>Track meals, movement and mood from your phone. You can use Helfi on the web while you wait for the next app release.</p>
+            <p className={styles.explain}>Watch a cup of tea and a photo of lunch turn into diary entries. Tap either phone to follow along.</p>
             <div className={styles.stores}>
               <button type="button" aria-haspopup="dialog" onClick={() => showAppNotice('Android')}>
                 <svg viewBox="0 0 32 36" width="29" height="32" aria-hidden="true">
@@ -484,13 +486,9 @@ export default function SplashPage() {
               </button>
             </div>
             <Link href="/auth/signin" className={styles.cta}>Open Helfi on the web <span aria-hidden="true">↗</span></Link>
+            <Link href="/features" className="mt-4 block py-2 font-semibold text-[#c2facb] hover:text-white">See all demonstrations →</Link>
           </div>
-          <div className={styles.devices} aria-hidden="true">
-            <Image src="/MOBILE MOCKUPS/FOOD DIARY/MOBILE PHONE MOCKUPS/WATER LOGGING-portrait.png"
-              alt="" width={235} height={465} sizes="(max-width: 600px) 42vw, 235px" />
-            <Image src="/MOBILE MOCKUPS/FOOD DIARY/MOBILE PHONE MOCKUPS/ENERGY SUMMARY CIRCLES-portrait.png"
-              alt="" width={254} height={505} sizes="(max-width: 600px) 46vw, 254px" />
-          </div>
+          <FeatureDemos home food demos={[foodDemos[3], foodDemos[0]]} />
         </div>
       </section>
 

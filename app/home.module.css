@@ -66,16 +66,6 @@
 .stores>button:hover { border-color:white }
 .mobile .cta { background:#9befac; color:#103b27 }
 .mobile .cta:hover { background:#c8ffd6 }
-.devices { align-self:end; position:relative; width:100%; max-width:532px; margin:auto auto 0; aspect-ratio:1.18 }
-.devices:before,.devices:after { content:''; position:absolute; inset:2% -8% auto; aspect-ratio:1; border-radius:50%; border:1px solid #b1f4ba40 }
-.devices:after { inset:-12% -20% auto }
-.devices img { position:absolute; width:45%; height:auto; top:13%; left:5%; transform:rotate(-10deg); z-index:1; filter:drop-shadow(0 20px 14px #05190e44) }
-.devices img+img { width:49%; top:0; left:43%; transform:rotate(9deg) }
-@supports (animation-timeline:view()) {
-  @media (prefers-reduced-motion:no-preference) {
-    .devices img { animation:enter linear both;animation-timeline:view();animation-range:entry 0% entry 70% }
-  }
-}
 .pricing { max-width:1200px; margin:auto; text-align:center }
 .plans { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-top:44px; text-align:left }
 .plans article { background:white; border:1px solid #d9e3dd; box-shadow:0 8px 24px #0e362609; border-radius:24px; padding:clamp(18px,1.8vw,28px); display:flex; flex-direction:column }

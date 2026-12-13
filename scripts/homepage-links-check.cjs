@@ -12,11 +12,16 @@ function load(file) {
   })
   const exports = {}
   new Function('exports', 'require', outputText)(exports, name => {
-    if (name === './home.module.css') return {}
+    if (name.endsWith('.module.css')) return {}
+    if (name === '@heroicons/react/24/outline') return require(name)
+    if (name === '@/data/food-demos.json') return require('../data/food-demos.json')
+    if (name === '@/components/marketing/FeatureDemos') return load('components/marketing/FeatureDemos.tsx')
+    if (name === '@/components/mood/MoodFaceIcon') return load('components/mood/MoodFaceIcon.tsx')
+    if (name === '@/native/src/components/moodArt') return load('native/src/components/moodArt.ts')
     if (name === 'react' || name === 'react/jsx-runtime') return require(name)
     if (name === 'next-auth/react') return { useSession: () => ({ status: 'unauthenticated' }) }
     if (name === 'next/link') return 'a'
-    if (name === 'next/image') return 'img'
+    if (name === 'next/image') return ({ fill, ...props }) => React.createElement('img', props)
     if (name === '@/lib/site-url') return { absoluteUrl: path => 'https://helfi.ai' + path }
     if (name.startsWith('@/components/marketing/')) return () => null
     throw Error('Unexpected dependency ' + name)
@@ -27,7 +32,30 @@ function load(file) {
 const page = renderToStaticMarkup(React.createElement(load('app/page.tsx').default))
 // Next encodes each local image path when building the image request.
 const images = Array.from(page.matchAll(/<img [^>]*src="([^"]+)"/g), match => match[1])
-assert.equal(images.length, 3)
+assert.equal(images.length, 6)
+assert.match(page, /Play demonstration, Log tea with honey/)
+assert.match(page, /Play demonstration, Photograph a meal/)
+for (const name of ['WATER','COFFEE','TEA','JUICE']) assert.ok(images.some(src => src.endsWith('/'+name+'.png')))
+assert.ok(images.some(src => src.includes('FOOD-SCAN-SALMON')))
+const { featurePages } = load('data/feature-pages.ts')
+const catalogue = { ...require('../data/feature-demos.json'), 'nutrition-food': require('../data/food-demos.json') }
+assert.deepEqual(Object.keys(catalogue).sort(), featurePages.map(p => p.slug).sort())
+const { FeatureDemos } = load('components/marketing/FeatureDemos.tsx')
+for (const feature of featurePages) {
+  assert.ok(fs.existsSync('public' + feature.banner), feature.banner)
+  const demos = catalogue[feature.slug]
+  assert.ok(demos.length >= 3)
+  const preview = renderToStaticMarkup(React.createElement(FeatureDemos, { demos }))
+  assert.equal(preview.match(/aria-label="Play demonstration,/g)?.length, demos.length)
+  for (const demo of demos) {
+    assert.ok(demo.steps.length >= 4 && demo.steps[demo.preview])
+    demo.steps.forEach((step,i) => {
+      assert.ok(step.screen && step.caption && step.rows.length, demo.title)
+      if (i < demo.steps.length - 1) assert.ok(step.action || step.rows[step.target], demo.title)
+      if (step.target != null) assert.ok(step.rows[step.target], demo.title)
+    })
+  }
+}
 for (const src of images) {
   assert.ok(fs.existsSync('public' + src), 'Use the literal local filename for ' + src)
 }
@@ -61,7 +89,8 @@ assert.match(hero, /href="#pricing"/)
 assert.match(hero, /aria-label="Apple iPhone"/)
 assert.match(hero, /aria-label="Android"/)
 assert.match(hero, /<dialog[^>]*>.*Coming soon.*<\/dialog>/)
-assert.equal(page.match(/aria-haspopup="dialog"/g)?.length, 4)
+assert.equal(hero.match(/aria-haspopup="dialog"/g)?.length, 2)
+assert.equal(page.match(/aria-haspopup="dialog"/g)?.length, 6)
 assert.doesNotMatch(page, /underline|play\.google\.com/)
 assert.ok(links.includes('/#pricing'))
 assert.ok(links.includes('https://play.google.com/store/apps/details?id=ai.helfi.app'))

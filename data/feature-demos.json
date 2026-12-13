@@ -1,0 +1,2357 @@
+{
+  "health-tracking": [
+    {
+      "title": "Import today’s activity",
+      "steps": [
+        {
+          "screen": "Your devices",
+          "visual": "devices",
+          "caption": "Choose Apple Health on your iPhone to bring in today’s activity.",
+          "rows": [
+            [
+              "Apple Health",
+              "Continue"
+            ],
+            [
+              "Fitbit",
+              "Connect"
+            ],
+            [
+              "Garmin Connect",
+              "Connect"
+            ]
+          ],
+          "target": 0
+        },
+        {
+          "screen": "Apple Health",
+          "visual": "devices",
+          "caption": "Choose which activity totals Helfi can read, then allow access.",
+          "rows": [
+            [
+              "Steps",
+              "On"
+            ],
+            [
+              "Walking distance",
+              "On"
+            ],
+            [
+              "Active energy",
+              "On"
+            ]
+          ],
+          "action": "Allow"
+        },
+        {
+          "screen": "Apple Health connected",
+          "visual": "success",
+          "caption": "Helfi found activity for today. Close the message to return to your devices.",
+          "rows": [
+            [
+              "Steps",
+              "Available"
+            ],
+            [
+              "Active energy",
+              "Available"
+            ]
+          ],
+          "action": "OK"
+        },
+        {
+          "screen": "Your devices",
+          "visual": "devices",
+          "caption": "Tap Import today to refresh your exercise log.",
+          "rows": [
+            [
+              "Apple Health",
+              "Import today"
+            ],
+            [
+              "Fitbit",
+              "Connect"
+            ],
+            [
+              "Garmin Connect",
+              "Connect"
+            ]
+          ],
+          "target": 0
+        },
+        {
+          "screen": "Your devices",
+          "visual": "chart",
+          "caption": "In this example, Helfi adds the day’s active calories to the exercise log.",
+          "rows": [
+            [
+              "Steps",
+              "6,420"
+            ],
+            [
+              "Distance",
+              "4.71 km"
+            ],
+            [
+              "Active energy",
+              "215 kcal"
+            ]
+          ]
+        }
+      ],
+      "preview": 4
+    },
+    {
+      "title": "Connect a Fitbit",
+      "steps": [
+        {
+          "screen": "Your devices",
+          "visual": "devices",
+          "caption": "Find Fitbit on the dashboard and tap Connect.",
+          "rows": [
+            [
+              "Fitbit",
+              "Connect"
+            ],
+            [
+              "Garmin Connect",
+              "Connect"
+            ],
+            [
+              "Oura Ring",
+              "I’m interested"
+            ]
+          ],
+          "target": 0
+        },
+        {
+          "screen": "Fitbit",
+          "visual": "devices",
+          "caption": "Sign in with Fitbit in your browser to review the access request.",
+          "rows": [
+            [
+              "Account",
+              "Fitbit"
+            ],
+            [
+              "App",
+              "Helfi"
+            ]
+          ],
+          "action": "Continue"
+        },
+        {
+          "screen": "Fitbit",
+          "visual": "list",
+          "caption": "Review the information you want to share and approve the connection.",
+          "rows": [
+            [
+              "Activity",
+              "Selected"
+            ],
+            [
+              "Sleep",
+              "Selected"
+            ]
+          ],
+          "action": "Allow"
+        },
+        {
+          "screen": "Your devices",
+          "visual": "success",
+          "caption": "You’re back in Helfi. You can disconnect Fitbit here at any time.",
+          "rows": [
+            [
+              "Fitbit",
+              "Disconnect"
+            ],
+            [
+              "Garmin Connect",
+              "Connect"
+            ],
+            [
+              "Oura Ring",
+              "I’m interested"
+            ]
+          ]
+        }
+      ],
+      "preview": 0
+    },
+    {
+      "title": "Review your activity",
+      "steps": [
+        {
+          "screen": "Dashboard",
+          "visual": "calendar",
+          "caption": "Open your weekly health report under My health.",
+          "rows": [
+            [
+              "Weekly Health Report"
+            ],
+            [
+              "Health Setup"
+            ],
+            [
+              "Find a Practitioner"
+            ]
+          ],
+          "action": "View report",
+          "target": 0
+        },
+        {
+          "screen": "Insights",
+          "visual": "document",
+          "caption": "This example has an unlocked report ready to read.",
+          "rows": [
+            [
+              "Latest report",
+              "Ready"
+            ],
+            [
+              "Period",
+              "7 days"
+            ]
+          ],
+          "action": "View report"
+        },
+        {
+          "screen": "7-day health report",
+          "visual": "document",
+          "caption": "Switch from the weekly summary to Charts.",
+          "rows": [
+            [
+              "Summary"
+            ],
+            [
+              "Charts"
+            ],
+            [
+              "Insights"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Charts",
+          "visual": "chart",
+          "caption": "Choose Minutes per day to compare exercise across the week.",
+          "rows": [
+            [
+              "Water per day"
+            ],
+            [
+              "Food energy"
+            ],
+            [
+              "Minutes per day"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Minutes per day",
+          "visual": "chart",
+          "caption": "See how many minutes of exercise you logged each day.",
+          "rows": [
+            [
+              "Monday",
+              "20 min"
+            ],
+            [
+              "Tuesday",
+              "35 min"
+            ],
+            [
+              "Wednesday",
+              "25 min"
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    }
+  ],
+  "daily-check-ins": [
+    {
+      "title": "Rate your day",
+      "steps": [
+        {
+          "screen": "Dashboard",
+          "visual": "calendar",
+          "caption": "After Health Setup, tap Daily Check-In to rate the goals you chose.",
+          "rows": [
+            [
+              "Daily Check-In"
+            ],
+            [
+              "Mood Tracker"
+            ],
+            [
+              "Track Calories"
+            ],
+            [
+              "Water Intake"
+            ]
+          ],
+          "target": 0
+        },
+        {
+          "screen": "Your daily check-in",
+          "visual": "rating",
+          "caption": "Energy felt good today. Give it a 5 on the scale from 0 to 6.",
+          "rows": [
+            [
+              "Energy",
+              "5 · Good"
+            ],
+            [
+              "Sleep Quality",
+              "4/6"
+            ]
+          ],
+          "action": "Good",
+          "target": 0
+        },
+        {
+          "screen": "Your daily check-in",
+          "visual": "rating",
+          "caption": "Tap Add note under Energy to remember what was different.",
+          "rows": [
+            [
+              "Energy",
+              "5 · Good"
+            ],
+            [
+              "Add note"
+            ],
+            [
+              "Not applicable"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Your daily check-in",
+          "visual": "list",
+          "caption": "Write a few words and save your ratings together.",
+          "rows": [
+            [
+              "Energy",
+              "5 · Good"
+            ],
+            [
+              "Note",
+              "Lunchtime walk"
+            ],
+            [
+              "Sleep Quality",
+              "4/6"
+            ]
+          ],
+          "action": "Save check-in"
+        },
+        {
+          "screen": "Saved",
+          "visual": "success",
+          "caption": "Today’s ratings and your note are now together in History.",
+          "rows": [
+            [
+              "Energy",
+              "5/6"
+            ],
+            [
+              "Sleep Quality",
+              "4/6"
+            ],
+            [
+              "Note",
+              "Lunchtime walk"
+            ]
+          ]
+        }
+      ],
+      "preview": 1
+    },
+    {
+      "title": "Compare your ratings",
+      "steps": [
+        {
+          "screen": "Your daily check-in",
+          "visual": "rating",
+          "caption": "Open Trends to look back at your daily ratings.",
+          "rows": [
+            [
+              "Today"
+            ],
+            [
+              "Trends"
+            ],
+            [
+              "History"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Trends",
+          "visual": "chart",
+          "caption": "Select 12 weeks for a longer view of your energy ratings.",
+          "rows": [
+            [
+              "30 days"
+            ],
+            [
+              "12 weeks"
+            ],
+            [
+              "12 months"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Trends",
+          "visual": "chart",
+          "caption": "Tap Compare to show your other ratings on the same chart.",
+          "rows": [
+            [
+              "Health issue",
+              "Energy"
+            ],
+            [
+              "Compare"
+            ],
+            [
+              "Period",
+              "12 weeks"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Compare your ratings",
+          "visual": "chart",
+          "caption": "Compare your latest scores, then open the check-ins behind them.",
+          "rows": [
+            [
+              "Energy",
+              "5 · Good"
+            ],
+            [
+              "Sleep Quality",
+              "4/6"
+            ]
+          ],
+          "action": "View all check-ins"
+        },
+        {
+          "screen": "Past check-ins",
+          "visual": "calendar",
+          "caption": "Each date opens the ratings and notes you saved that day.",
+          "rows": [
+            [
+              "12 Dec",
+              "2 ratings"
+            ],
+            [
+              "11 Dec",
+              "2 ratings"
+            ],
+            [
+              "10 Dec",
+              "2 ratings"
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    },
+    {
+      "title": "Set a reminder",
+      "steps": [
+        {
+          "screen": "Your daily check-in",
+          "visual": "calendar",
+          "caption": "Open Your reminders below the day’s ratings.",
+          "rows": [
+            [
+              "Save check-in"
+            ],
+            [
+              "Your reminders"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Reminders",
+          "visual": "calendar",
+          "caption": "With notifications allowed, tap the first reminder to change its time.",
+          "rows": [
+            [
+              "Push notifications",
+              "On"
+            ],
+            [
+              "Daily check-in",
+              "On"
+            ],
+            [
+              "Reminder 1",
+              "8:00 am"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Reminder 1",
+          "visual": "calendar",
+          "caption": "Pick a time that suits your routine, like just after dinner.",
+          "rows": [
+            [
+              "Hour",
+              "7"
+            ],
+            [
+              "Minutes",
+              "30"
+            ],
+            [
+              "Time",
+              "pm"
+            ]
+          ],
+          "action": "Done"
+        },
+        {
+          "screen": "Reminders",
+          "visual": "calendar",
+          "caption": "Check your time zone and save the new time.",
+          "rows": [
+            [
+              "Reminder 1",
+              "7:30 pm"
+            ],
+            [
+              "Timezone",
+              "Melbourne"
+            ]
+          ],
+          "action": "Save check-in reminders"
+        },
+        {
+          "screen": "Saved",
+          "visual": "success",
+          "caption": "Your daily check-in reminder is set for 7:30 pm in Melbourne.",
+          "rows": [
+            [
+              "Reminder 1",
+              "7:30 pm"
+            ],
+            [
+              "Timezone",
+              "Melbourne"
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    }
+  ],
+  "mood-tracking": [
+    {
+      "title": "Log a mood",
+      "steps": [
+        {
+          "screen": "Pick your mood",
+          "visual": "mood",
+          "caption": "Tap the face that matches how you feel right now.",
+          "rows": [
+            [
+              "Good"
+            ],
+            [
+              "Great"
+            ],
+            [
+              "Amazing"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Check-in",
+          "visual": "mood",
+          "caption": "Here, Great fits. Add a feeling like Calm for a little more detail.",
+          "rows": [
+            [
+              "Mood",
+              "Great"
+            ],
+            [
+              "Calm"
+            ],
+            [
+              "Grateful"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Check-in",
+          "visual": "mood",
+          "caption": "Choose what influenced your mood, like time with family.",
+          "rows": [
+            [
+              "Work"
+            ],
+            [
+              "Family"
+            ],
+            [
+              "Exercise"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Check-in",
+          "visual": "mood",
+          "caption": "Add a quick note if you like, then log your mood.",
+          "rows": [
+            [
+              "Mood",
+              "Great"
+            ],
+            [
+              "Emotion",
+              "Calm"
+            ],
+            [
+              "Family"
+            ],
+            [
+              "Note",
+              "Picnic by the lake"
+            ]
+          ],
+          "action": "Log Mood"
+        },
+        {
+          "screen": "Saved",
+          "visual": "success",
+          "caption": "You can revisit this moment in Mood History.",
+          "rows": [
+            [
+              "Mood",
+              "Great"
+            ],
+            [
+              "Emotion",
+              "Calm"
+            ],
+            [
+              "Note",
+              "Picnic by the lake"
+            ]
+          ]
+        }
+      ],
+      "preview": 0
+    },
+    {
+      "title": "Write a reflection",
+      "steps": [
+        {
+          "screen": "Mood Tracker",
+          "visual": "mood",
+          "caption": "Open Journal to write a little more about your day.",
+          "rows": [
+            [
+              "Check-in"
+            ],
+            [
+              "History"
+            ],
+            [
+              "Journal"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Mood Journal",
+          "visual": "document",
+          "caption": "Choose a prompt to help you get started.",
+          "rows": [
+            [
+              "What went well today?"
+            ],
+            [
+              "What felt hard today?"
+            ]
+          ],
+          "target": 0
+        },
+        {
+          "screen": "Mood Journal",
+          "visual": "document",
+          "caption": "Add a title and your reflection. You can add a tag to help you find it.",
+          "rows": [
+            [
+              "Entry title",
+              "Sunday picnic"
+            ],
+            [
+              "Notes",
+              "We laughed a lot."
+            ],
+            [
+              "Add tag",
+              "Family"
+            ]
+          ],
+          "action": "Add"
+        },
+        {
+          "screen": "Mood Journal",
+          "visual": "document",
+          "caption": "Save your reflection with the Family tag.",
+          "rows": [
+            [
+              "Sunday picnic"
+            ],
+            [
+              "We laughed a lot."
+            ],
+            [
+              "Tags",
+              "Family"
+            ]
+          ],
+          "action": "Save entry"
+        },
+        {
+          "screen": "Saved journal entries",
+          "visual": "success",
+          "caption": "The entry appears in your journal, ready to read or edit later.",
+          "rows": [
+            [
+              "Sunday picnic"
+            ],
+            [
+              "We laughed a lot."
+            ],
+            [
+              "Tags",
+              "Family"
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    },
+    {
+      "title": "Explore mood history",
+      "steps": [
+        {
+          "screen": "Mood Tracker",
+          "visual": "mood",
+          "caption": "Open History to see your saved moods.",
+          "rows": [
+            [
+              "Check-in"
+            ],
+            [
+              "History"
+            ],
+            [
+              "Journal"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Mood History",
+          "visual": "chart",
+          "caption": "Tap Week to change how far back you want to look.",
+          "rows": [
+            [
+              "Mostly Good"
+            ],
+            [
+              "Week"
+            ],
+            [
+              "Wave"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Select time period",
+          "visual": "calendar",
+          "caption": "Choose Month to see your moods over the last 30 days.",
+          "rows": [
+            [
+              "Day"
+            ],
+            [
+              "Week"
+            ],
+            [
+              "Month"
+            ],
+            [
+              "Year"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Mood History",
+          "visual": "chart",
+          "caption": "Switch from Wave to Pie to see which moods you logged most often.",
+          "rows": [
+            [
+              "Month"
+            ],
+            [
+              "Wave"
+            ],
+            [
+              "Pie"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Mood History",
+          "visual": "pie",
+          "caption": "Good was the most common mood in the last 30 days, with 12 entries.",
+          "rows": [
+            [
+              "Good",
+              "12"
+            ],
+            [
+              "Great",
+              "7"
+            ],
+            [
+              "Okay",
+              "5"
+            ]
+          ]
+        }
+      ],
+      "preview": 4
+    }
+  ],
+  "symptom-tracking": [
+    {
+      "title": "Record a symptom",
+      "steps": [
+        {
+          "screen": "Record symptoms",
+          "visual": "list",
+          "caption": "Choose a symptom from the list, or type your own.",
+          "rows": [
+            [
+              "Fever"
+            ],
+            [
+              "Headache"
+            ],
+            [
+              "Cough"
+            ],
+            [
+              "Sore throat"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Record symptoms",
+          "visual": "list",
+          "caption": "Enter how long you’ve noticed it.",
+          "rows": [
+            [
+              "Symptoms",
+              "Headache"
+            ],
+            [
+              "Duration",
+              "2 days"
+            ],
+            [
+              "Notes (optional)"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Record symptoms",
+          "visual": "document",
+          "caption": "Add context in your own words, then ask Helfi to organise your notes.",
+          "rows": [
+            [
+              "Symptoms",
+              "Headache"
+            ],
+            [
+              "Duration",
+              "2 days"
+            ],
+            [
+              "Notes",
+              "After long calls"
+            ],
+            [
+              "Cost",
+              "1 credit"
+            ]
+          ],
+          "action": "Create symptom notes"
+        },
+        {
+          "screen": "Your symptom notes",
+          "visual": "document",
+          "caption": "Review the summary and questions you can take to your doctor.",
+          "rows": [
+            [
+              "Headache",
+              "2 days"
+            ],
+            [
+              "After long calls"
+            ],
+            [
+              "What should I track?"
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    },
+    {
+      "title": "Ask a follow-up",
+      "steps": [
+        {
+          "screen": "Your symptom notes",
+          "visual": "document",
+          "caption": "Start with the notes Helfi created from your entry.",
+          "rows": [
+            [
+              "Summary",
+              "Headache"
+            ],
+            [
+              "Duration",
+              "2 days"
+            ],
+            [
+              "Ask a follow-up question"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Ask a follow-up",
+          "visual": "chat",
+          "caption": "Ask Helfi to turn the timing of your symptoms into a question for your doctor.",
+          "rows": [
+            [
+              "Ask about these notes"
+            ],
+            [
+              "How do I ask about time?"
+            ]
+          ],
+          "action": "Send"
+        },
+        {
+          "screen": "Ask a follow-up",
+          "visual": "chat",
+          "caption": "Read the suggested wording, then ask for a shorter version.",
+          "rows": [
+            [
+              "Does time of day matter?"
+            ],
+            [
+              "Make it shorter."
+            ]
+          ],
+          "action": "Send"
+        },
+        {
+          "screen": "Ask a follow-up",
+          "visual": "chat",
+          "caption": "The shorter question stays in the same conversation.",
+          "rows": [
+            [
+              "Make it shorter."
+            ],
+            [
+              "Does timing matter?"
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    },
+    {
+      "title": "Revisit past notes",
+      "steps": [
+        {
+          "screen": "Symptom Notes",
+          "visual": "list",
+          "caption": "Tap History to return to earlier entries.",
+          "rows": [
+            [
+              "Symptom Notes"
+            ],
+            [
+              "History"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Symptom History",
+          "visual": "calendar",
+          "caption": "Find the date and symptom you want to revisit.",
+          "rows": [
+            [
+              "12 Dec",
+              "Headache"
+            ],
+            [
+              "View details"
+            ],
+            [
+              "8 Dec",
+              "Cough"
+            ],
+            [
+              "View details"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Symptom History",
+          "visual": "document",
+          "caption": "Read the note you wrote, then close the details to compare another entry.",
+          "rows": [
+            [
+              "Headache",
+              "2 days"
+            ],
+            [
+              "Notes",
+              "After long calls"
+            ],
+            [
+              "Hide details"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Symptom History",
+          "visual": "calendar",
+          "caption": "Open the earlier entry to see the details from that day.",
+          "rows": [
+            [
+              "12 Dec",
+              "Headache"
+            ],
+            [
+              "View details"
+            ],
+            [
+              "8 Dec",
+              "Cough"
+            ],
+            [
+              "View details"
+            ]
+          ],
+          "target": 3
+        },
+        {
+          "screen": "Symptom History",
+          "visual": "document",
+          "caption": "The earlier note shows what you recorded at the time.",
+          "rows": [
+            [
+              "Cough",
+              "1 day"
+            ],
+            [
+              "Notes",
+              "Evening only"
+            ],
+            [
+              "Hide details"
+            ]
+          ]
+        }
+      ],
+      "preview": 1
+    }
+  ],
+  "ai-insights": [
+    {
+      "title": "Compare daily hydration",
+      "steps": [
+        {
+          "screen": "Insights",
+          "caption": "Open your latest report when it’s ready.",
+          "visual": "calendar",
+          "rows": [
+            [
+              "7-day health report"
+            ],
+            [
+              "Your latest report is ready"
+            ],
+            [
+              "Next report",
+              "21 Dec"
+            ]
+          ],
+          "action": "View report"
+        },
+        {
+          "screen": "7-day health report",
+          "caption": "Check how much of the week you logged, then open Charts.",
+          "visual": "chart",
+          "rows": [
+            [
+              "7–13 Dec"
+            ],
+            [
+              "Active days",
+              "7/7"
+            ],
+            [
+              "Entries used",
+              "82"
+            ]
+          ],
+          "action": "Charts"
+        },
+        {
+          "screen": "Charts",
+          "caption": "Choose Water per day to see how your intake varied across the week.",
+          "visual": "chart",
+          "rows": [
+            [
+              "Macro split"
+            ],
+            [
+              "Water per day",
+              "1,800 ml"
+            ],
+            [
+              "Food energy"
+            ],
+            [
+              "Mood trend"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Water per day",
+          "caption": "Thursday was a quieter day for water logs. Friday came in above your daily average.",
+          "visual": "chart",
+          "rows": [
+            [
+              "Daily average",
+              "1,800 ml"
+            ],
+            [
+              "Thursday",
+              "1,200 ml"
+            ],
+            [
+              "Friday",
+              "2,100 ml"
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    },
+    {
+      "title": "Revisit last week",
+      "steps": [
+        {
+          "screen": "Insights",
+          "caption": "Find Previous reports and choose the week you want to revisit.",
+          "visual": "calendar",
+          "rows": [
+            [
+              "Previous reports"
+            ],
+            [
+              "7–13 Dec"
+            ],
+            [
+              "30 Nov–6 Dec"
+            ],
+            [
+              "23–29 Nov"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "7-day health report",
+          "caption": "In the summary, open Exercise to see the sessions behind that week’s totals.",
+          "visual": "chart",
+          "rows": [
+            [
+              "30 Nov–6 Dec"
+            ],
+            [
+              "Food logs",
+              "18"
+            ],
+            [
+              "Exercise",
+              "4"
+            ],
+            [
+              "Mood entries",
+              "6"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Exercise",
+          "caption": "Four walks added up to two hours. Close the breakdown to explore another area.",
+          "visual": "chart",
+          "rows": [
+            [
+              "Sessions",
+              "4"
+            ],
+            [
+              "Active days",
+              "4/7"
+            ],
+            [
+              "Total movement",
+              "120 min"
+            ],
+            [
+              "Distance",
+              "9.6 km"
+            ]
+          ],
+          "action": "Close"
+        },
+        {
+          "screen": "Data used this week",
+          "caption": "Open Mood entries. The report stays on the same dates.",
+          "visual": "mood",
+          "rows": [
+            [
+              "30 Nov–6 Dec"
+            ],
+            [
+              "Food logs",
+              "18"
+            ],
+            [
+              "Exercise",
+              "4"
+            ],
+            [
+              "Mood entries",
+              "6"
+            ]
+          ],
+          "target": 3
+        },
+        {
+          "screen": "Mood entries",
+          "caption": "Read a note from that week alongside your daily mood chart.",
+          "visual": "chart",
+          "rows": [
+            [
+              "Mood entries",
+              "6"
+            ],
+            [
+              "Days logged",
+              "6/7"
+            ],
+            [
+              "Saved mood notes",
+              "3 Dec"
+            ],
+            [
+              "Enjoyed my walk by the lake."
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    },
+    {
+      "title": "Explore a concern",
+      "steps": [
+        {
+          "screen": "Dashboard",
+          "caption": "Tap Insights to find the concerns you chose in Health Setup.",
+          "visual": "list",
+          "rows": [
+            [
+              "Daily Check-In"
+            ],
+            [
+              "Mood Tracker"
+            ],
+            [
+              "Weekly Health Report"
+            ]
+          ],
+          "action": "Insights"
+        },
+        {
+          "screen": "Insights",
+          "caption": "Under Tracked issues, choose Fatigue to see your latest rating.",
+          "visual": "rating",
+          "rows": [
+            [
+              "Tracked issues"
+            ],
+            [
+              "Fatigue",
+              "3/6"
+            ],
+            [
+              "Headaches",
+              "2/6"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Fatigue",
+          "caption": "Open Nutrition to see which foods from your diary feature in the review.",
+          "visual": "list",
+          "rows": [
+            [
+              "Overview"
+            ],
+            [
+              "Current Rating",
+              "3/6"
+            ],
+            [
+              "Last Updated",
+              "Today"
+            ]
+          ],
+          "action": "Nutrition"
+        },
+        {
+          "screen": "Fatigue",
+          "caption": "Here the nutrition summary picks up two foods you logged at breakfast.",
+          "visual": "list",
+          "rows": [
+            [
+              "Nutrition"
+            ],
+            [
+              "Highlights"
+            ],
+            [
+              "Rolled oats",
+              "Breakfast"
+            ],
+            [
+              "Blueberries",
+              "Breakfast"
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    }
+  ],
+  "talk-to-helfi": [
+    {
+      "title": "Dictate a walk",
+      "steps": [
+        {
+          "screen": "Talk to Helfi",
+          "caption": "Choose Log food or exercise in the web app to start a diary entry.",
+          "visual": "voice",
+          "rows": [
+            [
+              "How can I help you today?"
+            ],
+            [
+              "Ask anything"
+            ]
+          ],
+          "action": "Log food or exercise"
+        },
+        {
+          "screen": "Log food or exercise",
+          "caption": "Start voice input in a supported browser and say how far you walked.",
+          "visual": "voice",
+          "rows": [
+            [
+              "Describe your exercise"
+            ],
+            [
+              "Review before saving"
+            ],
+            [
+              "New request",
+              "3+ credits"
+            ]
+          ],
+          "action": "Start voice input"
+        },
+        {
+          "screen": "Log food or exercise",
+          "caption": "Check the words on screen. Tap Review entry to check your walk.",
+          "visual": "chat",
+          "rows": [
+            [
+              "I walked 3 kilometres in 35 minutes today."
+            ]
+          ],
+          "action": "Review entry"
+        },
+        {
+          "screen": "Review your entry",
+          "caption": "Check the distance and time. You can correct either one before you save.",
+          "visual": "list",
+          "rows": [
+            [
+              "Walking",
+              "Today"
+            ],
+            [
+              "Distance",
+              "3 km"
+            ],
+            [
+              "Duration",
+              "35 min"
+            ]
+          ],
+          "action": "Save entry"
+        },
+        {
+          "screen": "Entry saved",
+          "caption": "Once Helfi confirms the save, Check diary takes you to the recorded walk.",
+          "visual": "success",
+          "rows": [
+            [
+              "Walking",
+              "3 km"
+            ],
+            [
+              "Duration",
+              "35 min"
+            ],
+            [
+              "Check diary"
+            ]
+          ]
+        }
+      ],
+      "preview": 1
+    },
+    {
+      "title": "Type a breakfast",
+      "steps": [
+        {
+          "screen": "Recent conversation",
+          "caption": "On the phone, choose Type a message to keep the microphone off.",
+          "visual": "chat",
+          "rows": [
+            [
+              "Saved on this device"
+            ],
+            [
+              "The microphone is off."
+            ]
+          ],
+          "action": "Type a message"
+        },
+        {
+          "screen": "Talk to Helfi",
+          "caption": "Include the meal, quantity and cooking method so Helfi can estimate the serving.",
+          "visual": "chat",
+          "rows": [
+            [
+              "Log two large hard-boiled eggs for breakfast today."
+            ]
+          ],
+          "action": "Ask Helfi"
+        },
+        {
+          "screen": "Helfi’s plan",
+          "caption": "Check the portion and estimated nutrition before adding the eggs to breakfast.",
+          "visual": "energy",
+          "rows": [
+            [
+              "Hard-boiled eggs",
+              "2 large"
+            ],
+            [
+              "Serving",
+              "100 g"
+            ],
+            [
+              "Energy",
+              "155 kcal"
+            ],
+            [
+              "Protein",
+              "12.6 g"
+            ]
+          ],
+          "action": "Save this"
+        },
+        {
+          "screen": "Food Diary",
+          "caption": "The saved breakfast now appears in the diary with its estimated calories.",
+          "visual": "success",
+          "rows": [
+            [
+              "Food saved"
+            ],
+            [
+              "Breakfast",
+              "Today"
+            ],
+            [
+              "Hard-boiled eggs",
+              "155 kcal"
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    },
+    {
+      "title": "Continue a chat",
+      "steps": [
+        {
+          "screen": "Talk to Helfi",
+          "caption": "In the web app, open the chat list to find a conversation you saved.",
+          "visual": "chat",
+          "rows": [
+            [
+              "New chat"
+            ],
+            [
+              "Ask anything"
+            ]
+          ],
+          "action": "Open chat list"
+        },
+        {
+          "screen": "Talk to Helfi",
+          "caption": "Select your earlier lunch conversation to bring the messages back.",
+          "visual": "list",
+          "rows": [
+            [
+              "New chat"
+            ],
+            [
+              "Packed lunch ideas"
+            ],
+            [
+              "My morning walks"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Talk to Helfi",
+          "caption": "Ask a follow-up about the chickpea wrap from that conversation.",
+          "visual": "chat",
+          "rows": [
+            [
+              "Helfi",
+              "Try a chickpea wrap."
+            ],
+            [
+              "Can I pack it without the wrap?"
+            ]
+          ],
+          "action": "Send message"
+        },
+        {
+          "screen": "Talk to Helfi",
+          "caption": "Helfi keeps the chickpeas and suggests a lunch you can pack in a jar.",
+          "visual": "chat",
+          "rows": [
+            [
+              "Helfi"
+            ],
+            [
+              "Try a chickpea salad jar. Add cucumber and mint. Pack the dressing separately."
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    }
+  ],
+  "supplement-safety": [
+    {
+      "title": "Scan a supplement",
+      "steps": [
+        {
+          "screen": "Upload your supplements",
+          "visual": "pills",
+          "caption": "Choose photos to record the name from a supplement label.",
+          "rows": [
+            [
+              "Use photos"
+            ],
+            [
+              "Type name"
+            ]
+          ],
+          "target": 0
+        },
+        {
+          "screen": "Upload your supplements",
+          "visual": "camera",
+          "caption": "Photograph the front of the bottle so the brand and name are clear.",
+          "rows": [
+            [
+              "Front",
+              "Tap to take photo"
+            ],
+            [
+              "Back",
+              "Tap to take photo"
+            ]
+          ],
+          "target": 0
+        },
+        {
+          "screen": "Upload your supplements",
+          "visual": "camera",
+          "caption": "Turn the bottle around and capture the back label too.",
+          "rows": [
+            [
+              "Front",
+              "Selected"
+            ],
+            [
+              "Back",
+              "Tap to take photo"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Upload your supplements",
+          "visual": "pills",
+          "caption": "Enter the amount and timing from your own routine, then add the supplement.",
+          "rows": [
+            [
+              "Dosage",
+              "1 capsule"
+            ],
+            [
+              "Every day",
+              "✓"
+            ],
+            [
+              "Morning",
+              "✓"
+            ]
+          ],
+          "action": "Add Supplement"
+        },
+        {
+          "screen": "Added Supplements",
+          "visual": "success",
+          "caption": "Check the name Helfi read from the label. You can edit the entry if needed.",
+          "rows": [
+            [
+              "Example Vitamin C"
+            ],
+            [
+              "Morning",
+              "1 capsule"
+            ],
+            [
+              "Schedule",
+              "Daily"
+            ]
+          ]
+        }
+      ],
+      "preview": 1
+    },
+    {
+      "title": "Add a medication",
+      "steps": [
+        {
+          "screen": "Add your medications",
+          "visual": "pills",
+          "caption": "Choose Type name to enter a medication without taking a photo.",
+          "rows": [
+            [
+              "Use photos"
+            ],
+            [
+              "Type name"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Add your medications",
+          "visual": "list",
+          "caption": "Enter the name and amount shown on your own medication label.",
+          "rows": [
+            [
+              "Brand + product name"
+            ],
+            [
+              "Example Medicine"
+            ],
+            [
+              "Dosage",
+              "1 tablet"
+            ],
+            [
+              "Every day"
+            ]
+          ],
+          "target": 3
+        },
+        {
+          "screen": "Add your medications",
+          "visual": "calendar",
+          "caption": "Choose the time you already take it. This example uses the evening.",
+          "rows": [
+            [
+              "Morning"
+            ],
+            [
+              "Afternoon"
+            ],
+            [
+              "Evening"
+            ],
+            [
+              "Before Bed"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Add your medications",
+          "visual": "pills",
+          "caption": "Review the schedule before adding the medication to your list.",
+          "rows": [
+            [
+              "Example Medicine"
+            ],
+            [
+              "Evening",
+              "1 tablet"
+            ],
+            [
+              "Every day",
+              "✓"
+            ]
+          ],
+          "action": "Add Medication"
+        },
+        {
+          "screen": "Added Medications",
+          "visual": "success",
+          "caption": "Your entry appears in the medication list with the schedule you chose.",
+          "rows": [
+            [
+              "Example Medicine"
+            ],
+            [
+              "Evening",
+              "1 tablet"
+            ],
+            [
+              "Schedule",
+              "Daily"
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    },
+    {
+      "title": "Review interaction checks",
+      "steps": [
+        {
+          "screen": "Latest Analysis Results",
+          "visual": "pills",
+          "caption": "After a check, review the items included and open the discussion notes.",
+          "rows": [
+            [
+              "Supplements",
+              "2 total"
+            ],
+            [
+              "Medications",
+              "1 total"
+            ],
+            [
+              "Discussion notes"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Latest Analysis Results",
+          "visual": "list",
+          "caption": "Keep a question for your pharmacist in mind, then open your earlier checks.",
+          "rows": [
+            [
+              "Discussion notes"
+            ],
+            [
+              "Is there any overlap?"
+            ],
+            [
+              "Previous Analysis History"
+            ]
+          ],
+          "action": "Show History"
+        },
+        {
+          "screen": "Previous analyses",
+          "visual": "calendar",
+          "caption": "Choose an earlier check to see what it covered at the time.",
+          "rows": [
+            [
+              "8 December"
+            ],
+            [
+              "1 December"
+            ],
+            [
+              "24 November"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Previous analyses",
+          "visual": "document",
+          "caption": "Use the earlier summary to prepare questions for your doctor or pharmacist.",
+          "rows": [
+            [
+              "1 December"
+            ],
+            [
+              "Summary",
+              "2 items"
+            ],
+            [
+              "Timing notes"
+            ],
+            [
+              "Ask about timing"
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    }
+  ],
+  "lab-reports": [
+    {
+      "title": "Upload a report",
+      "steps": [
+        {
+          "screen": "Upload Laboratory Report",
+          "visual": "document",
+          "caption": "Select your lab report. You can also choose photos of the pages.",
+          "rows": [
+            [
+              "PDF, JPG or PNG"
+            ],
+            [
+              "Up to 25 MB total"
+            ]
+          ],
+          "action": "Choose Files"
+        },
+        {
+          "screen": "Upload Laboratory Report",
+          "visual": "list",
+          "caption": "Check the file name and read how Helfi will handle your results.",
+          "rows": [
+            [
+              "Selected",
+              "1 file"
+            ],
+            [
+              "Results.pdf",
+              "0.82 MB"
+            ],
+            [
+              "Security & Privacy"
+            ]
+          ],
+          "action": "I Consent - Continue"
+        },
+        {
+          "screen": "Upload Laboratory Report",
+          "visual": "document",
+          "caption": "Start processing when you’re ready. The real upload uses AI credits.",
+          "rows": [
+            [
+              "Results.pdf",
+              "0.82 MB"
+            ],
+            [
+              "Selected",
+              "1 file"
+            ]
+          ],
+          "action": "Upload and Process PDF"
+        },
+        {
+          "screen": "Lab Reports",
+          "visual": "success",
+          "caption": "Helfi confirms that processing is complete. You can add another report here.",
+          "rows": [
+            [
+              "PDF processed"
+            ],
+            [
+              "Upload Another Report"
+            ]
+          ]
+        }
+      ],
+      "preview": 0
+    },
+    {
+      "title": "Compare lab results",
+      "steps": [
+        {
+          "screen": "Dashboard",
+          "visual": "chart",
+          "caption": "Find Weekly Health Report under My health on the Dashboard.",
+          "rows": [
+            [
+              "Weekly Health Report"
+            ],
+            [
+              "Health Setup"
+            ],
+            [
+              "Find a Practitioner"
+            ]
+          ],
+          "action": "View report",
+          "target": 0
+        },
+        {
+          "screen": "Insights",
+          "visual": "chart",
+          "caption": "Open a completed weekly report that includes lab results.",
+          "rows": [
+            [
+              "7-day health report"
+            ],
+            [
+              "Latest report",
+              "Ready"
+            ]
+          ],
+          "action": "View report"
+        },
+        {
+          "screen": "Data used this week",
+          "visual": "list",
+          "caption": "Open Lab uploads to review the markers Helfi could read.",
+          "rows": [
+            [
+              "Check-ins",
+              "5"
+            ],
+            [
+              "Lab uploads",
+              "2"
+            ],
+            [
+              "Journal notes",
+              "3"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Lab uploads",
+          "visual": "chart",
+          "caption": "Where two values are available, see the earlier and latest result together.",
+          "rows": [
+            [
+              "Marker movement"
+            ],
+            [
+              "Ferritin",
+              "38 → 42 µg/L"
+            ],
+            [
+              "Vitamin D",
+              "64 → 68 nmol/L"
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    },
+    {
+      "title": "Add test context",
+      "steps": [
+        {
+          "screen": "Health Setup",
+          "visual": "list",
+          "caption": "Open Blood Results in Health Setup to find the reports you’ve added.",
+          "rows": [
+            [
+              "Interaction Analysis",
+              "8"
+            ],
+            [
+              "Blood Results",
+              "9"
+            ],
+            [
+              "AI Insights",
+              "10"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Blood Results",
+          "visual": "document",
+          "caption": "Use the optional notes field to record when a test happened.",
+          "rows": [
+            [
+              "Add a new report"
+            ],
+            [
+              "Notes",
+              "Optional"
+            ],
+            [
+              "Previous reports",
+              "2"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Blood Results",
+          "visual": "calendar",
+          "caption": "Add a reminder for your appointment. The note covers this set of results.",
+          "rows": [
+            [
+              "Notes",
+              "8 Dec, 9 am"
+            ],
+            [
+              "Ask about the change"
+            ],
+            [
+              "Previous reports",
+              "2"
+            ]
+          ],
+          "action": "Continue"
+        },
+        {
+          "screen": "Your 7-day health report",
+          "visual": "success",
+          "caption": "Continue to the weekly report introduction after recording your note.",
+          "rows": [
+            [
+              "Food Diary"
+            ],
+            [
+              "Mood Tracker"
+            ],
+            [
+              "Daily Check-ins"
+            ],
+            [
+              "Health Setup"
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    }
+  ],
+  "health-image-notes": [
+    {
+      "title": "Create image notes",
+      "steps": [
+        {
+          "screen": "Health Image Notes",
+          "visual": "camera",
+          "caption": "Start with a photo of a visible change you want to record.",
+          "rows": [
+            [
+              "Add health image"
+            ],
+            [
+              "PNG, JPG or GIF",
+              "10 MB max"
+            ]
+          ],
+          "action": "Add health image"
+        },
+        {
+          "screen": "Add health image note",
+          "visual": "list",
+          "caption": "Choose Photo Library and select an existing picture.",
+          "rows": [
+            [
+              "Camera"
+            ],
+            [
+              "Photo Library"
+            ],
+            [
+              "Cancel"
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Health Image Notes",
+          "visual": "camera",
+          "caption": "Check the picture first. Reset lets you choose a different one.",
+          "rows": [
+            [
+              "Photo selected"
+            ],
+            [
+              "Reset"
+            ],
+            [
+              "Image notes",
+              "From 2 credits"
+            ]
+          ],
+          "action": "Create Image Notes"
+        },
+        {
+          "screen": "Allow AI help?",
+          "visual": "document",
+          "caption": "Read the AI sharing request. You can decline if you prefer.",
+          "rows": [
+            [
+              "AI sharing",
+              "OpenAI"
+            ],
+            [
+              "Not now"
+            ]
+          ],
+          "action": "I agree"
+        },
+        {
+          "screen": "Image notes",
+          "visual": "list",
+          "caption": "Review the description and questions for your doctor. These notes can’t diagnose.",
+          "rows": [
+            [
+              "Summary"
+            ],
+            [
+              "A patch on the wrist"
+            ],
+            [
+              "Topics to discuss"
+            ],
+            [
+              "When did it appear?"
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    },
+    {
+      "title": "Ask a follow-up",
+      "steps": [
+        {
+          "screen": "Health Image Notes",
+          "visual": "camera",
+          "caption": "With a photo selected and AI sharing approved, create notes for this image.",
+          "rows": [
+            [
+              "Photo selected"
+            ],
+            [
+              "Image notes",
+              "From 2 credits"
+            ]
+          ],
+          "action": "Create Image Notes"
+        },
+        {
+          "screen": "Image notes",
+          "visual": "document",
+          "caption": "Find the follow-up box below the notes to ask about this photo.",
+          "rows": [
+            [
+              "Summary"
+            ],
+            [
+              "A patch on the wrist"
+            ],
+            [
+              "Ask about these notes"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Ask a follow-up",
+          "visual": "chat",
+          "caption": "Ask Helfi to turn the notes into a question for your next appointment.",
+          "rows": [
+            [
+              "You"
+            ],
+            [
+              "What could I ask my GP?"
+            ]
+          ],
+          "action": "Send"
+        },
+        {
+          "screen": "Ask a follow-up",
+          "visual": "chat",
+          "caption": "The reply stays in the same conversation, so you can ask another question.",
+          "rows": [
+            [
+              "You"
+            ],
+            [
+              "What could I ask my GP?"
+            ],
+            [
+              "Helfi"
+            ],
+            [
+              "What should I record?"
+            ]
+          ]
+        }
+      ],
+      "preview": 3
+    },
+    {
+      "title": "Revisit a photo",
+      "steps": [
+        {
+          "screen": "Image notes",
+          "visual": "document",
+          "caption": "After reviewing the notes, choose whether to save the photo and notes together.",
+          "rows": [
+            [
+              "Summary"
+            ],
+            [
+              "A patch on the wrist"
+            ],
+            [
+              "Tracking notes"
+            ]
+          ],
+          "action": "Save to history"
+        },
+        {
+          "screen": "Health Image Notes",
+          "visual": "success",
+          "caption": "Once saved, open History to find the entry by date.",
+          "rows": [
+            [
+              "Health Image Notes"
+            ],
+            [
+              "History"
+            ],
+            [
+              "Saved to history."
+            ]
+          ],
+          "target": 1
+        },
+        {
+          "screen": "Image history",
+          "visual": "calendar",
+          "caption": "Open the details for the photo you want to revisit.",
+          "rows": [
+            [
+              "8 Dec, 9 am"
+            ],
+            [
+              "A patch on the wrist"
+            ],
+            [
+              "View details"
+            ]
+          ],
+          "target": 2
+        },
+        {
+          "screen": "Image notes",
+          "visual": "document",
+          "caption": "See the saved summary and questions again before your appointment.",
+          "rows": [
+            [
+              "Summary"
+            ],
+            [
+              "A patch on the wrist"
+            ],
+            [
+              "Topics to discuss"
+            ],
+            [
+              "When did it appear?"
+            ]
+          ]
+        }
+      ],
+      "preview": 2
+    }
+  ]
+}
