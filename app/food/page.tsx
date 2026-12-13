@@ -27555,105 +27555,103 @@ Please add nutritional information manually if needed.`);
                             slides.push(macroPanel)
                           }
 
-                          let fatPanel: JSX.Element | null = null
-                          if (fatConsumed > 0) {
-                            // ⚠️ GUARD RAIL: Fat circles must keep the three-color split (good/bad/unclear).
-                            const fatRingItems = [
-                              { type: 'good' as const, label: 'Good fat', value: normalizedFatSplit.good, color: fatDetailColors.good },
-                              { type: 'bad' as const, label: 'Bad fat', value: normalizedFatSplit.bad, color: fatDetailColors.bad },
-                              { type: 'unclear' as const, label: 'Unclear', value: normalizedFatSplit.unclear, color: fatDetailColors.unclear },
-                            ]
-                            fatPanel = (
-                              <div
-                                className="order-3 md:order-1 space-y-3 mt-4 md:mt-0"
-                                onMouseLeave={() => closeFatDetail('ring')}
-                              >
-                                <div className="text-sm font-semibold text-gray-800">Fat quality</div>
-                                <div className="grid grid-cols-3 gap-2 sm:gap-4">
-                                  {fatRingItems.map((item) => {
-                                    const percent = item.value > 0 ? 1 : 0
-                                    return (
-                                      <div key={item.type} className="flex justify-center">
-                                        <button
-                                          type="button"
-                                          className="cursor-pointer focus:outline-none"
-                                          onMouseEnter={() => openFatDetail(item.type, 'ring')}
-                                          onClick={() => toggleFatDetail(item.type, 'ring')}
-                                          aria-label={`${item.label} details`}
-                                        >
-                                          <TargetRing
-                                            label={item.label}
-                                            valueLabel={formatMacroValue(item.value, 'g')}
-                                            percent={percent}
-                                            tone="primary"
-                                            color={item.color}
-                                            size={isMobile ? 'compact' : 'normal'}
-                                            isMobile={isMobile}
-                                          />
-                                        </button>
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                                {/* ⚠️ GUARD RAIL: FAT DETAIL LISTS MUST EXPAND FULLY (NO INTERNAL SCROLLING). */}
-                                {isMobile && fatDetailState?.source === 'ring' && (
-                                  <div className="rounded-lg border border-gray-200 bg-white shadow-sm p-3">
-                                    <div className="flex items-center gap-2 mb-2">
-                                      <span
-                                        className="inline-block h-2 w-2 rounded-full"
-                                        style={{ backgroundColor: fatDetailColors[fatDetailState.type] }}
-                                      />
-                                      <span className="text-xs font-semibold text-gray-900">
-                                        {fatDetailTitles[fatDetailState.type]}
-                                      </span>
+                          // ⚠️ GUARD RAIL: Fat circles must keep the three-color split (good/bad/unclear).
+                          const fatRingItems = [
+                            { type: 'good' as const, label: 'Good fat', value: normalizedFatSplit.good, color: fatDetailColors.good },
+                            { type: 'bad' as const, label: 'Bad fat', value: normalizedFatSplit.bad, color: fatDetailColors.bad },
+                            { type: 'unclear' as const, label: 'Unclear', value: normalizedFatSplit.unclear, color: fatDetailColors.unclear },
+                          ]
+                          const fatPanel = (
+                            <div
+                              className="order-3 md:order-1 space-y-3 mt-4 md:mt-0"
+                              onMouseLeave={() => closeFatDetail('ring')}
+                            >
+                              <div className="text-sm font-semibold text-gray-800">Fat quality</div>
+                              <div className="grid grid-cols-3 gap-2 sm:gap-4">
+                                {fatRingItems.map((item) => {
+                                  const percent = item.value > 0 ? 1 : 0
+                                  return (
+                                    <div key={item.type} className="flex justify-center">
+                                      <button
+                                        type="button"
+                                        className="cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-emerald-700"
+                                        onMouseEnter={() => openFatDetail(item.type, 'ring')}
+                                        onClick={() => toggleFatDetail(item.type, 'ring')}
+                                        aria-label={`${item.label} details`}
+                                        aria-expanded={fatDetailState?.source === 'ring' && fatDetailState.type === item.type}
+                                      >
+                                        <TargetRing
+                                          label={item.label}
+                                          valueLabel={formatMacroValue(item.value, 'g')}
+                                          percent={percent}
+                                          tone="primary"
+                                          color={item.color}
+                                          size={isMobile ? 'compact' : 'normal'}
+                                          isMobile={isMobile}
+                                        />
+                                      </button>
                                     </div>
-                                    {fatDetailItems[fatDetailState.type].length === 0 ? (
-                                      <div className="text-xs text-gray-500">No items yet today.</div>
-                                    ) : (
-                                      <ul className="space-y-1 text-xs text-gray-700">
-                                        {fatDetailItems[fatDetailState.type].map((item) => (
-                                          <li key={item.label} className="flex items-center justify-between gap-3">
-                                            <span className="truncate">{formatFatDetailLabel(item.label)}</span>
-                                            <span className="font-semibold text-gray-900">
-                                              {formatMacroValue(item.grams, 'g')}
-                                            </span>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    )}
-                                  </div>
-                                )}
-                                {!isMobile && fatDetailState?.source === 'ring' && (
-                                  <div className="rounded-lg border border-gray-200 bg-white shadow-sm p-3">
-                                    <div className="flex items-center gap-2 mb-2">
-                                      <span
-                                        className="inline-block h-2 w-2 rounded-full"
-                                        style={{ backgroundColor: fatDetailColors[fatDetailState.type] }}
-                                      />
-                                      <span className="text-xs font-semibold text-gray-900">
-                                        {fatDetailTitles[fatDetailState.type]}
-                                      </span>
-                                    </div>
-                                    {fatDetailItems[fatDetailState.type].length === 0 ? (
-                                      <div className="text-xs text-gray-500">No items yet today.</div>
-                                    ) : (
-                                      <ul className="space-y-1 text-xs text-gray-700">
-                                        {fatDetailItems[fatDetailState.type].map((item) => (
-                                          <li key={item.label} className="flex items-center justify-between gap-3">
-                                            <span className="truncate">{formatFatDetailLabel(item.label)}</span>
-                                            <span className="font-semibold text-gray-900">
-                                              {formatMacroValue(item.grams, 'g')}
-                                            </span>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    )}
-                                  </div>
-                                )}
+                                  )
+                                })}
                               </div>
-                            )
-                            slides.push(fatPanel)
-                          }
+                              {/* ⚠️ GUARD RAIL: FAT DETAIL LISTS MUST EXPAND FULLY (NO INTERNAL SCROLLING). */}
+                              {isMobile && fatDetailState?.source === 'ring' && (
+                                <div className="rounded-lg border border-gray-200 bg-white shadow-sm p-3">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <span
+                                      className="inline-block h-2 w-2 rounded-full"
+                                      style={{ backgroundColor: fatDetailColors[fatDetailState.type] }}
+                                    />
+                                    <span className="text-xs font-semibold text-gray-900">
+                                      {fatDetailTitles[fatDetailState.type]}
+                                    </span>
+                                  </div>
+                                  {fatDetailItems[fatDetailState.type].length === 0 ? (
+                                    <div className="text-xs text-gray-500">No items recorded for this day.</div>
+                                  ) : (
+                                    <ul className="space-y-1 text-xs text-gray-700">
+                                      {fatDetailItems[fatDetailState.type].map((item) => (
+                                        <li key={item.label} className="flex items-center justify-between gap-3">
+                                          <span className="truncate">{formatFatDetailLabel(item.label)}</span>
+                                          <span className="font-semibold text-gray-900">
+                                            {formatMacroValue(item.grams, 'g')}
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              )}
+                              {!isMobile && fatDetailState?.source === 'ring' && (
+                                <div className="rounded-lg border border-gray-200 bg-white shadow-sm p-3">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <span
+                                      className="inline-block h-2 w-2 rounded-full"
+                                      style={{ backgroundColor: fatDetailColors[fatDetailState.type] }}
+                                    />
+                                    <span className="text-xs font-semibold text-gray-900">
+                                      {fatDetailTitles[fatDetailState.type]}
+                                    </span>
+                                  </div>
+                                  {fatDetailItems[fatDetailState.type].length === 0 ? (
+                                    <div className="text-xs text-gray-500">No items recorded for this day.</div>
+                                  ) : (
+                                    <ul className="space-y-1 text-xs text-gray-700">
+                                      {fatDetailItems[fatDetailState.type].map((item) => (
+                                        <li key={item.label} className="flex items-center justify-between gap-3">
+                                          <span className="truncate">{formatFatDetailLabel(item.label)}</span>
+                                          <span className="font-semibold text-gray-900">
+                                            {formatMacroValue(item.grams, 'g')}
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )
+                          slides.push(fatPanel)
 
                           const totalSlides = slides.length
                           const activeSlideIndex = Math.max(0, Math.min(summarySlideIndex, totalSlides - 1))
@@ -27688,15 +27686,19 @@ Please add nutritional information manually if needed.`);
                                     {slides[activeSlideIndex]}
                                   </div>
                                   {totalSlides > 1 && (
-                                    <div className="flex justify-center gap-2 mt-1">
+                                    <div className="flex justify-center mt-1">
                                       {slides.map((_, idx) => (
                                         <button
                                           key={idx}
                                           type="button"
                                           onClick={() => setSummarySlideIndex(idx)}
-                                          className={`w-2 h-2 rounded-full ${activeSlideIndex === idx ? 'bg-emerald-500' : 'bg-gray-300'}`}
+                                          className="grid h-8 w-8 place-items-center rounded-full"
                                           aria-label={`Show panel ${idx + 1}`}
-                                        />
+                                          aria-pressed={activeSlideIndex === idx}
+                                          title={idx === 0 ? 'Energy' : idx === totalSlides - 1 ? 'Fat quality' : 'Nutrients'}
+                                        >
+                                          <span className={`h-2.5 w-2.5 rounded-full ${activeSlideIndex === idx ? 'bg-emerald-600' : 'bg-gray-300'}`} />
+                                        </button>
                                       ))}
                                     </div>
                                   )}
@@ -27713,7 +27715,7 @@ Please add nutritional information manually if needed.`);
                                     <div className="w-full">{energyPanel}</div>
                                   )
                                   desktopPanels.push(mainPanel)
-                                  if (fatPanel) desktopPanels.push(fatPanel)
+                                  desktopPanels.push(fatPanel)
                                   const desktopActiveIndex = Math.max(0, Math.min(summarySlideIndex, desktopPanels.length - 1))
                                   return (
                                     <div className="w-full">

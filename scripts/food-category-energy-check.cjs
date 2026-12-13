@@ -25,3 +25,33 @@ for (const row of [{nutrition:{calories:0}},{total:{kcal:'0'}},{items:[{calories
 assert.equal(render([{items:[{calories:null}],...missing}],'kcal'),'Energy unknown')
 assert.equal(render([],'kcal'),'')
 console.log('PASS breakfast precision, kJ, zero, incomplete and empty meal sections')
+
+// Exercise the real third panel with empty, zero-fat and populated summaries.
+const React = require('react')
+const { renderToStaticMarkup } = require('react-dom/server')
+function section(from,to) {
+  const first = page.indexOf(from)
+  const last = page.indexOf(to,first)
+  assert.ok(first >= 0 && last > first, from)
+  return page.slice(first,last)
+}
+const fatDisplay = [
+  section('const formatMacroValue =','const KCAL_TO_KJ'),
+  section('function TargetRing(', 'type MacroSegment ='),
+  'function display(totals, fatSplit, isMobile) {',
+  section('const fatConsumed = Math.max(0, totals.fat', 'const fatDetailList ='),
+  'const slides = [null, null], fatDetailState = null',
+  section('const fatDetailColors =', 'const openFatDetail ='),
+  section('slides.push(macroPanel)', 'const totalSlides = slides.length').replace(/^slides\.push\(macroPanel\)\s*}/,''),
+  'return slides[2] }',
+].join('\n')
+const display = new Function('React', ts.transpile(fatDisplay, {target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React},'summary.tsx') + ';return display')(React)
+for (const mobile of [true,false]) {
+  for (const [totals,grams] of [[{},[0,0,0]],[{fat:0},[0,0,0]],[{fat:6},[3,2,1]]]) {
+    const html = renderToStaticMarkup(display(totals,{good:3,bad:2,unclear:1},mobile))
+    assert.match(html,/Fat quality/)
+    for (const label of ['Good fat','Bad fat','Unclear']) assert.ok(html.includes(label + ' details'))
+    assert.deepEqual([...html.matchAll(/>([\d.]+)g</g)].map(m=>Number(m[1])),grams)
+  }
+}
+console.log('PASS fat rings on empty, zero-fat and populated days')
