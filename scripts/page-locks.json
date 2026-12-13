@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T13:13:55.328Z",
+  "generatedAt": "2026-12-13T00:19:48.049Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "46a7aa67b4c42a5252052e8069e58c32fe30317fe052bd0d8e01b8c5be4d838a",
@@ -116,7 +116,7 @@
     "app/notifications/quiet-hours/page.tsx": "e43f350422fb26336e8e7608b57f2f8624b2ae277085ae175a94572382204ebe",
     "app/notifications/reminders/page.tsx": "6d0bf6d08e3dd1b93f33b95ea92ac486453170912f1e422b3a712b887999b623",
     "app/onboarding/page.tsx": "33dcf05c16a8c4bb1d694ca15c4aecc9906f3cbe9a47f343731e94aff1942dea",
-    "app/page.tsx": "33fbb8d802e3f2c9fc290393765e37600e514a865e83cfd309a13c2b993a36d1",
+    "app/page.tsx": "a75b4225d5ed3fe0bd795797d6798f48a7f6e1a0eb55ee1acd78598c1602d00a",
     "app/practitioner/page.tsx": "91820f362b93547fc91145e67f1baff32122bceb019d1a1e353b6c18a624de9e",
     "app/practitioners/[slug]/layout.tsx": "387410273273ad940f5087f68bb1a43c77d83e808886bab627d34a73b44d11f9",
     "app/practitioners/[slug]/page.tsx": "48c4e5a41959ba00fcd714e66c98ec2411c4ed57c7121e9283f0d9a52300542b",
@@ -167,7 +167,7 @@
     "components/marketing/MockupCarousel.tsx": "5b472072853bbd4c69960b4ea3246ec11a049d2b5ad9b579bb9f46a52e626169",
     "components/marketing/MockupGallery.tsx": "d530113d07ddbfcc9c2a507c191434a6e98c12a17e1783ff91febfdecf043138",
     "components/marketing/PublicFooter.tsx": "07359c5b50a3581aa8298043427eb22b125f4d0be6090bd00852f9c86ced7405",
-    "components/marketing/PublicHeader.tsx": "f7f7ff13c86ad64f6ec30284575c409a38026b5045196b642f0304dd25944595",
+    "components/marketing/PublicHeader.tsx": "15f779eed03d251f3ad7326a8af65585234a7c3e7dfc5834867d743829da684f",
     "components/MaterialSymbol.tsx": "0ffd0bce7cd91aa6969475b87b601bcfbaa1561ae6fa899b3f8074e4daf51d26",
     "components/MessageModal.tsx": "60a8e73949efc0b509b2beb4191a71cc6a042a232dd35905f63fe465ccfd2321",
     "components/MobileBottomNav.tsx": "708fb838329fe40e43f3bb58240495b0b2cdc6dcba0964bd1e5fc285512914f2",
