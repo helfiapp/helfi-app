@@ -129,6 +129,61 @@ async function reserveInTransaction(tx: any, session: any, input: { key: string;
   return tx.voiceCostReservation.create({ data: { sessionId: session.id, key: input.key, kind: input.kind, maxCostUnits: input.maxCostUnits } })
 }
 
+// Mean cost of the 11 December test calls, including missed speech and
+// the service allocation. This is a short-call estimate, not a price cap.
+const SHORT_CALL_COST = BigInt(83170) * VOICE_COST_UNITS_PER_USD_MICRO
+const unavailable = { available: false } as const
+export async function estimateVoiceCredits(userId: string, wallet: Awaited<ReturnType<CreditManager['getWalletStatus']>>,
+  minimum: bigint, expiresAt: Date, test?: { ids: readonly string[]; expiry: number; evidence: string }) {
+  if (!Number.isSafeInteger(wallet.totalAvailableCents) || wallet.totalAvailableCents < 10) return unavailable
+  if (test) {
+    if (expiresAt.getTime() > test.expiry) return unavailable
+    for (const authorization of test.ids) {
+      const lot = await db.voiceFundingLot.findUnique({ where: { sourceKey: digest({ operator: userId, authorization }) } })
+      // An unused fixed test allowance is only created when the user accepts.
+      if (!lot || (lot.userId === userId && lot.kind === 'operator_test_budget' && !lot.revokedAt &&
+          lot.proof?.fundingEvidenceId === test.evidence && lot.expiresAt.getTime() === test.expiry &&
+          lot.providerBudgetCostUnits === BigInt('60000000000') && lot.heldCostUnits >= BigInt(0) && lot.spentCostUnits >= BigInt(0) &&
+          lot.providerBudgetCostUnits - lot.spentCostUnits - lot.heldCostUnits >= minimum)) {
+        return { available: true, averageCredits: 10, holdCredits: 10, testRate: true }
+      }
+    }
+    return unavailable
+  }
+
+  // Mirror the wallet's monthly, additional, then earliest-expiring top-up order.
+  // This read cannot reserve money. The real start still verifies every source under lock.
+  const holdCredits = Math.min(100, wallet.totalAvailableCents)
+  let remaining = holdCredits
+  const allocations: VoiceCreditAllocation[] = []
+  if (wallet.monthlyRemainingCents > 0) {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { subscription: { select: { id: true } }, walletMonthlyResetAt: true } })
+    if (!user?.subscription?.id || !user.walletMonthlyResetAt) return unavailable
+    const credits = Math.min(remaining, wallet.monthlyRemainingCents)
+    allocations.push({ bucket: 'monthly', sourceId: user.subscription.id, cycleStartedAt: user.walletMonthlyResetAt.toISOString(), credits })
+    remaining -= credits
+  }
+  if (remaining && wallet.additionalCreditsCents > 0) return unavailable
+  for (const topUp of wallet.topUps) {
+    if (!remaining) break
+    const credits = Math.min(remaining, topUp.availableCents)
+    if (credits > 0) allocations.push({ bucket: 'topup', sourceId: topUp.id, cycleStartedAt: null, credits })
+    remaining -= credits
+  }
+  if (remaining) return unavailable
+  let averageCredits = 0
+  for (const allocation of allocations) {
+    const lot = await db.voiceFundingLot.findUnique({ where: { sourceKey: sourceKey(userId, allocation) } })
+    if (!lot || lot.userId !== userId || lot.kind !== 'customer_realized_revenue' || lot.revokedAt ||
+        lot.expiresAt < expiresAt || lot.netUsdMicros <= BigInt(0) || lot.committedCredits + allocation.credits > lot.creditsIssued) return unavailable
+    const funding: VoiceFunding = { kind: 'customer_realized_revenue', netUsdMicros: lot.netUsdMicros,
+      creditsIssued: BigInt(lot.creditsIssued), providerBudgetCostUnits: lot.providerBudgetCostUnits }
+    if (voiceCreditsForCumulativeCost(funding, minimum) > BigInt(holdCredits)) return unavailable
+    averageCredits = Math.max(averageCredits, Number(voiceCreditsForCumulativeCost(funding, SHORT_CALL_COST)))
+  }
+  return averageCredits > 0 && averageCredits <= holdCredits ? { available: true, averageCredits, holdCredits } : unavailable
+}
+
 export async function openVoiceBillingSession(input: OpenSession) {
   key(input.billingRunId, 'billing_run'); credits(input.reserveCredits); date(input.expiresAt); amount(input.initialReserveCostUnits)
   return locked(input.userId, async tx => {
