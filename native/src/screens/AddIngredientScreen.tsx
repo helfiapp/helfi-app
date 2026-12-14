@@ -1668,7 +1668,7 @@ export function AddIngredientScreen() {
             accessibilityRole="button"
             accessibilityLabel="Back"
             onPress={() => navigation.goBack()}
-            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, width: 36, alignItems: 'flex-start' })}
+            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'flex-start' })}
           >
             <Text style={{ fontSize: 18, color: theme.colors.text }}>←</Text>
           </Pressable>
@@ -1680,7 +1680,7 @@ export function AddIngredientScreen() {
             accessibilityRole="button"
             accessibilityLabel="Close Add food"
             onPress={() => navigation.goBack()}
-            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, width: 36, alignItems: 'flex-end' })}
+            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'flex-end' })}
           >
             <Text style={{ fontSize: 18, color: theme.colors.text }}>✕</Text>
           </Pressable>
@@ -1882,7 +1882,7 @@ export function AddIngredientScreen() {
                         }}
                       >
                         <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={{ fontSize: 14, fontWeight: '500', color: theme.colors.text, lineHeight: 20 }} numberOfLines={2}>
+                          <Text style={{ fontSize: 14, fontWeight: '500', color: theme.colors.text, lineHeight: 20 }}>
                             {display.title}
                             {display.showBrandSuffix && item.brand ? ` - ${item.brand}` : ''}
                           </Text>
