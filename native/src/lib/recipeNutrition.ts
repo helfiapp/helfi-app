@@ -1,3 +1,4 @@
+import { foundationFibre } from './foundationFibre'
 import { convertFoodAmount, liquidDensity, parseFoodServing, type FoodBaseUnit } from './foodUnits'
 import { isFoodPreparationCompatible } from './foodPreparation'
 import { sortPlainFoodResults } from './plainFoodSearch'
@@ -75,7 +76,9 @@ export function measuredRecipeFood(food: RecipeFood, request: RecipeAmount): Rec
   return {
     ...food, servings: amount / basis.amount, __amount: amount, __unit: basis.unit,
     requestedName: request.lookup, importLine: request.line, __recipeMeasured: true,
-    fiber_g: optionalNutrient(food.fiber_g), sugar_g: optionalNutrient(food.sugar_g),
+    fiber_g: food.source === 'usda' && food.fiber_g == null
+      ? foundationFibre(food.id, food.name, food.serving_size) : optionalNutrient(food.fiber_g),
+    sugar_g: optionalNutrient(food.sugar_g),
   }
 }
 
