@@ -32,7 +32,7 @@ function visit(node) {
   ts.forEachChild(node, visit)
 }
 visit(file)
-const helperNames = ['newRealtimeBillingSessionId', 'newVoiceActionRunId', 'voiceConversationStorageKey', 'traceVoiceAction', 'isConfirmedVoiceSave', 'isValidNativeDeviceReceipt', 'nativeDeviceIoForVoice', 'reviewedNativeDevicePrompt', 'isConfirmedRecipeImport', 'verifiedActionCompletionMessage', 'confirmationRequestResult', 'isPendingFollowUpDraft', 'nativeVoiceTimeZone', 'cleanFavoriteText', 'normalizeControlText', 'isConfirmingDraftText', 'isRejectingDraftText', 'isExplicitNewVoiceCommand', 'supportsNativeVoiceInput', 'mealLabel', 'compactRecipeVoiceReply', 'spokenReplyTextForDraft', 'voiceFoodSourceNotice', 'reviewPromptForDraft', 'spokenReviewPromptForDraft', 'realtimeToolResult', 'voiceResultStatusFromDraft']
+const helperNames = ['askLiveVoiceCost', 'newRealtimeBillingSessionId', 'newVoiceActionRunId', 'voiceConversationStorageKey', 'traceVoiceAction', 'isConfirmedVoiceSave', 'isValidNativeDeviceReceipt', 'nativeDeviceIoForVoice', 'reviewedNativeDevicePrompt', 'isConfirmedRecipeImport', 'verifiedActionCompletionMessage', 'confirmationRequestResult', 'isPendingFollowUpDraft', 'nativeVoiceTimeZone', 'cleanFavoriteText', 'normalizeControlText', 'isConfirmingDraftText', 'isRejectingDraftText', 'isExplicitNewVoiceCommand', 'supportsNativeVoiceInput', 'mealLabel', 'compactRecipeVoiceReply', 'spokenReplyTextForDraft', 'voiceFoodSourceNotice', 'reviewPromptForDraft', 'spokenReviewPromptForDraft', 'realtimeToolResult', 'voiceResultStatusFromDraft']
 const helpers = helperNames.map((name) => {
   assert.ok(functions.has(name), `Missing actual helper ${name}`)
   return functions.get(name)
@@ -74,7 +74,15 @@ function baseBox() {
     realtimeVoicePromptRef: { current: null }, realtimeVoiceFlushRef: { current: null }, voiceGreetingConversationRef: { current: '' }, realtimeBillingSessionIdRef: { current: 'synthetic-conversation' },
     openAppTargetRef: { current: noop },
     pendingReviewAnswerRef: { current: true }, voiceSaveRequestsRef: { current: 0 },
-    Alert: { alert: noop },
+    API_BASE_URL: 'https://offline.invalid', buildNativeAuthHeaders: token => ({ Authorization: token }),
+    fetch: async url => {
+      assert.equal(url, box.API_BASE_URL + '/api/native/voice-assistant/session?estimate=1')
+      return { ok: true, json: async () => ({ available: true, averageCredits: 4, holdCredits: 10 }) }
+    },
+    Alert: { alert: (title, _message, buttons) => {
+      if (title === 'Start live voice?') buttons.find(button => button.text === 'Start voice').onPress()
+    } },
+    setTypedMode: noop, setConversationReviewOnly: noop,
     makeConversationTurn: (role, text) => ({ role, text }), todayLocalDate: () => '2026-10-17',
   }
   for (const name of ['addVoiceActivity', 'setMessageFocusRequest', 'requestMessageInputFocus', 'setRealtimeVoiceAvailable', 'setRealtimeVoiceStatus', 'setRealtimeVoiceError', 'setVoiceReplyPreference', 'clearRealtimeConnectTimeout', 'clearReviewSilenceTimer', 'finishVoiceCreditObservers', 'observeVoiceCredits', 'setBusy', 'setDraft', 'setPendingFollowUpDraft', 'setChargedCredits', 'setReviewCorrectionActive', 'setTranscript', 'setLaunchContext', 'appendConversationTurns', 'requestVoiceReply', 'resumeVoiceSessionListening', 'setConfirming', 'setSaveError', 'setSaveSuccessNotice', 'closePanel']) box[name] = noop
@@ -102,6 +110,63 @@ async function startupScenario(change, allowed = true, onStart) {
   resolvePermission(allowed)
   await pending
   return starts
+}
+async function verifyVoiceCostWarning() {
+  for (const action of ['Cancel', 'Type instead', 'Dismiss', 'Start voice', 'switch', 'close', 'background', 'abort', 'expiry']) {
+    const events = []
+    const starts = await startupScenario(box => {
+      const estimate = box.fetch
+      box.fetch = async (url, options) => {
+        events.push('estimate')
+        assert.equal(options.headers.Authorization, box.session.token)
+        assert.equal(options.signal, box.realtimeVoiceAbortRef.current.signal)
+        return estimate(url)
+      }
+      box.setTypedMode = value => { if (value) events.push('type') }
+      box.Alert.alert = (title, message, buttons, options) => {
+        if (title === 'Estimate expired') return events.push('expired')
+        events.push('warning')
+        assert.equal(title, 'Start live voice?')
+        assert.match(message, /4 credits.*average/)
+        assert.match(message, /hold 10 credits/)
+        assert.match(message, /actions cost extra/)
+        assert.equal(box.voiceSessionActiveRef.current, false)
+        if (action === 'Dismiss') return options.onDismiss()
+        if (action === 'switch') box.voiceAccountUserIdRef.current = 'different-owner'
+        if (action === 'close') box.openRef.current = false
+        if (action === 'background') box.AppState.currentState = 'background'
+        if (action === 'abort') box.realtimeVoiceAbortRef.current.abort()
+        if (action === 'expiry') box.Date.now = () => Date.now() + 61000
+        const label = ['Cancel', 'Type instead'].includes(action) ? action : 'Start voice'
+        buttons.find(button => button.text === label).onPress()
+      }
+    }, true, () => events.push('start'))
+    assert.equal(starts, Number(action === 'Start voice'), action)
+    const outcome = { 'Start voice': ['start'], 'Type instead': ['type'], expiry: ['expired'] }
+    assert.deepEqual(events, ['estimate', 'warning', ...(outcome[action] || [])], action)
+  }
+  for (const result of ['offline', 'timeout', 'unauthorized', null, { available: false, message: 'private' },
+    { available: true, averageCredits: 0, holdCredits: 10 }, { available: true, averageCredits: 4, holdCredits: 2 },
+    { available: true, averageCredits: '1', holdCredits: 3 }, { available: true, averageCredits: 3 }]) {
+    const events = []
+    assert.equal(await startupScenario(box => {
+      let timeout
+      box.setTimeout = fn => { timeout = fn }
+      box.fetch = async () => {
+        if (result === 'offline') throw Error('private')
+        if (result === 'timeout') timeout()
+        const valid = { available: true, averageCredits: 3, holdCredits: 10 }
+        return { ok: result !== 'unauthorized', json: async () => typeof result === 'string' ? valid : result }
+      }
+      box.Alert.alert = (title, message) => { events.push(title); assert.doesNotMatch(message, /private/) }
+      box.setTypedMode = value => { if (value) events.push('type') }
+    }), 0)
+    assert.deepEqual(events, ['Live voice unavailable', 'type'])
+  }
+  const events = []
+  assert.equal(await startupScenario(box => { box.fetch = async () => { events.push('requested') } }, false), 0)
+  assert.deepEqual(events, [], 'No estimate before AI consent')
+  console.log('PASS: a signed-in estimate and explicit approval precede live voice. No start on cancellation, stale account, expired price, background, missing data or network failure.')
 }
 async function verifyVoiceGreetingLifecycle() {
   const box = baseBox(), starts = []
@@ -1402,7 +1467,7 @@ async function main() {
     callbacks.onConnectStage('local-offer-ready')
     callbacks.onConnectStage('server-answer-received')
   }), 1)
-  assert.deepEqual(stageTimers, [17000, 17000, 4000], 'Local media gathering, server response and verified media connection need separate startup budgets')
+  assert.deepEqual(stageTimers, [8000, 17000, 17000, 4000], 'Cost estimate, local media gathering, server response and verified media connection need separate startup budgets')
   assert.equal(await startupScenario((state) => { state.openRef.current = false; state.realtimeVoiceRunRef.current++ }), 0, 'Done prevents late startup')
   assert.equal(await startupScenario((state) => { state.AppState.currentState = 'background' }), 0)
   assert.equal(await startupScenario((state) => { state.voiceAccountTokenRef.current = 'another-synthetic-account' }), 0)
@@ -1428,6 +1493,7 @@ async function main() {
   await verifyNativeDeviceHost()
   verifyFoodVoiceEntry()
   await verifyConfirmationTranscript()
+  await verifyVoiceCostWarning()
   await verifyVoiceGreetingLifecycle()
   await verifyLocalPreferences()
   console.log('PASS: actual native voice callbacks preserve correction drafts/date/time, keep natural confirmation live, retain complete concise save questions, use iPad identity, prevent late startup, cancel preparation safely, and confirm only successful saves. Offline mocks only; no real audio or server result is claimed.')

@@ -16,6 +16,12 @@ export async function GET(request: NextRequest) {
     const userId = await actor(request)
     if (!userId) return NextResponse.json({ error: 'Please sign in to the same Helfi account.' }, { status: 401 })
     const url = new URL(request.url)
+    if (url.search === '?estimate=1') {
+      const { liveVoiceEstimate } = await import('@/lib/voice-session-start')
+      const estimate = await liveVoiceEstimate(userId)
+      if (await actor(request) !== userId || request.signal.aborted) return NextResponse.json({ error: 'Please sign in to the same Helfi account.' }, { status: 401 })
+      return NextResponse.json(estimate, { headers: { 'cache-control': 'private, no-store' } })
+    }
     if ([...url.searchParams.keys()].some(key => key !== 'sessionId') || url.searchParams.getAll('sessionId').length !== 1) return NextResponse.json({ error: 'invalid_voice_session_request' }, { status: 400 })
     const result = await getVoiceSessionControl().nativeRead(userId, url.searchParams.get('sessionId') || '')
     if (await actor(request) !== userId || request.signal.aborted) return NextResponse.json({ error: 'Please sign in to the same Helfi account.' }, { status: 401 })

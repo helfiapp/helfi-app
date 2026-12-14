@@ -1209,6 +1209,61 @@ function shouldRetryVoiceAccessOnLive(data: any, error?: unknown) {
   return Boolean(usesLocalDevApiBase() && (error || data?.degraded))
 }
 
+async function askLiveVoiceCost(
+  token: string,
+  controller: AbortController,
+  isCurrent: () => boolean,
+): Promise<'start' | 'cancel' | 'type'> {
+  const timeout = setTimeout(() => controller.abort(), 8000)
+  let estimate
+  try {
+    const response = await fetch(API_BASE_URL + '/api/native/voice-assistant/session?estimate=1', {
+      headers: buildNativeAuthHeaders(token),
+      signal: controller.signal,
+    })
+    if (response.ok) estimate = await response.json()
+  } catch {
+    // Never start a paid session without a current estimate.
+  } finally {
+    clearTimeout(timeout)
+  }
+  if (!isCurrent()) return 'cancel'
+  const average = estimate?.averageCredits
+  const hold = estimate?.holdCredits
+  if (
+    controller.signal.aborted || estimate?.available !== true ||
+    !Number.isSafeInteger(average) || !Number.isSafeInteger(hold) ||
+    average < 1 || average > hold || hold > 100
+  ) {
+    Alert.alert('Live voice unavailable', 'We couldn’t check the credit cost. Your microphone is off. You can type instead.')
+    return 'type'
+  }
+
+  const quotedAt = Date.now()
+  return new Promise((resolve) => {
+    Alert.alert(
+      'Start live voice?',
+      estimate.testRate === true
+        ? 'Test account only. A call costs 10 credits once it starts. Some actions cost extra.'
+        : 'Allow about ' + average + (average === 1 ? ' credit' : ' credits') + ' on average for a short call, based on 11 tests. Longer calls can cost more.\n\n' +
+        'We temporarily hold ' + hold + (hold === 1 ? ' credit' : ' credits') + '. We release unused credits after the call is checked. Some actions cost extra.',
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve('cancel') },
+        { text: 'Type instead', onPress: () => resolve('type') },
+        { text: 'Start voice', onPress: () => {
+          if (!isCurrent()) return resolve('cancel')
+          if (Date.now() - quotedAt > 60000) {
+            Alert.alert('Estimate expired', 'Start voice again to check the latest cost.')
+            return resolve('cancel')
+          }
+          resolve('start')
+        } },
+      ],
+      { cancelable: true, onDismiss: () => resolve('cancel') },
+    )
+  })
+}
+
 async function fetchVoiceAccessStatus(token: string) {
   const headers = buildNativeAuthHeaders(token, { includeCookie: true })
   let firstError: unknown = null
@@ -3130,7 +3185,6 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
   }, [stopRecording])
 
   const startVoiceSession = useCallback(async () => {
-    addVoiceActivity('Starting microphone and speaker')
     if (!liveVoiceEnabled) {
       setRealtimeVoiceAvailable(false)
       setRealtimeVoiceStatus('failed')
@@ -3170,13 +3224,28 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
       Alert.alert('AI request not sent', 'No microphone data was sent. You can still type your request.')
       return
     }
+    const abortController = new AbortController()
+    realtimeVoiceAbortRef.current?.abort()
+    realtimeVoiceAbortRef.current = abortController
+    const isCurrent = () =>
+      realtimeVoiceRunRef.current === realtimeRunId && realtimeVoiceAbortRef.current === abortController &&
+      openRef.current && voiceProviderMountedRef.current && AppState.currentState === 'active' &&
+      voiceAccountTokenRef.current === startupAccountToken && voiceAccountUserIdRef.current === voiceMemoryUserId
+    const choice = await askLiveVoiceCost(startupAccountToken, abortController, isCurrent)
+    if (!isCurrent()) return
+    if (choice !== 'start' || abortController.signal.aborted) {
+      realtimeVoiceAbortRef.current = null
+      setVoiceReplyPreference(false)
+      setTypedMode(choice === 'type')
+      setConversationReviewOnly(choice !== 'type')
+      if (choice === 'type') requestMessageInputFocus()
+      return
+    }
+    addVoiceActivity('Starting microphone and speaker')
     setVoiceReplyPreference(true)
     setContinuousVoiceSession(true)
     realtimeVoiceConnectedRef.current = false
     realtimeActionGuardRef.current = null
-    const abortController = new AbortController()
-    realtimeVoiceAbortRef.current?.abort()
-    realtimeVoiceAbortRef.current = abortController
     setRealtimeVoiceStatus('connecting')
     setRealtimeVoiceError('')
     const failSlowConnection = () => {
@@ -3534,7 +3603,7 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
       const reason = cleanFavoriteText(error?.message || '', 260)
       setRealtimeVoiceError(reason || 'Live voice could not start. Check your internet, microphone, speaker, or Bluetooth connection, then tap Try again.')
     }
-  }, [addVoiceActivity, appendConversationTurns, checkingRealtimeVoice, clearConversationData, clearRealtimeConnectTimeout, clearReviewSilenceTimer, finishVoiceCreditObservers, makeConversationTurn, observeVoiceCredits, realtimeVoiceAvailable, realtimeVoiceError, session?.token, setContinuousVoiceSession, setVoiceReplyPreference, stopRealtimeVoiceSession, voiceMemoryUserId, voiceRecordingSupported])
+  }, [addVoiceActivity, appendConversationTurns, checkingRealtimeVoice, clearConversationData, clearRealtimeConnectTimeout, clearReviewSilenceTimer, finishVoiceCreditObservers, makeConversationTurn, observeVoiceCredits, realtimeVoiceAvailable, realtimeVoiceError, requestMessageInputFocus, session?.token, setContinuousVoiceSession, setVoiceReplyPreference, stopRealtimeVoiceSession, voiceMemoryUserId, voiceRecordingSupported])
 
   useEffect(() => {
     if (!liveVoiceEnabled || typedMode || conversationReviewOnly || !open || !voicePaidAccessGranted || realtimeVoiceAvailable !== true || voiceSessionActiveRef.current) return

@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { CreditManager } from '@/lib/credit-system'
 import { assertAiUsageAllowed } from '@/lib/ai-safety'
-import { bindVoiceProviderConnection, closeVoiceBillingSession, getVoiceBillingSession, openVoiceBillingSession, registerVoiceOperatorTestBudget, reserveVoiceSessionCost, settleVoiceSessionCost } from '@/lib/voice-session-ledger'
+import { estimateVoiceCredits, bindVoiceProviderConnection, closeVoiceBillingSession, getVoiceBillingSession, openVoiceBillingSession, registerVoiceOperatorTestBudget, reserveVoiceSessionCost, settleVoiceSessionCost } from '@/lib/voice-session-ledger'
 import { liveVoiceCostUnits } from '@/lib/voice-cost-policy'
 import { signVoiceSessionControlToken } from '@/lib/voice-session-control'
 import { dispatchVoiceSessionWorker, sendVoiceWatchdog } from '@/lib/voice-session-worker-dispatch'
@@ -31,6 +31,13 @@ const OPERATOR_WINDOWS = [
     ids: ['owner-voice-test-2026-12-12-allowance-1'],
     evidence: 'owner-explicit-usd3-total-photo-and-voice-verification-2026-12-12',
   },
+  {
+    // One shared dollar across this iPhone test and retries. No daily renewal.
+    start: Date.parse('2026-12-14T13:05:00Z'),
+    expiry: Date.parse('2026-12-15T13:00:00Z'),
+    ids: ['owner-voice-test-2026-12-14-allowance-1'],
+    evidence: 'owner-iphone-voice-test-2026-12-14-usd1-limit',
+  },
 ] as const
 const BACKEND_RESERVE_UNITS = BigInt('1800000000')
 const SHUTDOWN_RESERVE_MS = 60000
@@ -38,6 +45,13 @@ const MINIMUM_DURATION_MS = 15000
 const MINIMUM_OPERATOR_BUDGET = INFRA_UNITS + BACKEND_RESERVE_UNITS + liveVoiceCostUnits({ model: 'gpt-live-1', allocated: true, durationMs: BigInt(MINIMUM_DURATION_MS + SHUTDOWN_RESERVE_MS) })
 export const VOICE_WORKER_PRICING = Object.freeze({ scale: '60000000000', voiceUnitsPerSecond: '50000000', inputUnitsPerToken: '6000', cachedInputUnitsPerToken: '600', cacheWriteUnitsPerToken: '7500', outputUnitsPerToken: '30000', longInputUnitsPerToken: '12000', longCachedInputUnitsPerToken: '1200', longCacheWriteUnitsPerToken: '15000', longOutputUnitsPerToken: '45000' })
 const hash = (value: unknown) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex')
+
+export async function liveVoiceEstimate(userId: string) {
+  const now = Date.now()
+  const window = userId === OPERATOR_ACCOUNT ? OPERATOR_WINDOWS.find(w => now >= w.start && now < w.expiry) : undefined
+  const wallet = await new CreditManager(userId).getWalletStatus()
+  return estimateVoiceCredits(userId, wallet, MINIMUM_OPERATOR_BUDGET, new Date(now + 12 * 60_000), window)
+}
 
 async function allocationGate(userId: string, create?: (tx: any) => Promise<void>) {
   return db.$transaction(async (tx: any) => {
