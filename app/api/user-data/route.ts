@@ -2447,6 +2447,8 @@ export async function POST(request: NextRequest) {
     }
 
     // 7. Handle favorites data for quick add flow
+    const savingOnlyFavorites = Array.isArray(data?.favorites) && Object.keys(data).length === 1
+    const favoriteSaveFailed = () => NextResponse.json({ error: 'Could not save Favorites. Please try again.' }, { status: 500 })
     try {
       if (data && Array.isArray((data as any).favorites)) {
         let favoritesArray = Array.isArray((data as any).favorites) ? [...(data as any).favorites] : []
@@ -2465,6 +2467,7 @@ export async function POST(request: NextRequest) {
             else if (Array.isArray(parsed)) existingFavorites = parsed
           }
         } catch (favLoadErr) {
+          if (savingOnlyFavorites) return favoriteSaveFailed()
           console.warn('AGENT_DEBUG favorites load failed (non-blocking)', favLoadErr)
         }
 
@@ -2526,12 +2529,14 @@ export async function POST(request: NextRequest) {
             }
           }
         } catch (favoritesGuardError) {
+          if (savingOnlyFavorites) return favoriteSaveFailed()
           console.warn('Favorites stale-write guard failed (non-blocking)', favoritesGuardError)
         }
 
         const favoritesCount = Array.isArray(favoritesArray) ? favoritesArray.length : 0
 
         if (favoritesCount === 0 && existingFavorites.length > 0) {
+          if (savingOnlyFavorites) return favoriteSaveFailed()
           console.log('AGENT_DEBUG favorites write skipped (empty payload would wipe existing)', {
             existingCount: existingFavorites.length,
             referer,
@@ -2604,6 +2609,7 @@ export async function POST(request: NextRequest) {
         }
       }
     } catch (error) {
+      if (savingOnlyFavorites) return favoriteSaveFailed()
       console.error('Error storing favorites data:', error)
     }
 
