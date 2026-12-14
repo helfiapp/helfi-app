@@ -4,11 +4,11 @@
   max-width: 100%;
 }
 
-.surface :where(button, input, select, textarea):not([class*="rounded-full"]):not([id="profile-dropdown"]):not([id="profile-dropdown"] *) {
+.surface:not(.diary) :where(button, input, select, textarea):not([class*="rounded-full"]):not([id="profile-dropdown"]):not([id="profile-dropdown"] *) {
   border-radius: 4px !important;
 }
 
-.surface :where(div, details)[class*="rounded"]:not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="animate-spin"]):not([class*="animate-pulse"]):not([id="profile-dropdown"]):not([id="profile-dropdown"] *) {
+.surface:not(.diary) :where(div, details)[class*="rounded"]:not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="animate-spin"]):not([class*="animate-pulse"]):not([id="profile-dropdown"]):not([id="profile-dropdown"] *) {
   border-radius: 8px !important;
 }
 
@@ -34,3 +34,51 @@
     font-size: 16px;
   }
 }
+
+.options :where(button:not([class*="rounded-full"])) {
+  min-height: 44px;
+}
+
+.options [class*="border-amber-"], .options [aria-label][class*="border-orange-"], .options [aria-label][class*="border-yellow-"], .options [aria-label][class*="border-purple-"] {
+  background: #edf8f0;
+  border-color: #d8e8dd;
+}
+
+.options [class*="text-amber-"] {
+  color: #205939;
+}
+
+.options [aria-label][class~="bg-gradient-to-br"] > [class~="text-orange-500"] { color: #267245; }
+.options [aria-label][class~="bg-gradient-to-br"] > [class~="text-blue-500"] { color: #085dea; }
+.options [aria-label][class~="bg-gradient-to-br"] > [class~="text-green-500"] { color: #00813d; }
+.options [aria-label][class~="bg-gradient-to-br"] > [class~="text-purple-500"] { color: #d33038; }
+.options [aria-label][class~="bg-gradient-to-br"] > [class~="text-yellow-500"] { color: #007c8c; }
+.options [aria-label][class~="bg-gradient-to-br"] > [class~="text-pink-500"] { color: #ce116c; }
+
+.diary {
+  background-color: #f1f3f4;
+}
+.credits { margin-top: 12px; }
+.credits > div:first-child > div:first-child > span { font-size: 16px; line-height: 1.35; }
+.credits :global(.h-2) { height: 6px; }
+.credits > div:nth-child(2) { font-size: 14px; line-height: 20px; }
+.mealHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0 10px;
+}
+.mealHeading a {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 12px;
+  background: #e8f5eb;
+  color: #267245;
+  text-decoration: none;
+  box-shadow: none;
+}
+.mealHeading a:hover { background: #d6eddb; }

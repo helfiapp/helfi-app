@@ -93,7 +93,7 @@ const collectPortionEffects = (node: ts.Node) => {
 }
 collectPortionEffects(source)
 assert.ok(!text.includes("}, [portionUnit, portionAmountInput])"), 'no effect may rewrite user-entered invalid servings as one')
-Object.assign(ctx, { busy: false, favoriteSaving: false, portionUnit: 'serving', recipeImportDraft: null, recipeImportPortionPrefilledRef: { current: true } })
+Object.assign(ctx, { busy: false, recipeImportMissing: [], matchesChecked: false, favoriteSaving: false, portionUnit: 'serving', recipeImportDraft: null, recipeImportPortionPrefilledRef: { current: true } })
 for (const amount of ['', '0', '-1', 'Infinity', 'no']) {
  jsxHandler('setPortionAmountInput(e.target.value)', 'onChange')({ target: { value: amount } })
  for (const portionEffect of automaticPortionEffects) vm.runInContext(ts.transpile(`(${portionEffect})()`, { target: ts.ScriptTarget.ES2020 }), ctx)

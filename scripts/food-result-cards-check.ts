@@ -1,3 +1,4 @@
+import { incompleteNutrition } from '../native/src/lib/incompleteNutrition'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
@@ -34,7 +35,7 @@ for (const editingEntry of [null, { id: 'saved-entry' }]) {
       for (const analyzedNutrition of [known, { ...known, fiber: null, sugar: null }, { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0 }, null]) {
         const analyzedItems = [{ name: 'Food with unknown nutrition' }]
         const before = JSON.stringify({ analyzedNutrition, analyzedItems })
-        const ctx: any = { React, NutrientCards, analyzedNutrition, analyzedItems, editingEntry, photoPreview, energyUnit }
+        const ctx: any = { React, NutrientCards, incompleteNutrition, recalculateNutritionFromItems: () => null, analyzedNutrition, analyzedItems, editingEntry, photoPreview, energyUnit }
         const jsx = ts.transpileModule(`result = (${expression});`, { compilerOptions: { target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React } }).outputText
         vm.runInNewContext(jsx, ctx)
         const html = renderToStaticMarkup(ctx.result)
@@ -60,3 +61,9 @@ const emptyCtx: any = { React, NutrientCards, analyzedNutrition: null, analyzedI
 vm.runInNewContext(ts.transpileModule(`result = (${expression});`, { compilerOptions: { target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React } }).outputText, emptyCtx)
 assert.ok(!emptyCtx.result, 'no empty result block before any analysis exists')
 console.log(`PASS: ${checked} actual overall-result/card renders retain six colours on photo/saved/desktop/mobile branches, unknown/zero values and both energy units without changing nutrition.`)
+
+const plate = [{ name: 'Zucchini', fiber_g: 1, sugar_g: 2.5 }, { name: 'Brown sauce', fiber_g: null, sugar_g: null }]
+assert.deepEqual(incompleteNutrition(plate, { fiber: null, sugar: null }, rows => {
+  assert.deepEqual(rows, [plate[0]])
+  return { fiber: rows[0].fiber_g, sugar: rows[0].sugar_g }
+}), ['Fibre subtotal: 1 g, excluding Brown sauce.', 'Sugar subtotal: 2.5 g, excluding Brown sauce.'])

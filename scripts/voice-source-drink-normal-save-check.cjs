@@ -86,6 +86,33 @@ async function nativeEditorSave(row, normalFixture, scale = 1, serializer = 'mea
 let passed = 0
 async function check(name, run) { await run(); passed++; console.log(`PASS ${name}`) }
 async function main() {
+  await check('diary titles survive save, edit and reopen with commas, periods and decimal servings', async () => {
+    const f = normal({ food: [], water: [] })
+    const { normalizeFoodApiEntry } = nativePure('native/src/lib/foodDiaryEntries.ts')
+    const name = 'Grilled salmon fillet, Grilled zucchini and Grilled yellow squash'
+    const body = { name, description: 'Salmon, Zucchini, Squash', meal: 'lunch', allowDuplicate: true,
+      nutrition: { calories: 198, fiber_g: 1.5, sugar_g: 3.1 }, items: [{ name: 'Salmon' }, { name: 'Zucchini' }, { name: 'Squash' }] }
+    const created = await f.send('POST', body)
+    assert.equal(created.status, 200)
+    const id = created.body.id
+    const reopen = async expected => {
+      const res = await f.route.GET({ url: 'https://helfi.invalid/api/food-log?id=' + id })
+      assert.equal(res.status, 200)
+      const row = res.body.log
+      assert.equal(row.name, expected)
+      assert.equal(normalizeFoodApiEntry(row).name, expected)
+      assert.deepEqual(plain(row.nutrients), body.nutrition)
+      assert.deepEqual(plain(row.items), body.items)
+    }
+    await reopen(name)
+    for (const title of ['St. John’s toast, 1.5 servings', 'Grilled salmon fillet']) {
+      assert.equal((await f.send('PUT', { ...body, id, name: title })).status, 200)
+      await reopen(title)
+    }
+    const webTitle = 'Yoghurt, 1.5 cups'
+    assert.equal((await f.send('PUT', { ...body, id, name: undefined, description: webTitle + '\nCalories: 198' })).status, 200)
+    await reopen(webTitle)
+  })
   await check('actual native Save entry serializer preserves precise source nutrition through normal PUT', async () => {
     const initial = await initialDrink(), source = initial.food[0]
     const coffee = source.items[0], milk = source.items[1], sugar = source.items[2]

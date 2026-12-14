@@ -1,5 +1,7 @@
 'use client'
 import foodDesign from './food-design.module.css'
+import { saveFoodFavorites } from '@/lib/food/save-favorites'
+import { incompleteNutrition } from '@/native/src/lib/incompleteNutrition'
 import { isFoodIdentityCompatible } from '@/native/src/lib/foodIdentity'
 import { requestFoodAnalysis } from '@/native/src/lib/foodAnalysisRequest'
 import { optionalNutrient, readOptionalNutrient, scaleOptionalNutrient, sumOptionalNutrients, roundOptionalNutrient } from '@/lib/food/nutrient-values'
@@ -1448,6 +1450,16 @@ const sanitizeMealDescription = (text: string | null | undefined) => {
   return normalized.replace(/^./, (c) => c.toUpperCase())
 }
 
+function diaryLogDescription(log: any) {
+  const description = log.description || log.name
+  // Native meal builder stores the ingredients separately from the chosen title.
+  if (log.nutrients?.customMeal && !log.nutrients.__favoriteId && log.name && Array.isArray(log.items)) {
+    const ingredients = log.items.map((item: any) => item?.name).join(', ')
+    if (description === ingredients && log.name !== 'Food item') return log.name
+  }
+  return description
+}
+
 const extractBaseMealDescription = (value: string | null | undefined) => {
   if (!value) return ''
   const withoutNutrition = value.replace(/Calories:[\s\S]*/i, '').trim()
@@ -1505,8 +1517,8 @@ function TargetRing({ label, valueLabel, percent, tone, color, size = 'normal', 
 
   return (
     <div className="flex flex-col items-center">
-      <div className="relative inline-block">
-        <svg width={svgSize} height={svgSize}>
+      <div className="relative inline-block max-w-full">
+        <svg width={svgSize} height={svgSize} viewBox={`0 0 ${svgSize} ${svgSize}`} className="max-w-full h-auto">
           {isTarget ? (
             <>
               {/* Remaining allowance (green) – full circle */}
@@ -4163,6 +4175,7 @@ export default function FoodDiary() {
   const [showCombineModal, setShowCombineModal] = useState(false)
   const [combineCategory, setCombineCategory] = useState<typeof MEAL_CATEGORY_ORDER[number] | null>(null)
   const [combineSelectedKeys, setCombineSelectedKeys] = useState<Record<string, boolean>>({})
+  const combining = useRef(false)
   const [combineMealName, setCombineMealName] = useState<string>('')
   const [combineSaving, setCombineSaving] = useState(false)
   const deletedEntryKeysRef = useRef<Set<string>>(new Set())
@@ -4175,6 +4188,7 @@ export default function FoodDiary() {
   const isAddMenuOpen = showCategoryPicker || showPhotoOptions
 
   type MultiCopyClipboardItem = {
+    name?: string
     description: string
     nutrition?: any
     total?: any
@@ -4203,6 +4217,7 @@ export default function FoodDiary() {
         createdAt: Number(parsed.createdAt) || Date.now(),
         items: items
           .map((it: any) => ({
+            name: typeof it?.name === 'string' ? it.name : undefined,
             description: (it?.description || '').toString(),
             nutrition: it?.nutrition ?? null,
             total: it?.total ?? null,
@@ -4220,20 +4235,22 @@ export default function FoodDiary() {
   }
 
   const writeMultiCopyClipboard = (items: MultiCopyClipboardItem[]) => {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined') return false
     try {
       const payload: MultiCopyClipboard = { v: 1, createdAt: Date.now(), items }
       localStorage.setItem(MULTI_COPY_CLIPBOARD_KEY, JSON.stringify(payload))
       setMultiCopyClipboardCount(items.length)
-    } catch {}
+      return true
+    } catch { return false }
   }
 
   const clearMultiCopyClipboard = () => {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined') return false
     try {
       localStorage.removeItem(MULTI_COPY_CLIPBOARD_KEY)
-    } catch {}
+    } catch { return false }
     setMultiCopyClipboardCount(0)
+    return true
   }
 
   useEffect(() => {
@@ -9066,9 +9083,12 @@ const applyStructuredItems = (
     return Object.values(multiCopySelectedKeys || {}).filter(Boolean).length
   }, [multiCopySelectedKeys])
 
+  const combinableFoods = (meal: string) => (entriesByCategory[meal] || []).filter(
+    entry => entry.dbId && !getDrinkMetaFromEntry(entry)?.waterLogId && !isEntryDeleted(entry),
+  )
   const combineEntries = useMemo(() => {
     if (!combineCategory) return []
-    const list = entriesByCategory[combineCategory] || []
+    const list = combinableFoods(combineCategory)
     return Array.isArray(list) ? list.slice().sort((a: any, b: any) => (b?.id || 0) - (a?.id || 0)) : []
   }, [entriesByCategory, combineCategory])
 
@@ -10015,7 +10035,7 @@ const applyStructuredItems = (
         id: new Date(createdAtIso).getTime(), // UI key and sorting by timestamp
         dbId: l.id, // actual database id for delete operations
         clientId: storedClientId || undefined,
-        description: l.description || l.name,
+        description: diaryLogDescription(l),
         time: new Date(createdAtIso).toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
@@ -10111,6 +10131,7 @@ const applyStructuredItems = (
       const mergedDbId = (entry as any)?.dbId
       const localDbId = localDbByKey.get(key) || ''
       if (mergedDbId && !localDbId) return false
+      if (localEntryByKey.get(key)?.description !== entry?.description) return false
       if (!hasSameDiaryNutrientContent(localEntryByKey.get(key), entry)) return false
       if (!hasSameDiaryEntryTime(localEntryByKey.get(key), entry)) return false
     }
@@ -17425,10 +17446,27 @@ Please add nutritional information manually if needed.`);
     renameEntriesWithLabel(fromKey, to)
   }
 
-  const saveFavoriteFromEntry = (
+  const favoriteWritePending = useRef(false)
+  const confirmFavoriteList = async (next: any[]) => {
+    if (favoriteWritePending.current) return false
+    favoriteWritePending.current = true
+    try {
+      if (!await saveFoodFavorites(next)) {
+        showQuickToast('Could not save Favorites. Please try again.')
+        return false
+      }
+      setFavorites(next)
+      updateUserData({ favorites: next })
+      return true
+    } finally {
+      favoriteWritePending.current = false
+    }
+  }
+
+  const saveFavoriteFromEntry = async (
     source: any,
     opts?: { labelOverride?: string; forceCustomMeal?: boolean },
-  ): { favorite: any; nextFavorites: any[] } | null => {
+  ): Promise<{ favorite: any; nextFavorites: any[] } | null> => {
     if (!source) return null
     const rawSourceLabel = (source?.description || source?.label || '').toString()
     const displaySourceLabel = applyFoodNameOverride(rawSourceLabel, source) || rawSourceLabel
@@ -17574,10 +17612,8 @@ Please add nutritional information manually if needed.`);
       existingIndex >= 0
         ? base.map((fav: any, idx: number) => (idx === existingIndex ? withAliases : fav))
         : [...base, withAliases]
-    const savedResult: { favorite: any; nextFavorites: any[] } | null = { favorite: withAliases, nextFavorites: next }
-    setFavorites(next)
-    persistFavorites(next)
-    return savedResult
+    if (!await confirmFavoriteList(next)) return null
+    return { favorite: withAliases, nextFavorites: next }
   }
 
   const insertMealIntoDiary = async (source: any, targetCategory?: typeof MEAL_CATEGORY_ORDER[number]) => {
@@ -17768,13 +17804,14 @@ Please add nutritional information manually if needed.`);
     })
   }
 
-  const handleAddToFavorites = (entry?: any) => {
+  const handleAddToFavorites = async (entry?: any) => {
     const source = entry || editingEntry
     if (!source) {
       showQuickToast('Could not add to favorites')
       return
     }
-    const saved = saveFavoriteFromEntry(source)
+    const saved = await saveFavoriteFromEntry(source)
+    if (!saved) return
     // If this came from the diary history (FoodLog), persist a link so future edits can keep the name in sync.
     try {
       const dbId = (source as any)?.dbId ? String((source as any).dbId) : ''
@@ -17806,6 +17843,7 @@ Please add nutritional information manually if needed.`);
       }
     } catch {}
     showQuickToast('Added to favorites')
+    return true
   }
 
   const restoreFavoriteAdjustDraft = () => {
@@ -18825,16 +18863,14 @@ Please add nutritional information manually if needed.`);
     }
   }
 
-  const handleDeleteFavorite = (id: string) => {
+  const handleDeleteFavorite = async (id: string) => {
     setFavoriteSwipeOffsets((prev) => {
       const next = { ...prev }
       delete next[id]
       return next
     })
     const next = (Array.isArray(favorites) ? favorites : []).filter((fav: any) => fav.id !== id)
-    setFavorites(next)
-    persistFavorites(next)
-    showQuickToast('Favorite removed')
+    if (await confirmFavoriteList(next)) showQuickToast('Favorite removed')
   }
 
   const openRenameModal = (current: string, onSave: (value: string) => void) => {
@@ -20227,6 +20263,7 @@ Please add nutritional information manually if needed.`);
   }
 
   const closeCombinePicker = () => {
+    if (combining.current) return
     setShowCombineModal(false)
     setCombineCategory(null)
     setCombineSelectedKeys({})
@@ -20240,159 +20277,44 @@ Please add nutritional information manually if needed.`);
       const key = entrySelectionKey(entry)
       return key && Boolean(combineSelectedKeys[key])
     })
-    if (selected.length === 0) return
-    beginDiaryMutation()
-
-    const name = (combineMealName || '').trim() || `Combined ${categoryLabel(combineCategory)}`
-
-    // Merge ingredient cards; if an entry has no cards, create a single fallback card from its totals.
-    const mergedItems: any[] = []
-    for (const entry of selected) {
-      if (Array.isArray(entry?.items) && entry.items.length > 0) {
-        try {
-          const cloned = JSON.parse(JSON.stringify(entry.items))
-          if (Array.isArray(cloned)) mergedItems.push(...cloned)
-        } catch {
-          mergedItems.push(...entry.items)
-        }
-        continue
-      }
-
-      const totals = getEntryTotals(entry)
-      const fallbackName =
-        extractBaseMealDescription(entry?.description || '') ||
-        sanitizeMealDescription((entry?.description || '').toString().split('\n')[0]) ||
-        'Food item'
-      mergedItems.push({
-        name: fallbackName,
-        brand: null,
-        serving_size: '1 serving',
-        servings: 1,
-        calories: typeof totals?.calories === 'number' ? totals.calories : null,
-        protein_g: typeof totals?.protein === 'number' ? totals.protein : null,
-        carbs_g: typeof totals?.carbs === 'number' ? totals.carbs : null,
-        fat_g: typeof totals?.fat === 'number' ? totals.fat : null,
-        fiber_g: typeof totals?.fiber === 'number' ? totals.fiber : null,
-        sugar_g: typeof totals?.sugar === 'number' ? totals.sugar : null,
-      })
-    }
-
-    let mergedTotals: any = null
-    try {
-      mergedTotals = sanitizeNutritionTotals(recalculateNutritionFromItems(mergedItems)) || null
-    } catch {
-      mergedTotals = null
-    }
-    if (!mergedTotals) {
-      // Fallback sum
-      mergedTotals = mergedItems.reduce(
-        (acc: any, it: any) => {
-          const servings = Number.isFinite(Number(it?.servings)) ? Number(it.servings) : 1
-          const multiplier = macroMultiplierForItem(it)
-          acc.calories += Number(it?.calories || 0) * servings * multiplier
-          acc.protein += Number(it?.protein_g || 0) * servings * multiplier
-          acc.carbs += Number(it?.carbs_g || 0) * servings * multiplier
-          acc.fat += Number(it?.fat_g || 0) * servings * multiplier
-          acc.fiber += Number(it?.fiber_g || 0) * servings * multiplier
-          acc.sugar += Number(it?.sugar_g || 0) * servings * multiplier
-          return acc
-        },
-        { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0 },
-      )
-      mergedTotals = sanitizeNutritionTotals(mergedTotals) || mergedTotals
-    }
-
+    if (selected.length < 2 || combining.current) return
+    const ids = selected.map(entry => entry.dbId)
+    const name = combineMealName.trim() || `Combined ${categoryLabel(combineCategory)}`
+    combining.current = true
     setCombineSaving(true)
+    beginDiaryMutation()
     try {
-      const combineFavoriteId = (() => {
-        const base = Array.isArray(favorites) ? favorites : []
-        const existing = base.find((fav: any) => {
-          const label = String(fav?.label || fav?.description || '').trim()
-          return label && label === name
-        })
-        return existing?.id ? String(existing.id) : `fav-${Date.now()}`
-      })()
-
-      // 1) Add the combined entry
-      await insertMealIntoDiary(
-        {
-          description: name,
-          nutrition:
-            mergedTotals && typeof mergedTotals === 'object'
-              ? { ...(mergedTotals as any), __origin: 'combined', __favoriteId: combineFavoriteId }
-              : mergedTotals,
-          total:
-            mergedTotals && typeof mergedTotals === 'object'
-              ? { ...(mergedTotals as any), __origin: 'combined', __favoriteId: combineFavoriteId }
-              : mergedTotals,
-          items: mergedItems,
-          method: 'combined',
-        },
-        combineCategory,
-      )
-
-      // 1b) Save this combined meal into Favorites → Custom (so it is editable/reusable).
-      try {
-        const favoritePayload = {
-          id: combineFavoriteId,
-          sourceId: null,
-          label: name,
-          description: name,
-          nutrition:
-            mergedTotals && typeof mergedTotals === 'object'
-              ? { ...(mergedTotals as any), __origin: 'combined', __favoriteId: combineFavoriteId }
-              : mergedTotals,
-          total:
-            mergedTotals && typeof mergedTotals === 'object'
-              ? { ...(mergedTotals as any), __origin: 'combined', __favoriteId: combineFavoriteId }
-              : mergedTotals,
-          items: mergedItems,
-          photo: null,
-          method: 'combined',
-          customMeal: true,
-          meal: normalizeCategory(combineCategory),
-          createdAt: Date.now(),
-        }
-        const base = Array.isArray(favorites) ? favorites : []
-        const existingIndex = base.findIndex(
-          (fav: any) =>
-            (fav.label && favoritePayload.label && String(fav.label).trim() === String(favoritePayload.label).trim()) ||
-            (fav.description && favoritePayload.description && String(fav.description).trim() === String(favoritePayload.description).trim()),
-        )
-        const next =
-          existingIndex >= 0
-            ? base.map((fav: any, idx: number) => (idx === existingIndex ? { ...favoritePayload, id: fav.id || favoritePayload.id } : fav))
-            : [...base, favoritePayload]
-        setFavorites(next)
-        persistFavorites(next)
-      } catch {}
-
-      // 1c) Keep original ingredients available in "All" even after combining.
-      try {
-        addEntriesToFoodLibrary(selected)
-      } catch {}
-
-      // 2) Delete the originals so they don't double count.
-      // If any delete fails, tombstones will still suppress resurrection.
-      for (const entry of selected) {
-        try {
-          if (isViewingToday) {
-            await deleteFood(entry)
-          } else if ((entry as any)?.dbId) {
-            await deleteHistoryFood(String((entry as any).dbId))
-          } else {
-            await deleteFood(entry)
-          }
-        } catch {}
+      const response = await fetch('/api/food-log/combine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, name, meal: normalizeCategory(combineCategory), localDate: selectedDate }),
+      })
+      const result = await response.json()
+      if (!response.ok || !result?.entry?.id || !result?.favorite?.id) {
+        showQuickToast(result?.error || 'Refresh the diary before trying again.')
+        return
       }
-
-      showQuickToast('Combined into one meal')
+      const [combined] = mapLogsToEntries([result.entry], selectedDate)
+      if (!combined) throw new Error('Refresh required')
+      const next = [combined, ...sourceEntries.filter(entry => !ids.includes(entry.dbId))]
+      persistDeletedKeys(ids.map(id => `db:${id}`))
+      if (isViewingToday) {
+        updateTodaysFoodsForDate(next, selectedDate)
+        updateUserSnapshotForDate(next, selectedDate)
+      } else {
+        setHistoryFoods(next)
+      }
+      updatePersistentDiarySnapshotForDate(next, selectedDate)
+      setFavorites(prev => [...prev, result.favorite])
+      addEntriesToFoodLibrary(selected)
+      combining.current = false
       closeCombinePicker()
-    } catch (err) {
-      console.warn('Combine ingredients failed', err)
-      showQuickToast('Could not combine these items. Please try again.')
-      setCombineSaving(false)
+      showQuickToast('Meal saved to your diary and Custom meals')
+    } catch {
+      showQuickToast('Could not confirm the save. Refresh your diary before trying again.')
     } finally {
+      combining.current = false
+      setCombineSaving(false)
       endDiaryMutation()
     }
   }
@@ -20436,6 +20358,7 @@ Please add nutritional information manually if needed.`);
               meal: category,
               category,
               persistedCategory: category,
+              name: item.name || description,
               description,
               nutrition: item?.nutrition ?? null,
               total: item?.total ?? null,
@@ -20487,7 +20410,7 @@ Please add nutritional information manually if needed.`);
     setExpandedCategories((prev) => ({ ...prev, [targetCategoryKey]: true }))
     showQuickToast(`Pasted ${clones.length} item${clones.length === 1 ? '' : 's'} into ${categoryLabel(targetCategoryKey)}`)
     // UX: clipboard is single-use by default. After a paste, hide "Paste items" until the user copies again.
-    clearMultiCopyClipboard()
+    if (!clearMultiCopyClipboard()) showQuickToast('Pasted. Clear the copied items before pasting again.')
 
     try {
       clones.forEach((clone) => enqueuePendingFoodLogSave(clone, targetDate))
@@ -20853,7 +20776,7 @@ Please add nutritional information manually if needed.`);
       {clientReady ? (
       <div
         ref={pageTopRef}
-        className={`${foodDesign.surface} flex-1 flex flex-col overflow-hidden bg-gray-50`}
+        className={`${foodDesign.surface} ${isAnalysisRoute ? "" : foodDesign.diary} flex-1 flex flex-col overflow-hidden bg-gray-100`}
         onTouchStart={handlePullStart}
         onTouchMove={handlePullMove}
         onTouchEnd={handlePullEnd}
@@ -21902,8 +21825,14 @@ Please add nutritional information manually if needed.`);
         </div>
       )}
       {/* Header - No back button (main nav item) */}
-      <nav className="bg-white border-b border-gray-200 px-4 py-3">
+      <nav className="bg-gray-100 px-4 py-3 md:bg-white md:border-b md:border-gray-200">
         <div className="max-w-7xl mx-auto flex justify-between items-center">
+          <Link href={`/chat?context=food&date=${encodeURIComponent(selectedDate)}`} aria-label="Talk to Helfi" className="md:hidden flex h-11 w-11 items-center justify-center rounded-full bg-helfi-green text-white shadow-sm">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          </Link>
           {/* Page Title - Mobile only */}
           <h1 className="md:hidden flex-1 text-center text-lg font-semibold text-gray-900">Food Diary</h1>
           <div className="hidden md:block"></div>
@@ -21973,7 +21902,7 @@ Please add nutritional information manually if needed.`);
       </nav>
       
       {/* Date selector */}
-      <div className="bg-white border-b border-gray-200 px-4 py-3">
+      <div className="bg-gray-100 px-4 pt-2 md:py-3 md:border-b md:border-gray-200 md:bg-white">
         <div className="max-w-7xl mx-auto">
           {/* Mobile: modern Huawei-style header */}
           <div className="md:hidden flex items-center justify-center">
@@ -21981,7 +21910,7 @@ Please add nutritional information manually if needed.`);
               <button
                 type="button"
                 onClick={() => shiftSelectedDateByDays(-1)}
-                className="w-11 h-11 rounded-full bg-gray-100 active:bg-gray-200 flex items-center justify-center text-gray-800"
+                className="w-11 h-11 rounded-2xl bg-white active:bg-gray-200 flex items-center justify-center text-gray-800"
                 aria-label="Previous day"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -21992,7 +21921,7 @@ Please add nutritional information manually if needed.`);
               <button
                 type="button"
                 onClick={() => setShowDateSheet(true)}
-                className="flex-1 mx-3 h-11 rounded-2xl bg-white border border-gray-200 shadow-sm px-4 flex items-center justify-center gap-2 active:bg-gray-50"
+                className="flex-1 mx-2.5 h-11 rounded-2xl bg-white px-4 flex items-center justify-center gap-2 active:bg-gray-50"
                 aria-label="Open calendar"
               >
                 <span className="text-base font-semibold text-gray-900">{mobileDateLabel}</span>
@@ -22007,7 +21936,7 @@ Please add nutritional information manually if needed.`);
               <button
                 type="button"
                 onClick={() => shiftSelectedDateByDays(1)}
-                className="w-11 h-11 rounded-full bg-gray-100 active:bg-gray-200 flex items-center justify-center text-gray-800"
+                className="w-11 h-11 rounded-2xl bg-white active:bg-gray-200 flex items-center justify-center text-gray-800"
                 aria-label="Next day"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -22182,7 +22111,7 @@ Please add nutritional information manually if needed.`);
           className={
             isAnalysisRoute
               ? 'w-full px-3 sm:px-8 py-6 sm:py-8 pb-24 md:pb-8'
-              : 'max-w-4xl mx-auto px-3 sm:px-6 py-6 sm:py-8 pb-24 md:pb-8'
+              : 'max-w-4xl mx-auto px-4 sm:px-6 pt-3 sm:pt-6 pb-24 md:pb-8'
           }
         >
         
@@ -22203,7 +22132,7 @@ Please add nutritional information manually if needed.`);
 
         {/* Add Food Button - Hidden during edit mode */}
         {!isAnalysisRoute && !isEditingDescription && !editingEntry && (
-        <div className="mb-6 relative add-food-entry-container">
+        <div className="mb-3.5 relative add-food-entry-container">
           <button
             onClick={() => {
               // Toggle the global picker; if open, close everything
@@ -22215,38 +22144,26 @@ Please add nutritional information manually if needed.`);
               setShowPhotoOptions(false)
               setPhotoOptionsAnchor('global')
             }}
-            className="w-full bg-helfi-green text-white px-4 py-3 rounded-lg hover:bg-helfi-green/90 transition-colors font-medium flex items-center justify-between shadow-lg"
+            aria-expanded={showCategoryPicker || (showPhotoOptions && photoOptionsAnchor === 'global')}
+            className="w-full min-h-[52px] rounded-[14px] bg-[#267245] px-[18px] text-white hover:bg-[#205f3b] transition-colors flex items-center gap-2.5"
           >
-            <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                </svg>
-              </span>
-              <div className="text-left">
-                <div className="text-base sm:text-lg font-semibold">Add Food Entry</div>
-              </div>
-            </div>
-            <svg className={`w-4 h-4 transition-transform ${showCategoryPicker || (showPhotoOptions && photoOptionsAnchor === 'global') ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeWidth={2} d="M12 5v14M5 12h14" />
+            </svg>
+            <span className="flex-1 text-left text-[17px] font-semibold">Add Food Entry</span>
+            <svg className={`w-[22px] h-[22px] transition-transform ${showCategoryPicker || (showPhotoOptions && photoOptionsAnchor === 'global') ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
             </svg>
           </button>
 
-          {/* Credits usage meter for Food Photo Notes (visible on initial load) */}
-          <div className="mt-2">
-            <UsageMeter inline={true} refreshTrigger={usageMeterRefresh} feature="foodAnalysis" />
-            <FeatureUsageDisplay featureName="foodAnalysis" featureLabel="Food Photo Notes" refreshTrigger={usageMeterRefresh} />
-            <p className="text-xs text-gray-600 mt-1">Cost: 10 credits per food photo notes request.</p>
-          </div>
-
-          {/* Category picker first */}
+{/* Category picker first */}
           {showCategoryPicker && (
             <div
-              className="food-options-dropdown absolute top-full left-0 w-full sm:w-80 sm:left-auto sm:right-0 mt-2 z-50 max-h-[75vh] overflow-y-auto overscroll-contain"
+              className="food-options-dropdown w-full mt-2"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="rounded-2xl shadow-2xl border border-gray-200 bg-white/95 backdrop-blur-xl overflow-hidden divide-y divide-gray-100">
+              <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden divide-y divide-gray-100">
                 {MEAL_CATEGORY_ORDER.map((key) => {
                   const label = categoryLabel(key)
                   return (
@@ -22280,16 +22197,16 @@ Please add nutritional information manually if needed.`);
           {/* Simplified Dropdown Options */}
           {showPhotoOptions && photoOptionsAnchor === 'global' && !showCategoryPicker && (
             <div
-              className="food-options-dropdown absolute top-full left-0 w-full sm:w-80 sm:left-auto sm:right-0 mt-2 z-50 max-h-[75vh] overflow-y-auto overscroll-contain"
+              className="food-options-dropdown w-full mt-2"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="rounded-2xl shadow-2xl border border-gray-200 bg-white/90 backdrop-blur-xl overflow-hidden">
+              <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden">
                 <div className="divide-y divide-gray-100">
                   {/* Take Photo Option - Modern card */}
                   <button
                     type="button"
-                    className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                    className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                     onClick={() => {
                       setShowPhotoOptions(false)
                       setPhotoOptionsAnchor(null)
@@ -22299,15 +22216,15 @@ Please add nutritional information manually if needed.`);
                       router.push(`/food/analysis?${qs.toString()}`)
                     }}
                   >
-                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center mr-3 text-blue-600">
+                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
                       </svg>
                     </div>
-                    <div className="flex-1">
-                      <div className="text-base font-semibold text-gray-900">Photo Library / Camera</div>
-                      <div className="text-xs text-gray-500">Capture or pick a photo of your food</div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-base font-medium text-gray-900">Camera or photos</div>
+                      <div className="text-sm text-gray-600">Capture or pick a photo of your food</div>
                     </div>
                     <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -22323,16 +22240,16 @@ Please add nutritional information manually if needed.`);
                       favoritesActionRef.current = 'diary';
                       setShowFavoritesPicker(true);
                     }}
-                    className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                    className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                   >
-                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center mr-3 text-amber-600">
+                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                       <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
                         <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
                       </svg>
                     </div>
-                    <div className="flex-1">
-                      <div className="text-base font-semibold text-gray-900">Favorites</div>
-                      <div className="text-xs text-gray-500">Reuse a saved meal in {categoryLabel(selectedAddCategory)}</div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-base font-medium text-gray-900">Favorites</div>
+                      <div className="text-sm text-gray-600">Reuse a saved meal in {categoryLabel(selectedAddCategory)}</div>
                     </div>
                     <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -22348,19 +22265,19 @@ Please add nutritional information manually if needed.`);
 	                      router.push(
 	                        `/food/recommended?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(
 	                          selectedAddCategory,
-	                        )}&generate=1&fresh=${fresh}`,
+	                        )}&fresh=${fresh}`,
 	                      )
 	                    }}
-	                    className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+	                    className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
 	                  >
-	                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center mr-3 text-purple-700">
+	                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
 	                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 19.5L6 21l1.5-3.75m7.5 2.25H5.25A2.25 2.25 0 013 17.25V6.75A2.25 2.25 0 015.25 4.5h9.75A2.25 2.25 0 0117.25 6.75v5.25" />
 	                      </svg>
 	                    </div>
-	                    <div className="flex-1">
-	                      <div className="text-base font-semibold text-gray-900">Recommended</div>
-	                      <div className="text-xs text-gray-500">AI meal suggestion • {AI_MEAL_RECOMMENDATION_CREDITS} credits</div>
+	                    <div className="flex-1 min-w-0">
+	                      <div className="text-base font-medium text-gray-900">Recommended</div>
+	                      <div className="text-sm text-gray-600">Meal suggestion · {AI_MEAL_RECOMMENDATION_CREDITS} credits</div>
 	                    </div>
 	                    <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -22378,17 +22295,17 @@ Please add nutritional information manually if needed.`);
                       setBarcodeError(null);
                       setBarcodeValue('');
                     }}
-                    className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                    className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                   >
-                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center mr-3 text-indigo-600">
+                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h2m2 0h2m2 0h2m2 0h2M4 18h2m2 0h2m2 0h2m2 0h2M7 6v12m4-12v12m4-12v12" />
                       </svg>
                     </div>
-                    <div className="flex-1">
-                      <div className="text-base font-semibold text-gray-900">Barcode Scanner</div>
-                      <div className="text-xs text-gray-500">
-                        Scan packaged foods • 3 credits per scan
+                    <div className="flex-1 min-w-0">
+                      <div className="text-base font-medium text-gray-900">Barcode Scanner</div>
+                      <div className="text-sm text-gray-600">
+                        Packaged food · 3 credits per match
                       </div>
                     </div>
                     <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -22404,16 +22321,16 @@ Please add nutritional information manually if needed.`);
                         targetCategory: selectedAddCategory,
                       })
                     }
-                    className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                    className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                   >
-                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center mr-3 text-green-600">
+                    <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                       </svg>
                     </div>
-                                      <div className="flex-1">
-                                        <div className="text-base font-semibold text-gray-900">Add ingredient</div>
-                                        <div className="text-xs text-gray-500">Search a database and add one item</div>
+                                      <div className="flex-1 min-w-0">
+                                        <div className="text-base font-medium text-gray-900">Add ingredient</div>
+                                        <div className="text-sm text-gray-600">Search a database and add one item</div>
                                       </div>
                                       <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -22427,16 +22344,16 @@ Please add nutritional information manually if needed.`);
                                         setPhotoOptionsAnchor(null)
                                         router.push(`/food/build-meal?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(selectedAddCategory)}`)
                                       }}
-                                      className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                      className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                     >
-                                      <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center mr-3 text-emerald-700">
+                                      <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
                                         </svg>
                                       </div>
-                                      <div className="flex-1">
-                                        <div className="text-base font-semibold text-gray-900">Build a meal</div>
-                                        <div className="text-xs text-gray-500">Combine multiple ingredients into one entry</div>
+                                      <div className="flex-1 min-w-0">
+                                        <div className="text-base font-medium text-gray-900">Build a meal</div>
+                                        <div className="text-sm text-gray-600">Combine multiple ingredients into one entry</div>
                                       </div>
                                       <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -22449,20 +22366,46 @@ Please add nutritional information manually if needed.`);
                                         setShowPhotoOptions(false)
                                         setPhotoOptionsAnchor(null)
                                         router.push(
-                                          `/food/import-recipe?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(selectedAddCategory)}`,
+                                          `/food/import-recipe?create=1&date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(selectedAddCategory)}`,
                                         )
                                       }}
-                                      className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                      className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                     >
-                                      <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center mr-3 text-emerald-700">
+                                      <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 00-2 2v10a2 2 0 002 2m0-14a2 2 0 012 2v10a2 2 0 01-2 2m0 0v2m-4-6h8" />
                                         </svg>
                                       </div>
-                                      <div className="flex-1">
-                                        <div className="text-base font-semibold text-gray-900">Import Recipe</div>
-                                        <div className="text-xs text-gray-500">
-                                          Import by URL ({RECIPE_IMPORT_URL_CREDITS} credits) or photo ({RECIPE_IMPORT_PHOTO_CREDITS} credits) and auto-fill Build a meal
+                                      <div className="flex-1 min-w-0">
+                                        <div className="text-base font-medium text-gray-900">Create Recipe</div>
+                                        <div className="text-sm text-gray-600">
+                                          Enter ingredients, servings and steps
+                                        </div>
+                                      </div>
+                                      <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                      </svg>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowPhotoOptions(false)
+                                        setPhotoOptionsAnchor(null)
+                                        router.push(
+                                          `/food/import-recipe?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(selectedAddCategory)}`,
+                                        )
+                                      }}
+                                      className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
+                                    >
+                                      <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
+                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 00-2 2v10a2 2 0 002 2m0-14a2 2 0 012 2v10a2 2 0 01-2 2m0 0v2m-4-6h8" />
+                                        </svg>
+                                      </div>
+                                      <div className="flex-1 min-w-0">
+                                        <div className="text-base font-medium text-gray-900">Import Recipe</div>
+                                        <div className="text-sm text-gray-600">
+                                          Link · {RECIPE_IMPORT_URL_CREDITS} credits · Photos · {RECIPE_IMPORT_PHOTO_CREDITS} credits
                                         </div>
                                       </div>
                                       <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -22480,25 +22423,58 @@ Please add nutritional information manually if needed.`);
                                         qs.set('category', selectedAddCategory)
                                         router.push(`/food/water?${qs.toString()}`)
                                       }}
-                                      className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                      className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                     >
-                                      <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center mr-3 text-sky-600">
+                                      <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                         <svg className="h-5 w-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3.75C9.25 7.2 6.75 10.65 6.75 14a5.25 5.25 0 1010.5 0C17.25 10.65 14.75 7.2 12 3.75z" />
                                         </svg>
                                       </div>
-                                      <div className="flex-1">
-                                        <div className="text-base font-semibold text-gray-900">Log Water Intake</div>
-                                        <div className="text-xs text-gray-500">Add water, tea, coffee, or bottle sizes</div>
+                                      <div className="flex-1 min-w-0">
+                                        <div className="text-base font-medium text-gray-900">Log Water Intake</div>
+                                        <div className="text-sm text-gray-600">Add water, tea, coffee, or bottle sizes</div>
                                       </div>
                                       <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                                       </svg>
                                     </button>
+{(() => {
+                                        const entriesForCombine = combinableFoods(selectedAddCategory)
+                                        return Array.isArray(entriesForCombine) && entriesForCombine.length > 1 ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setShowPhotoOptions(false)
+                                              setPhotoOptionsAnchor(null)
+                                              openCombinePicker(selectedAddCategory)
+                                            }}
+                                            className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
+                                          >
+                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
+                                              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h8M8 12h8M8 17h8" />
+                                              </svg>
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                              <div className="text-base font-medium text-gray-900">Combine ingredients</div>
+                                              <div className="text-sm text-gray-600">Pick existing foods and combine into one meal</div>
+                                            </div>
+                                            <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                            </svg>
+                                          </button>
+                                        ) : null
+                                      })()}
                                   </div>
                                 </div>
                               </div>
           )}
+          {/* Credits usage meter for Food Photo Notes (visible on initial load) */}
+          <div className={foodDesign.credits}>
+            <UsageMeter inline={true} refreshTrigger={usageMeterRefresh} feature="foodAnalysis" />
+            <FeatureUsageDisplay featureName="foodAnalysis" featureLabel="Food Photo Notes" refreshTrigger={usageMeterRefresh} />
+            <p className="text-sm text-gray-600 mt-0.5">10 credits per photo request</p>
+          </div>
         </div>
         )}
 
@@ -23453,6 +23429,9 @@ Please add nutritional information manually if needed.`);
                   {(analyzedNutrition || analyzedItems.length > 0) && (
                     <section aria-label="Nutrient results" data-testid="food-result-nutrient-cards" className="mb-6 mt-3 px-4 sm:px-6">
                       <NutrientCards values={analyzedNutrition || {}} energyUnit={energyUnit} />
+                      {incompleteNutrition(analyzedItems, analyzedNutrition, recalculateNutritionFromItems).map(note => (
+                        <p key={note} className="mt-2 text-sm text-gray-700">{note}</p>
+                      ))}
                     </section>
                   )}
 
@@ -27173,8 +27152,7 @@ Please add nutritional information manually if needed.`);
                     )}
                     {/* Daily rings header */}
                     <div
-                      className="mb-2 bg-transparent border-0 shadow-none rounded-none px-4 py-2 sm:bg-white sm:border sm:border-gray-200 sm:rounded-xl sm:shadow-sm sm:px-4 sm:py-4"
-                      style={isMobile ? { marginLeft: 'calc(50% - 50vw)', marginRight: 'calc(50% - 50vw)' } : undefined}
+                      className="rounded-[24px] border border-gray-200 bg-white p-3.5"
                       key={selectedDate}
                     >
                       <div className="flex items-center justify-between mb-3">
@@ -27770,29 +27748,9 @@ Please add nutritional information manually if needed.`);
 	          {/* Hide energy summary + meals while editing an entry to keep the user focused on editing */}
 		          {!editingEntry && (
 		            <>
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-semibold">{isViewingToday ? "Today's Meals" : 'Meals'}</h3>
-                <div className="flex items-center gap-3">
-                  <div className="inline-flex items-center text-[11px] sm:text-xs bg-gray-100 rounded-full p-0.5 border border-gray-200">
-                    <button
-                      type="button"
-                      onClick={() => setEnergyUnit('kcal')}
-                      className={`px-2 py-0.5 rounded-full ${
-                        energyUnit === 'kcal' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'
-                      }`}
-                    >
-                      kcal
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEnergyUnit('kJ')}
-                      className={`px-2 py-0.5 rounded-full ${
-                        energyUnit === 'kJ' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'
-                      }`}
-                    >
-                      kJ
-                    </button>
-                  </div>
+              <div className={foodDesign.mealHeading}>
+                <h3 className="text-[22px] font-bold">{isViewingToday ? "Today's Meals" : 'Meals'}</h3>
+                <div>
                   {/* PROTECTED: FOOD_PAGE_ASK_AI_ENTRY_LINK START */}
                   <Link
                     href={`/chat?context=food&date=${encodeURIComponent(selectedDate)}`}
@@ -27804,209 +27762,7 @@ Please add nutritional information manually if needed.`);
                 </div>
               </div>
 
-		              <div className="bg-white border border-gray-200 rounded-3xl shadow-sm overflow-hidden mb-4">
-		                <div className="px-4 py-4 flex items-start justify-between gap-3">
-		                  <div className="flex items-start gap-3 min-w-0">
-		                    <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 flex-shrink-0">
-		                      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-		                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-		                      </svg>
-		                    </div>
-		                    <div className="min-w-0">
-		                      <div className="text-sm font-semibold text-gray-900">Exercise</div>
-		                      <div className="text-xs text-gray-500 mt-0.5">
-		                        Burned:{' '}
-		                        <span className="font-semibold text-emerald-600">
-		                          +{Math.round(convertKcalToUnit(effectiveExerciseCaloriesKcal, energyUnit) || 0)} {energyUnit}
-		                        </span>
-		                      </div>
-		                    </div>
-		                  </div>
-		                  <div className="flex items-center gap-2 flex-wrap justify-end">
-		                    {fitbitConnected && (
-		                      <span className="text-[11px] sm:text-xs bg-gray-100 rounded-full px-2 py-1 border border-gray-200">
-		                        Fitbit
-		                      </span>
-		                    )}
-		                    {garminConnected && (
-		                      <span className="text-[11px] sm:text-xs bg-gray-100 rounded-full px-2 py-1 border border-gray-200">
-		                        Garmin Connect
-		                      </span>
-		                    )}
-		                    {!fitbitConnected && !garminConnected && (
-		                      <button
-		                        type="button"
-		                        onClick={goToDevices}
-		                        className="px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700"
-		                      >
-		                        Connect device
-		                      </button>
-		                    )}
-                    {(fitbitConnected || garminConnected) && (
-                      <button
-                        type="button"
-                        onClick={() => syncExerciseFromDevices()}
-                        disabled={exerciseSyncing}
-                        className="p-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-60"
-                        title="Refresh from device"
-                        aria-label="Refresh from device"
-                      >
-                        <svg className="w-4 h-4 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M4.5 12a7.5 7.5 0 0 1 13.5-4.5m0 0V4.5m0 3h-3M19.5 12a7.5 7.5 0 0 1-13.5 4.5m0 0v3m0-3h3"
-                          />
-                        </svg>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={openCreateExercise}
-                      className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                      title="Add exercise"
-                      aria-label="Add exercise"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                      </svg>
-                    </button>
-		                  </div>
-		                </div>
-
-		                <div className="border-t border-gray-100">
-		                  {exerciseError && (
-		                    <div className="px-4 py-3 text-sm text-red-600">{exerciseError}</div>
-		                  )}
-		                  {exerciseLoading ? (
-		                    <div className="px-4 py-3 text-sm text-gray-500">Loading…</div>
-		                  ) : (
-		                    <div className="divide-y divide-gray-100">
-                      {exerciseEntries.length === 0 ? (
-                        <div className="px-4 py-3 text-sm text-gray-500 flex items-center justify-between gap-3">
-                          <span>No exercise logged for this date.</span>
-                          <button
-                            type="button"
-                            onClick={openCreateExercise}
-                            className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                            title="Add exercise"
-                            aria-label="Add exercise"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                            </svg>
-                          </button>
-                        </div>
-                      ) : (
-		                        exerciseEntries.map((entry: any) => {
-		                          const calories = convertKcalToUnit(Number(entry?.calories) || 0, energyUnit)
-		                          const duration = Number(entry?.durationMinutes) || 0
-		                          const source = String(entry?.source || '').toUpperCase()
-		                          const isManual = source === 'MANUAL'
-                              const isDeleting = Boolean(entry?.id) && exerciseDeletingId === entry.id
-		                          const distanceKm =
-		                            typeof entry?.distanceKm === 'number' && Number.isFinite(entry.distanceKm) && entry.distanceKm > 0
-		                              ? Number(entry.distanceKm)
-		                              : null
-		                          const sourceLabel =
-		                            source === 'FITBIT'
-		                              ? 'Fitbit'
-		                              : source === 'GARMIN'
-		                                ? 'Garmin Connect'
-		                                : source === 'APPLE_HEALTH'
-		                                  ? 'Apple Health'
-		                                  : 'Manual'
-		                          const title = (() => {
-		                            const typeName = String(entry?.exerciseType?.name || '').trim()
-		                            const label = String(entry?.label || '').trim()
-		                            if (distanceKm) {
-		                              if (typeName) return typeName.split(',')[0].trim() || typeName
-		                              return (label || 'Exercise').replace(/\s*\([^)]*km\/h[^)]*\)\s*$/i, '').trim() || 'Exercise'
-		                            }
-		                            return label || typeName || 'Exercise'
-		                          })()
-		                          const subtitleParts: string[] = []
-		                          if (distanceKm) subtitleParts.push(`${formatDistanceForInput(distanceKm)} km`)
-		                          subtitleParts.push(`${Math.round(duration)} min`)
-		                          subtitleParts.push(sourceLabel)
-		                          return (
-		                            <div
-		                              key={entry.id}
-		                              className={`px-4 py-3 flex items-center justify-between gap-3 ${
-                                    isManual && !isDeleting ? 'cursor-pointer hover:bg-gray-50' : ''
-                                  } ${isDeleting ? 'opacity-60' : ''}`}
-		                              role={isManual ? 'button' : undefined}
-		                              tabIndex={isManual ? 0 : undefined}
-		                              onClick={isManual && !isDeleting ? () => openEditExercise(entry) : undefined}
-		                              onKeyDown={
-		                                isManual
-		                                  ? (e) => {
-		                                      if (e.key === 'Enter' || e.key === ' ') {
-		                                        e.preventDefault()
-		                                        if (!isDeleting) openEditExercise(entry)
-		                                      }
-		                                    }
-		                                  : undefined
-		                              }
-		                            >
-		                              <div className="min-w-0">
-		                                <div className="text-sm font-semibold text-gray-900 truncate">
-		                                  {title}
-		                                </div>
-		                                <div className="text-xs text-gray-500">
-		                                  {subtitleParts.join(' • ')}
-		                                </div>
-		                              </div>
-		                              <div className="flex items-center gap-2">
-		                                <div className="text-sm font-semibold text-gray-900">
-		                                  {Math.round(calories || 0)} {energyUnit}
-		                                </div>
-		                                {Boolean(entry?.id) && (
-		                                  <button
-		                                    type="button"
-                                        disabled={isDeleting}
-		                                    onClick={(e) => {
-		                                      e.stopPropagation()
-                                          if (!isDeleting) deleteExerciseEntry(entry.id)
-		                                    }}
-		                                    className={`p-2 rounded-xl focus:outline-none focus:ring-2 ${
-                                          isDeleting
-                                            ? 'bg-red-50 text-red-700 ring-1 ring-red-200 cursor-wait'
-                                            : 'hover:bg-gray-100 text-gray-500 focus:ring-emerald-200'
-                                        }`}
-		                                    title="Delete"
-		                                    aria-label="Delete exercise"
-		                                  >
-		                                    <svg
-                                          className={`w-4 h-4 ${isDeleting ? 'animate-pulse' : ''}`}
-                                          fill="none"
-                                          stroke="currentColor"
-                                          viewBox="0 0 24 24"
-                                        >
-		                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22m-5-3H6a1 1 0 00-1 1v2h14V5a1 1 0 00-1-1z" />
-		                                    </svg>
-		                                  </button>
-		                                )}
-		                              </div>
-		                            </div>
-		                          )
-		                        })
-		                      )}
-		                    </div>
-		                  )}
-		                </div>
-		              </div>
-
-	              <div
-	                className="space-y-3 -mx-4 sm:-mx-6 overflow-visible"
-	                style={isMobile ? { marginLeft: 'calc(50% - 50vw)', marginRight: 'calc(50% - 50vw)' } : undefined}
-	              >
-                {sourceEntries.length === 0 && waterEntries.length === 0 && !waterLoading && summaryReady && (
-                  <div className="text-sm text-gray-500 px-4 sm:px-6 pb-2">
-                    No food entries yet {isViewingToday ? 'today' : 'for this date'}. Add a meal to get started.
-                  </div>
-                )}
+		              <div className="space-y-2.5 overflow-visible">
                   {(() => {
                     const mealCategories = MEAL_CATEGORY_ORDER.map((key) => ({
                       key,
@@ -28456,25 +28212,24 @@ Please add nutritional information manually if needed.`);
                                   />
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                  <p className="text-sm sm:text-base text-gray-900 truncate">
-                                    {sanitizeMealDescription(String(entryDisplayLabel).split('\n')[0].split('Calories:')[0])}
-                                  </p>
-                                  {(() => {
-                                    const amountLabel = isWaterEntry
-                                      ? formatWaterEntryAmount(food)
-                                      : isDrinkEntry
-                                      ? drinkAmountLabel
-                                      : ''
-                                    if (!amountLabel) return null
-                                    return <p className="text-xs text-gray-500 truncate">{amountLabel}</p>
-                                  })()}
-                                </div>
-                                <div className="flex flex-col items-end gap-1 flex-shrink-0 text-xs sm:text-sm text-gray-600">
-                                  {entryCaloriesLabel !== null && <span className="font-semibold text-gray-900">{entryCaloriesLabel}</span>}
-                                  <span className="text-gray-500">
-                                    {formatTimeWithAMPM(food.time)}
-                                    {(food as any)?.__pendingSave ? ' • Saving...' : ''}
-                                  </span>
+                                  <button
+                                    type="button"
+                                    className="block w-full text-left text-base font-semibold text-gray-900"
+                                    onClick={isMobile ? undefined : handleRowPress}
+                                  >
+                                    <span className="block truncate">
+                                      {sanitizeMealDescription(String(entryDisplayLabel).split('\n')[0].split('Calories:')[0])}
+                                    </span>
+                                  </button>
+                                  <div className="mt-1 flex items-center justify-between flex-wrap gap-x-2 gap-y-1 text-[13px] text-gray-600">
+                                    <span>
+                                      {formatTimeWithAMPM(food.time)}
+                                      {(food as any)?.__pendingSave ? ' • Saving...' : ''}
+                                      {isWaterEntry && formatWaterEntryAmount(food) ? ' · ' + formatWaterEntryAmount(food)
+                                        : isDrinkEntry && drinkAmountLabel ? ' · ' + drinkAmountLabel : ''}
+                                    </span>
+                                    {entryCaloriesLabel !== null && <span className="font-semibold tabular-nums text-[#267245]">{entryCaloriesLabel}</span>}
+                                  </div>
                                 </div>
                                 {!isMobile && (
                                   <div className="relative entry-options-dropdown overflow-visible">
@@ -28653,41 +28408,43 @@ Please add nutritional information manually if needed.`);
                       return (
                         <div
                           key={cat.key}
-                          className="overflow-visible"
+                          className="overflow-visible rounded-[18px] border border-gray-200 bg-white"
                           ref={(el) => {
                             categoryRowRefs.current[cat.key] = el
                           }}
                         >
                           <div className="relative">
                             <div
-                              className={`flex items-center gap-3 px-4 sm:px-6 py-3 ${expandedCategories[cat.key] ? 'bg-white' : 'bg-white'}`}
+                              className="flex items-center gap-2.5 px-3 py-2"
                             >
                               <button
                                 type="button"
-                                className="category-add-button flex-shrink-0 h-9 w-9 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-600 flex items-center justify-center hover:bg-emerald-100 transition-colors"
+                                className="category-add-button shrink-0 h-11 w-11 rounded-[14px] bg-[#E8F5EB] text-[#267245] flex items-center justify-center hover:bg-green-100"
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   handleCategoryPlusClick(cat.key as any)
                                 }}
                                 aria-label={`Add to ${cat.label}`}
                               >
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v12m6-6H6" />
                                 </svg>
                               </button>
                               <button
                                 type="button"
                                 onClick={toggleCategory}
-                                className="flex-1 min-w-0 text-left"
+                                className="flex flex-1 flex-wrap items-center justify-between gap-x-2 gap-y-1 min-h-11 min-w-0 text-left"
                                 aria-expanded={expandedCategories[cat.key]}
                               >
-                                <div className="font-semibold text-gray-900">{cat.label}</div>
-                                <div className="text-xs text-gray-500 truncate">{summaryText}</div>
+                                <span className="text-[17px] font-bold text-gray-900">{cat.label}</span>
+                                <span className="text-[13px] text-gray-600" aria-label={summaryText}>
+                                  {summaryText.split(', ').filter(part => !/g (Protein|Carbs|Fat)$/.test(part)).join(' · ') || summaryText}
+                                </span>
                               </button>
                               <button
                                 type="button"
                                 onClick={toggleCategory}
-                                className="flex-shrink-0 p-2 rounded-lg hover:bg-gray-100 transition-colors"
+                                className="shrink-0 min-h-11 px-1 rounded-lg hover:bg-gray-100 transition-colors"
                                 aria-label={expandedCategories[cat.key] ? 'Collapse category' : 'Expand category'}
                               >
                                 <svg
@@ -28705,7 +28462,7 @@ Please add nutritional information manually if needed.`);
                             {showPhotoOptions && photoOptionsAnchor === cat.key && !showCategoryPicker && (
                               isMobile ? (
                                 <div
-                                  className="food-options-dropdown px-4 sm:px-6 mt-2 z-40"
+                                  className="food-options-dropdown pb-2 z-40"
                                   onPointerDown={(e) => e.stopPropagation()}
                                   onClick={(e) => e.stopPropagation()}
                                 >
@@ -28713,7 +28470,7 @@ Please add nutritional information manually if needed.`);
                                     <div className="divide-y divide-gray-100">
                                       <button
                                         type="button"
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                         onClick={() => {
                                           setShowPhotoOptions(false)
                                           setPhotoOptionsAnchor(null)
@@ -28723,15 +28480,15 @@ Please add nutritional information manually if needed.`);
                                           router.push(`/food/analysis?${qs.toString()}`)
                                         }}
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center mr-3 text-blue-600">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Photo Library / Camera</div>
-                                          <div className="text-xs text-gray-500">Capture or pick a photo of your food</div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Camera or photos</div>
+                                          <div className="text-sm text-gray-600">Capture or pick a photo of your food</div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28748,16 +28505,16 @@ Please add nutritional information manually if needed.`);
                                           favoritesActionRef.current = 'diary';
                                           setShowFavoritesPicker(true);
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center mr-3 text-amber-600">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
                                             <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Favorites</div>
-                                          <div className="text-xs text-gray-500">Reuse a saved meal in {categoryLabel(selectedAddCategory)}</div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Favorites</div>
+                                          <div className="text-sm text-gray-600">Reuse a saved meal in {categoryLabel(selectedAddCategory)}</div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28773,19 +28530,19 @@ Please add nutritional information manually if needed.`);
 	                                          router.push(
 	                                            `/food/recommended?date=${encodeURIComponent(
 	                                              selectedDate,
-	                                            )}&category=${encodeURIComponent(cat.key)}&generate=1&fresh=${fresh}`,
+	                                            )}&category=${encodeURIComponent(cat.key)}&fresh=${fresh}`,
 	                                          )
 	                                        }}
-	                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+	                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
 	                                      >
-	                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center mr-3 text-purple-700">
+	                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
 	                                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 19.5L6 21l1.5-3.75m7.5 2.25H5.25A2.25 2.25 0 013 17.25V6.75A2.25 2.25 0 015.25 4.5h9.75A2.25 2.25 0 0117.25 6.75v5.25" />
 	                                          </svg>
 	                                        </div>
-	                                        <div className="flex-1">
-	                                          <div className="text-base font-semibold text-gray-900">Recommended</div>
-	                                          <div className="text-xs text-gray-500">AI meal suggestion • {AI_MEAL_RECOMMENDATION_CREDITS} credits</div>
+	                                        <div className="flex-1 min-w-0">
+	                                          <div className="text-base font-medium text-gray-900">Recommended</div>
+	                                          <div className="text-sm text-gray-600">Meal suggestion · {AI_MEAL_RECOMMENDATION_CREDITS} credits</div>
 	                                        </div>
 	                                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28802,16 +28559,16 @@ Please add nutritional information manually if needed.`);
                                               setPhotoOptionsAnchor(null);
                                               copyCategoryEntriesToToday(cat.key, entriesForCopy);
                                             }}
-                                            className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                            className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                           >
-                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center mr-3 text-emerald-600">
+                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m-6-6h12" />
                                               </svg>
                                             </div>
-                                            <div className="flex-1">
-                                              <div className="text-base font-semibold text-gray-900">Copy {categoryLabel(cat.key)} to Today</div>
-                                              <div className="text-xs text-gray-500">Duplicate all {categoryLabel(cat.key)} entries onto today</div>
+                                            <div className="flex-1 min-w-0">
+                                              <div className="text-base font-medium text-gray-900">Copy {categoryLabel(cat.key)} to Today</div>
+                                              <div className="text-sm text-gray-600">Duplicate all {categoryLabel(cat.key)} entries onto today</div>
                                             </div>
                                             <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28830,16 +28587,16 @@ Please add nutritional information manually if needed.`);
                                               setPhotoOptionsAnchor(null)
                                               openMultiCopyPicker(cat.key)
                                             }}
-                                            className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                            className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                           >
-                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center mr-3 text-teal-700">
+                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 8h3m-3 4h3m-7-8h.01m-.01 4h.01" />
                                               </svg>
                                             </div>
-                                            <div className="flex-1">
-                                              <div className="text-base font-semibold text-gray-900">Copy multiple items</div>
-                                              <div className="text-xs text-gray-500">Choose which {categoryLabel(cat.key)} items to copy</div>
+                                            <div className="flex-1 min-w-0">
+                                              <div className="text-base font-medium text-gray-900">Copy multiple items</div>
+                                              <div className="text-sm text-gray-600">Choose which {categoryLabel(cat.key)} items to copy</div>
                                             </div>
                                             <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28856,16 +28613,16 @@ Please add nutritional information manually if needed.`);
                                             setPhotoOptionsAnchor(null)
                                             pasteMultipleFromClipboard(cat.key, selectedDate)
                                           }}
-                                          className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                          className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                         >
-                                          <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-purple-50 flex items-center justify-center mr-3 text-purple-700">
+                                          <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 4v4a2 2 0 002 2h4a2 2 0 002-2V4m-2 12h2a2 2 0 002-2V8a2 2 0 00-2-2h-2M8 20h8a2 2 0 002-2v-4a2 2 0 00-2-2H8a2 2 0 00-2 2v4a2 2 0 002 2z" />
                                             </svg>
                                           </div>
-                                          <div className="flex-1">
-                                            <div className="text-base font-semibold text-gray-900">Paste items</div>
-                                            <div className="text-xs text-gray-500">Paste {multiCopyClipboardCount} copied item{multiCopyClipboardCount === 1 ? '' : 's'} into {categoryLabel(cat.key)}</div>
+                                          <div className="flex-1 min-w-0">
+                                            <div className="text-base font-medium text-gray-900">Paste items</div>
+                                            <div className="text-sm text-gray-600">Paste {multiCopyClipboardCount} copied item{multiCopyClipboardCount === 1 ? '' : 's'} into {categoryLabel(cat.key)}</div>
                                           </div>
                                           <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28879,19 +28636,18 @@ Please add nutritional information manually if needed.`);
                                           onClick={() => {
                                             setShowPhotoOptions(false)
                                             setPhotoOptionsAnchor(null)
-                                            clearMultiCopyClipboard()
-                                            showQuickToast('Cleared copied items')
+                                            showQuickToast(clearMultiCopyClipboard() ? 'Cleared copied items' : 'Could not clear copied items')
                                           }}
-                                          className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                          className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                         >
-                                          <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center mr-3 text-gray-700">
+                                          <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 12H6" />
                                             </svg>
                                           </div>
-                                          <div className="flex-1">
-                                            <div className="text-base font-semibold text-gray-900">Clear copied items</div>
-                                            <div className="text-xs text-gray-500">Remove items from the clipboard</div>
+                                          <div className="flex-1 min-w-0">
+                                            <div className="text-base font-medium text-gray-900">Clear copied items</div>
+                                            <div className="text-sm text-gray-600">Remove items from the clipboard</div>
                                           </div>
                                         </button>
                                       )}
@@ -28908,16 +28664,16 @@ Please add nutritional information manually if needed.`);
                                           setBarcodeError(null);
                                           setBarcodeValue('');
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center mr-3 text-indigo-600">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h2m2 0h2m2 0h2m2 0h2M4 18h2m2 0h2m2 0h2m2 0h2M7 6v12m4-12v12m4-12v12" />
                                           </svg>
                                         </div>
-                                          <div className="flex-1">
-                                            <div className="text-base font-semibold text-gray-900">Barcode Scanner</div>
-                                            <div className="text-xs text-gray-500">Scan packaged foods • 3 credits per scan</div>
+                                          <div className="flex-1 min-w-0">
+                                            <div className="text-base font-medium text-gray-900">Barcode Scanner</div>
+                                            <div className="text-sm text-gray-600">Packaged food · 3 credits per match</div>
                                           </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28932,16 +28688,16 @@ Please add nutritional information manually if needed.`);
 	                                            targetCategory: cat.key,
 	                                          })
 	                                        }
-	                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+	                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
 	                                      >
-	                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center mr-3 text-green-600">
+	                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
 	                                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v12m6-6H6" />
 	                                          </svg>
 	                                        </div>
-	                                      <div className="flex-1">
-	                                        <div className="text-base font-semibold text-gray-900">Add ingredient</div>
-	                                        <div className="text-xs text-gray-500">Search a database and add one item</div>
+	                                      <div className="flex-1 min-w-0">
+	                                        <div className="text-base font-medium text-gray-900">Add ingredient</div>
+	                                        <div className="text-sm text-gray-600">Search a database and add one item</div>
 	                                      </div>
 	                                      <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28955,16 +28711,16 @@ Please add nutritional information manually if needed.`);
 	                                          setPhotoOptionsAnchor(null)
 	                                          router.push(`/food/build-meal?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(cat.key)}`)
 	                                        }}
-	                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+	                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
 	                                      >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center mr-3 text-emerald-700">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Build a meal</div>
-                                          <div className="text-xs text-gray-500">Combine multiple ingredients into one entry</div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Build a meal</div>
+                                          <div className="text-sm text-gray-600">Combine multiple ingredients into one entry</div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -28977,20 +28733,46 @@ Please add nutritional information manually if needed.`);
                                           setShowPhotoOptions(false)
                                           setPhotoOptionsAnchor(null)
                                           router.push(
-                                            `/food/import-recipe?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(cat.key)}`,
+                                            `/food/import-recipe?create=1&date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(cat.key)}`,
                                           )
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center mr-3 text-emerald-700">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 00-2 2v10a2 2 0 002 2m0-14a2 2 0 012 2v10a2 2 0 01-2 2m0 0v2m-4-6h8" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Import Recipe</div>
-                                          <div className="text-xs text-gray-500">
-                                            Import by URL ({RECIPE_IMPORT_URL_CREDITS} credits) or photo ({RECIPE_IMPORT_PHOTO_CREDITS} credits) and auto-fill Build a meal
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Create Recipe</div>
+                                          <div className="text-sm text-gray-600">
+                                            Enter ingredients, servings and steps
+                                          </div>
+                                        </div>
+                                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                        </svg>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setShowPhotoOptions(false)
+                                          setPhotoOptionsAnchor(null)
+                                          router.push(
+                                            `/food/import-recipe?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(cat.key)}`,
+                                          )
+                                        }}
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
+                                      >
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
+                                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 00-2 2v10a2 2 0 002 2m0-14a2 2 0 012 2v10a2 2 0 01-2 2m0 0v2m-4-6h8" />
+                                          </svg>
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Import Recipe</div>
+                                          <div className="text-sm text-gray-600">
+                                            Link · {RECIPE_IMPORT_URL_CREDITS} credits · Photos · {RECIPE_IMPORT_PHOTO_CREDITS} credits
                                           </div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -29008,16 +28790,16 @@ Please add nutritional information manually if needed.`);
                                           qs.set('category', cat.key)
                                           router.push(`/food/water?${qs.toString()}`)
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center mr-3 text-sky-600">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                         <svg className="h-5 w-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3.75C9.25 7.2 6.75 10.65 6.75 14a5.25 5.25 0 1010.5 0C17.25 10.65 14.75 7.2 12 3.75z" />
                                         </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Log Water Intake</div>
-                                          <div className="text-xs text-gray-500">Add water, tea, coffee, or bottle sizes</div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Log Water Intake</div>
+                                          <div className="text-sm text-gray-600">Add water, tea, coffee, or bottle sizes</div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29025,7 +28807,7 @@ Please add nutritional information manually if needed.`);
                                       </button>
 
                                       {(() => {
-                                        const entriesForCombine = entriesByCategory[cat.key] || []
+                                        const entriesForCombine = combinableFoods(cat.key)
                                         return Array.isArray(entriesForCombine) && entriesForCombine.length > 1 ? (
                                           <button
                                             type="button"
@@ -29034,16 +28816,16 @@ Please add nutritional information manually if needed.`);
                                               setPhotoOptionsAnchor(null)
                                               openCombinePicker(cat.key)
                                             }}
-                                            className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                            className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                           >
-                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center mr-3 text-emerald-700">
+                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h8M8 12h8M8 17h8" />
                                               </svg>
                                             </div>
-                                            <div className="flex-1">
-                                              <div className="text-base font-semibold text-gray-900">Combine ingredients</div>
-                                              <div className="text-xs text-gray-500">Pick existing foods and combine into one meal</div>
+                                            <div className="flex-1 min-w-0">
+                                              <div className="text-base font-medium text-gray-900">Combine ingredients</div>
+                                              <div className="text-sm text-gray-600">Pick existing foods and combine into one meal</div>
                                             </div>
                                             <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29082,7 +28864,7 @@ Please add nutritional information manually if needed.`);
                                     <div className="divide-y divide-gray-100">
                                       <button
                                         type="button"
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                         onClick={() => {
                                           setShowPhotoOptions(false)
                                           setPhotoOptionsAnchor(null)
@@ -29092,15 +28874,15 @@ Please add nutritional information manually if needed.`);
                                           router.push(`/food/analysis?${qs.toString()}`)
                                         }}
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center mr-3 text-blue-600">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Photo Library / Camera</div>
-                                          <div className="text-xs text-gray-500">Capture or pick a photo of your food</div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Camera or photos</div>
+                                          <div className="text-sm text-gray-600">Capture or pick a photo of your food</div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29117,16 +28899,16 @@ Please add nutritional information manually if needed.`);
                                           favoritesActionRef.current = 'diary';
                                           setShowFavoritesPicker(true);
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center mr-3 text-amber-600">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
                                             <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
                                           </svg>
                                         </div>
-	                                        <div className="flex-1">
-	                                          <div className="text-base font-semibold text-gray-900">Favorites</div>
-	                                          <div className="text-xs text-gray-500">Reuse a saved meal in {categoryLabel(cat.key)}</div>
+	                                        <div className="flex-1 min-w-0">
+	                                          <div className="text-base font-medium text-gray-900">Favorites</div>
+	                                          <div className="text-sm text-gray-600">Reuse a saved meal in {categoryLabel(cat.key)}</div>
 	                                        </div>
 	                                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29142,19 +28924,19 @@ Please add nutritional information manually if needed.`);
 		                                              router.push(
 		                                                `/food/recommended?date=${encodeURIComponent(
 		                                                  selectedDate,
-		                                                )}&category=${encodeURIComponent(cat.key)}&generate=1&fresh=${fresh}`,
+		                                                )}&category=${encodeURIComponent(cat.key)}&fresh=${fresh}`,
 		                                              )
 		                                            }}
-		                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+		                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
 		                                      >
-	                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center mr-3 text-purple-700">
+	                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
 	                                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 19.5L6 21l1.5-3.75m7.5 2.25H5.25A2.25 2.25 0 013 17.25V6.75A2.25 2.25 0 015.25 4.5h9.75A2.25 2.25 0 0117.25 6.75v5.25" />
 	                                          </svg>
 	                                        </div>
-	                                        <div className="flex-1">
-	                                          <div className="text-base font-semibold text-gray-900">Recommended</div>
-	                                          <div className="text-xs text-gray-500">AI meal suggestion • {AI_MEAL_RECOMMENDATION_CREDITS} credits</div>
+	                                        <div className="flex-1 min-w-0">
+	                                          <div className="text-base font-medium text-gray-900">Recommended</div>
+	                                          <div className="text-sm text-gray-600">Meal suggestion · {AI_MEAL_RECOMMENDATION_CREDITS} credits</div>
 	                                        </div>
 	                                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29171,16 +28953,16 @@ Please add nutritional information manually if needed.`);
                                               setPhotoOptionsAnchor(null);
                                               copyCategoryEntriesToToday(cat.key, entriesForCopy);
                                             }}
-                                            className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                            className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                           >
-                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center mr-3 text-emerald-600">
+                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m-6-6h12" />
                                               </svg>
                                             </div>
-                                            <div className="flex-1">
-                                              <div className="text-base font-semibold text-gray-900">Copy {categoryLabel(cat.key)} to Today</div>
-                                              <div className="text-xs text-gray-500">Duplicate all {categoryLabel(cat.key)} entries onto today</div>
+                                            <div className="flex-1 min-w-0">
+                                              <div className="text-base font-medium text-gray-900">Copy {categoryLabel(cat.key)} to Today</div>
+                                              <div className="text-sm text-gray-600">Duplicate all {categoryLabel(cat.key)} entries onto today</div>
                                             </div>
                                             <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29199,16 +28981,16 @@ Please add nutritional information manually if needed.`);
                                               setPhotoOptionsAnchor(null)
                                               openMultiCopyPicker(cat.key)
                                             }}
-                                            className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                            className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                           >
-                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center mr-3 text-teal-700">
+                                            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 8h3m-3 4h3m-7-8h.01m-.01 4h.01" />
                                               </svg>
                                             </div>
-                                            <div className="flex-1">
-                                              <div className="text-base font-semibold text-gray-900">Copy multiple items</div>
-                                              <div className="text-xs text-gray-500">Choose which {categoryLabel(cat.key)} items to copy</div>
+                                            <div className="flex-1 min-w-0">
+                                              <div className="text-base font-medium text-gray-900">Copy multiple items</div>
+                                              <div className="text-sm text-gray-600">Choose which {categoryLabel(cat.key)} items to copy</div>
                                             </div>
                                             <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29225,16 +29007,16 @@ Please add nutritional information manually if needed.`);
                                             setPhotoOptionsAnchor(null)
                                             pasteMultipleFromClipboard(cat.key, selectedDate)
                                           }}
-                                          className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                          className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                         >
-                                          <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-purple-50 flex items-center justify-center mr-3 text-purple-700">
+                                          <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 4v4a2 2 0 002 2h4a2 2 0 002-2V4m-2 12h2a2 2 0 002-2V8a2 2 0 00-2-2h-2M8 20h8a2 2 0 002-2v-4a2 2 0 00-2-2H8a2 2 0 00-2 2v4a2 2 0 002 2z" />
                                             </svg>
                                           </div>
-                                          <div className="flex-1">
-                                            <div className="text-base font-semibold text-gray-900">Paste items</div>
-                                            <div className="text-xs text-gray-500">Paste {multiCopyClipboardCount} copied item{multiCopyClipboardCount === 1 ? '' : 's'} into {categoryLabel(cat.key)}</div>
+                                          <div className="flex-1 min-w-0">
+                                            <div className="text-base font-medium text-gray-900">Paste items</div>
+                                            <div className="text-sm text-gray-600">Paste {multiCopyClipboardCount} copied item{multiCopyClipboardCount === 1 ? '' : 's'} into {categoryLabel(cat.key)}</div>
                                           </div>
                                           <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29248,19 +29030,18 @@ Please add nutritional information manually if needed.`);
                                           onClick={() => {
                                             setShowPhotoOptions(false)
                                             setPhotoOptionsAnchor(null)
-                                            clearMultiCopyClipboard()
-                                            showQuickToast('Cleared copied items')
+                                            showQuickToast(clearMultiCopyClipboard() ? 'Cleared copied items' : 'Could not clear copied items')
                                           }}
-                                          className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                          className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                         >
-                                          <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center mr-3 text-gray-700">
+                                          <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 12H6" />
                                             </svg>
                                           </div>
-                                          <div className="flex-1">
-                                            <div className="text-base font-semibold text-gray-900">Clear copied items</div>
-                                            <div className="text-xs text-gray-500">Remove items from the clipboard</div>
+                                          <div className="flex-1 min-w-0">
+                                            <div className="text-base font-medium text-gray-900">Clear copied items</div>
+                                            <div className="text-sm text-gray-600">Remove items from the clipboard</div>
                                           </div>
                                         </button>
                                       )}
@@ -29277,16 +29058,16 @@ Please add nutritional information manually if needed.`);
                                           setBarcodeError(null);
                                           setBarcodeValue('');
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center mr-3 text-indigo-600">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h2m2 0h2m2 0h2m2 0h2M4 18h2m2 0h2m2 0h2m2 0h2M7 6v12m4-12v12m4-12v12" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Barcode Scanner</div>
-                                          <div className="text-xs text-gray-500">Scan packaged foods</div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Barcode Scanner</div>
+                                          <div className="text-sm text-gray-600">Scan packaged foods</div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29301,16 +29082,16 @@ Please add nutritional information manually if needed.`);
 	                                            targetCategory: cat.key,
 	                                          })
 	                                        }
-	                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+	                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
 	                                      >
-	                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center mr-3 text-green-600">
+	                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
 	                                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v12m6-6H6" />
 	                                          </svg>
 	                                        </div>
-	                                        <div className="flex-1">
-	                                          <div className="text-base font-semibold text-gray-900">Add ingredient</div>
-	                                          <div className="text-xs text-gray-500">Search a database and add one item</div>
+	                                        <div className="flex-1 min-w-0">
+	                                          <div className="text-base font-medium text-gray-900">Add ingredient</div>
+	                                          <div className="text-sm text-gray-600">Search a database and add one item</div>
 	                                        </div>
 	                                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 	                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29324,16 +29105,16 @@ Please add nutritional information manually if needed.`);
                                           setPhotoOptionsAnchor(null)
                                           router.push(`/food/build-meal?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(cat.key)}`)
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center mr-3 text-emerald-700">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Build a meal</div>
-                                          <div className="text-xs text-gray-500">Combine multiple ingredients into one entry</div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Build a meal</div>
+                                          <div className="text-sm text-gray-600">Combine multiple ingredients into one entry</div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29346,20 +29127,46 @@ Please add nutritional information manually if needed.`);
                                           setShowPhotoOptions(false)
                                           setPhotoOptionsAnchor(null)
                                           router.push(
-                                            `/food/import-recipe?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(cat.key)}`,
+                                            `/food/import-recipe?create=1&date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(cat.key)}`,
                                           )
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center mr-3 text-emerald-700">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 00-2 2v10a2 2 0 002 2m0-14a2 2 0 012 2v10a2 2 0 01-2 2m0 0v2m-4-6h8" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Import Recipe</div>
-                                          <div className="text-xs text-gray-500">
-                                            Import by URL ({RECIPE_IMPORT_URL_CREDITS} credits) or photo ({RECIPE_IMPORT_PHOTO_CREDITS} credits) and auto-fill Build a meal
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Create Recipe</div>
+                                          <div className="text-sm text-gray-600">
+                                            Enter ingredients, servings and steps
+                                          </div>
+                                        </div>
+                                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                        </svg>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setShowPhotoOptions(false)
+                                          setPhotoOptionsAnchor(null)
+                                          router.push(
+                                            `/food/import-recipe?date=${encodeURIComponent(selectedDate)}&category=${encodeURIComponent(cat.key)}`,
+                                          )
+                                        }}
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
+                                      >
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
+                                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 00-2 2v10a2 2 0 002 2m0-14a2 2 0 012 2v10a2 2 0 01-2 2m0 0v2m-4-6h8" />
+                                          </svg>
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Import Recipe</div>
+                                          <div className="text-sm text-gray-600">
+                                            Link · {RECIPE_IMPORT_URL_CREDITS} credits · Photos · {RECIPE_IMPORT_PHOTO_CREDITS} credits
                                           </div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -29378,16 +29185,16 @@ Please add nutritional information manually if needed.`);
                                           qs.set('category', cat.key)
                                           router.push(`/food/water?${qs.toString()}`)
                                         }}
-                                        className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                        className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                       >
-                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center mr-3 text-sky-600">
+                                        <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                           <svg className="h-5 w-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3.75C9.25 7.2 6.75 10.65 6.75 14a5.25 5.25 0 1010.5 0C17.25 10.65 14.75 7.2 12 3.75z" />
                                           </svg>
                                         </div>
-                                        <div className="flex-1">
-                                          <div className="text-base font-semibold text-gray-900">Log Water Intake</div>
-                                          <div className="text-xs text-gray-500">Add water, tea, coffee, or bottle sizes</div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-base font-medium text-gray-900">Log Water Intake</div>
+                                          <div className="text-sm text-gray-600">Add water, tea, coffee, or bottle sizes</div>
                                         </div>
                                         <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29395,7 +29202,7 @@ Please add nutritional information manually if needed.`);
                                       </button>
 
                                       {(() => {
-                                        const entriesForCombine = entriesByCategory[cat.key] || []
+                                        const entriesForCombine = combinableFoods(cat.key)
                                         return Array.isArray(entriesForCombine) && entriesForCombine.length > 1 ? (
                                           <button
                                             type="button"
@@ -29404,16 +29211,16 @@ Please add nutritional information manually if needed.`);
                                                 setPhotoOptionsAnchor(null)
                                                 openCombinePicker(cat.key)
                                               }}
-                                              className="w-full text-left flex items-center px-4 py-3 hover:bg-gray-50 transition-colors"
+                                              className="w-full text-left flex items-center px-4 py-3.5 hover:bg-gray-50 transition-colors"
                                             >
-                                              <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center mr-3 text-emerald-700">
+                                              <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#edf8f0] flex items-center justify-center mr-3 text-[#267245]">
                                                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h8M8 12h8M8 17h8" />
                                                 </svg>
                                               </div>
-                                              <div className="flex-1">
-                                                <div className="text-base font-semibold text-gray-900">Combine ingredients</div>
-                                                <div className="text-xs text-gray-500">Pick existing foods and combine into one meal</div>
+                                              <div className="flex-1 min-w-0">
+                                                <div className="text-base font-medium text-gray-900">Combine ingredients</div>
+                                                <div className="text-sm text-gray-600">Pick existing foods and combine into one meal</div>
                                               </div>
                                               <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -29428,7 +29235,8 @@ Please add nutritional information manually if needed.`);
                             )}
                           </div>
                           {expandedCategories[cat.key] && (
-                            <div className="border-t border-gray-100 bg-white space-y-0 divide-y divide-gray-100 px-0 sm:px-6 pb-0 overflow-visible">
+                            <div className="border-t border-gray-100 space-y-0 divide-y divide-gray-100 pb-2">
+                              {visibleFoodEntries.length > 0 && <div className="px-3.5 py-2 text-sm text-gray-600">{summaryText}</div>}
                               {visibleEntries.length === 0 ? (
                                 <div className="text-sm text-gray-500 px-1 py-3 text-center">No entries in this category yet.</div>
                               ) : (
@@ -29444,6 +29252,199 @@ Please add nutritional information manually if needed.`);
                     })
                   })()}
               </div>
+              <div className="bg-white border border-gray-200 rounded-[18px] overflow-hidden mt-3">
+		                <div className="px-4 py-4 flex items-start justify-between gap-3">
+		                  <div className="flex items-start gap-3 min-w-0">
+		                    <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 flex-shrink-0">
+		                      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+		                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+		                      </svg>
+		                    </div>
+		                    <div className="min-w-0">
+		                      <div className="text-sm font-semibold text-gray-900">Exercise</div>
+		                      <div className="text-xs text-gray-500 mt-0.5">
+		                        Burned:{' '}
+		                        <span className="font-semibold text-emerald-600">
+		                          +{Math.round(convertKcalToUnit(effectiveExerciseCaloriesKcal, energyUnit) || 0)} {energyUnit}
+		                        </span>
+		                      </div>
+		                    </div>
+		                  </div>
+		                  <div className="flex items-center gap-2 flex-wrap justify-end">
+		                    {fitbitConnected && (
+		                      <span className="text-[11px] sm:text-xs bg-gray-100 rounded-full px-2 py-1 border border-gray-200">
+		                        Fitbit
+		                      </span>
+		                    )}
+		                    {garminConnected && (
+		                      <span className="text-[11px] sm:text-xs bg-gray-100 rounded-full px-2 py-1 border border-gray-200">
+		                        Garmin Connect
+		                      </span>
+		                    )}
+		                    {!fitbitConnected && !garminConnected && (
+		                      <button
+		                        type="button"
+		                        onClick={goToDevices}
+		                        className="px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700"
+		                      >
+		                        Connect device
+		                      </button>
+		                    )}
+                    {(fitbitConnected || garminConnected) && (
+                      <button
+                        type="button"
+                        onClick={() => syncExerciseFromDevices()}
+                        disabled={exerciseSyncing}
+                        className="p-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-60"
+                        title="Refresh from device"
+                        aria-label="Refresh from device"
+                      >
+                        <svg className="w-4 h-4 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M4.5 12a7.5 7.5 0 0 1 13.5-4.5m0 0V4.5m0 3h-3M19.5 12a7.5 7.5 0 0 1-13.5 4.5m0 0v3m0-3h3"
+                          />
+                        </svg>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openCreateExercise}
+                      className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                      title="Add exercise"
+                      aria-label="Add exercise"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                      </svg>
+                    </button>
+		                  </div>
+		                </div>
+
+		                <div className="border-t border-gray-100">
+		                  {exerciseError && (
+		                    <div className="px-4 py-3 text-sm text-red-600">{exerciseError}</div>
+		                  )}
+		                  {exerciseLoading ? (
+		                    <div className="px-4 py-3 text-sm text-gray-500">Loading…</div>
+		                  ) : (
+		                    <div className="divide-y divide-gray-100">
+                      {exerciseEntries.length === 0 ? (
+                        <div className="px-4 py-3 text-sm text-gray-500 flex items-center justify-between gap-3">
+                          <span>No exercise logged for this date.</span>
+                          <button
+                            type="button"
+                            onClick={openCreateExercise}
+                            className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            title="Add exercise"
+                            aria-label="Add exercise"
+                          >
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                            </svg>
+                          </button>
+                        </div>
+                      ) : (
+		                        exerciseEntries.map((entry: any) => {
+		                          const calories = convertKcalToUnit(Number(entry?.calories) || 0, energyUnit)
+		                          const duration = Number(entry?.durationMinutes) || 0
+		                          const source = String(entry?.source || '').toUpperCase()
+		                          const isManual = source === 'MANUAL'
+                              const isDeleting = Boolean(entry?.id) && exerciseDeletingId === entry.id
+		                          const distanceKm =
+		                            typeof entry?.distanceKm === 'number' && Number.isFinite(entry.distanceKm) && entry.distanceKm > 0
+		                              ? Number(entry.distanceKm)
+		                              : null
+		                          const sourceLabel =
+		                            source === 'FITBIT'
+		                              ? 'Fitbit'
+		                              : source === 'GARMIN'
+		                                ? 'Garmin Connect'
+		                                : source === 'APPLE_HEALTH'
+		                                  ? 'Apple Health'
+		                                  : 'Manual'
+		                          const title = (() => {
+		                            const typeName = String(entry?.exerciseType?.name || '').trim()
+		                            const label = String(entry?.label || '').trim()
+		                            if (distanceKm) {
+		                              if (typeName) return typeName.split(',')[0].trim() || typeName
+		                              return (label || 'Exercise').replace(/\s*\([^)]*km\/h[^)]*\)\s*$/i, '').trim() || 'Exercise'
+		                            }
+		                            return label || typeName || 'Exercise'
+		                          })()
+		                          const subtitleParts: string[] = []
+		                          if (distanceKm) subtitleParts.push(`${formatDistanceForInput(distanceKm)} km`)
+		                          subtitleParts.push(`${Math.round(duration)} min`)
+		                          subtitleParts.push(sourceLabel)
+		                          return (
+		                            <div
+		                              key={entry.id}
+		                              className={`px-4 py-3 flex items-center justify-between gap-3 ${
+                                    isManual && !isDeleting ? 'cursor-pointer hover:bg-gray-50' : ''
+                                  } ${isDeleting ? 'opacity-60' : ''}`}
+		                              role={isManual ? 'button' : undefined}
+		                              tabIndex={isManual ? 0 : undefined}
+		                              onClick={isManual && !isDeleting ? () => openEditExercise(entry) : undefined}
+		                              onKeyDown={
+		                                isManual
+		                                  ? (e) => {
+		                                      if (e.key === 'Enter' || e.key === ' ') {
+		                                        e.preventDefault()
+		                                        if (!isDeleting) openEditExercise(entry)
+		                                      }
+		                                    }
+		                                  : undefined
+		                              }
+		                            >
+		                              <div className="min-w-0">
+		                                <div className="text-sm font-semibold text-gray-900 truncate">
+		                                  {title}
+		                                </div>
+		                                <div className="text-xs text-gray-500">
+		                                  {subtitleParts.join(' • ')}
+		                                </div>
+		                              </div>
+		                              <div className="flex items-center gap-2">
+		                                <div className="text-sm font-semibold text-gray-900">
+		                                  {Math.round(calories || 0)} {energyUnit}
+		                                </div>
+		                                {Boolean(entry?.id) && (
+		                                  <button
+		                                    type="button"
+                                        disabled={isDeleting}
+		                                    onClick={(e) => {
+		                                      e.stopPropagation()
+                                          if (!isDeleting) deleteExerciseEntry(entry.id)
+		                                    }}
+		                                    className={`p-2 rounded-xl focus:outline-none focus:ring-2 ${
+                                          isDeleting
+                                            ? 'bg-red-50 text-red-700 ring-1 ring-red-200 cursor-wait'
+                                            : 'hover:bg-gray-100 text-gray-500 focus:ring-emerald-200'
+                                        }`}
+		                                    title="Delete"
+		                                    aria-label="Delete exercise"
+		                                  >
+		                                    <svg
+                                          className={`w-4 h-4 ${isDeleting ? 'animate-pulse' : ''}`}
+                                          fill="none"
+                                          stroke="currentColor"
+                                          viewBox="0 0 24 24"
+                                        >
+		                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22m-5-3H6a1 1 0 00-1 1v2h14V5a1 1 0 00-1-1z" />
+		                                    </svg>
+		                                  </button>
+		                                )}
+		                              </div>
+		                            </div>
+		                          )
+		                        })
+		                      )}
+		                    </div>
+		                  )}
+		                </div>
+		              </div>
             </>
           )}
         </div>
@@ -29654,9 +29655,9 @@ Please add nutritional information manually if needed.`);
 	                            >
                               <div className="flex items-center justify-between gap-3 min-w-0">
                                 <div className="min-w-0">
-                                  <div className="text-sm font-medium text-gray-800 truncate">{item.label}</div>
-                                  <div className="text-xs text-gray-600 truncate">{serving}</div>
-                                  {recentUsedText && <div className="text-[11px] text-gray-500 truncate">{recentUsedText}</div>}
+                                  <div className="text-sm font-medium text-gray-800 break-words">{item.label}</div>
+                                  <div className="text-xs text-gray-600 break-words">{serving}</div>
+                                  {recentUsedText && <div className="text-[11px] text-gray-500 break-words">{recentUsedText}</div>}
                                 </div>
                                 <div className="flex flex-col items-end gap-1 flex-shrink-0">
                                   {calories != null && (
@@ -29679,11 +29680,8 @@ Please add nutritional information manually if needed.`);
 	                              <button
                                 type="button"
                                 disabled={!canSaveFromAll}
-                                onClick={() => {
-                                  if (!item?.entry) return
-                                  handleAddToFavorites(item.entry)
-                                  setFavoritesActiveTab('favorites')
-                                  showQuickToast('Saved to Favorites')
+                                onClick={async () => {
+                                  if (item?.entry && await handleAddToFavorites(item.entry)) setFavoritesActiveTab('favorites')
                                 }}
                                 className="px-3 flex items-center justify-center hover:bg-emerald-50 text-helfi-green disabled:opacity-50"
                                 title={isSaved ? 'Already in favorites' : 'Save to favorites'}
@@ -29725,7 +29723,7 @@ Please add nutritional information manually if needed.`);
                             {canEditFavorite && (
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={async () => {
                                   try {
                                     const fav = item.favorite
                                     const favId = favoriteId ? String(favoriteId) : ''
@@ -29748,7 +29746,7 @@ Please add nutritional information manually if needed.`);
                                       const shouldBeCustom =
                                         entryMethod === 'combined' || entryMethod === 'meal-builder' || isMealBuilderDiaryEntry(entry)
                                       if (shouldBeCustom) {
-                                        const saved = saveFavoriteFromEntry(entry, { forceCustomMeal: true })
+                                        const saved = await saveFavoriteFromEntry(entry, { forceCustomMeal: true })
                                         const newFavId = String(saved?.favorite?.id || '').trim()
                                         if (!newFavId) return
                                         const favCategory =
@@ -29931,17 +29929,15 @@ Please add nutritional information manually if needed.`);
                   const key = entrySelectionKey(entry)
                   const checked = Boolean(multiCopySelectedKeys[key])
                   const totals = getEntryTotals(entry)
-                  const calories =
-                    typeof totals?.calories === 'number' && Number.isFinite(totals.calories)
-                      ? Math.round(totals.calories)
-                      : null
-                  const label = sanitizeMealDescription(
+                  const energy = displayedEntryEnergy(entry, totals?.calories)
+                  const calories = energy == null ? null : Math.round(energy)
+                  const label = entry?.name || sanitizeMealDescription(
                     (entry?.description || '').toString().split('\n')[0].split('Calories:')[0],
                   )
                   return (
                     <button
                       key={key || String(entry?.id ?? '') || `multi-copy-${idx}`}
-                      type="button"
+                      type="button" role="checkbox" aria-checked={checked}
                       onClick={() => {
                         if (!key) return
                         setMultiCopySelectedKeys((prev) => ({
@@ -29949,18 +29945,12 @@ Please add nutritional information manually if needed.`);
                           [key]: !Boolean(prev?.[key]),
                         }))
                       }}
-                      className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 transition-colors"
+                      className={`w-full flex items-center gap-3 px-4 py-4 text-left transition-colors ${checked ? "bg-[#edf8f0]" : "hover:bg-gray-50"}`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => {}}
-                        className="h-5 w-5 accent-emerald-600"
-                        aria-label={`Select ${label}`}
-                      />
+                      <span aria-hidden="true" className={checked ? "text-[#267245] text-xl" : "text-gray-500 text-xl"}>{checked ? "☑" : "☐"}</span>
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-gray-900 truncate">{label || 'Food item'}</div>
-                        <div className="text-xs text-gray-500 truncate">
+                        <div className="text-sm font-medium text-gray-900 break-words">{label || 'Food item'}</div>
+                        <div className="text-xs text-gray-500 break-words">
                           {formatTimeWithAMPM(entry?.time || '')}
                         </div>
                       </div>
@@ -29985,7 +29975,8 @@ Please add nutritional information manually if needed.`);
                   return key && Boolean(multiCopySelectedKeys[key])
                 })
                 const items: MultiCopyClipboardItem[] = selected.map((entry: any) => ({
-                  description: (entry?.description || '').toString(),
+                  name: entry?.name || entry?.label,
+                  description: (entry?.description || entry?.name || entry?.label || '').toString(),
                   nutrition: entry?.nutrition ?? null,
                   total: (entry as any)?.total ?? null,
                   items: Array.isArray(entry?.items) && entry.items.length > 0 ? entry.items : null,
@@ -29994,7 +29985,10 @@ Please add nutritional information manually if needed.`);
                   createdAt: typeof entry?.createdAt === 'string' ? entry.createdAt : null,
                   method: typeof entry?.method === 'string' ? entry.method : null,
                 }))
-                writeMultiCopyClipboard(items)
+                if (!writeMultiCopyClipboard(items)) {
+                  showQuickToast('Could not copy these foods. Check your browser storage.')
+                  return
+                }
                 closeMultiCopyPicker()
                 showQuickToast(`Copied ${items.length} item${items.length === 1 ? '' : 's'}`)
               }}
@@ -30039,13 +30033,13 @@ Please add nutritional information manually if needed.`);
             </div>
 
             <div className="px-4 py-3 border-b border-gray-200 space-y-2">
-            <div className="text-sm text-gray-700">Pick the foods you want to combine.</div>
+            <div className="text-sm text-gray-700">Choose 2 to 20 foods from this meal.</div>
             <div className="space-y-1">
               <label className="block text-xs font-semibold text-gray-700">New meal name</label>
               <input
                 value={combineMealName}
                 onChange={(e) => setCombineMealName(e.target.value)}
-                placeholder={combineCategory ? `Louie's ${categoryLabel(combineCategory).toLowerCase()}` : "Louie's meal"}
+                maxLength={160} aria-label="New meal name" placeholder="e.g. Breakfast omelette" disabled={combineSaving}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               />
             </div>
@@ -30060,17 +30054,15 @@ Please add nutritional information manually if needed.`);
                   const key = entrySelectionKey(entry)
                   const checked = Boolean(combineSelectedKeys[key])
                   const totals = getEntryTotals(entry)
-                  const calories =
-                    typeof totals?.calories === 'number' && Number.isFinite(totals.calories)
-                      ? Math.round(totals.calories)
-                      : null
-                  const label = sanitizeMealDescription(
+                  const energy = displayedEntryEnergy(entry, totals?.calories)
+                  const calories = energy == null ? null : Math.round(energy)
+                  const label = entry?.name || sanitizeMealDescription(
                     (entry?.description || '').toString().split('\n')[0].split('Calories:')[0],
                   )
                   return (
                     <button
                       key={key || String(entry?.id ?? '') || `combine-${idx}`}
-                      type="button"
+                      type="button" role="checkbox" aria-checked={checked} disabled={combineSaving}
                       onClick={() => {
                         if (!key) return
                         setCombineSelectedKeys((prev) => ({
@@ -30078,18 +30070,12 @@ Please add nutritional information manually if needed.`);
                           [key]: !Boolean(prev?.[key]),
                         }))
                       }}
-                      className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 transition-colors"
+                      className={`w-full flex items-center gap-3 px-4 py-4 text-left transition-colors ${checked ? "bg-[#edf8f0]" : "hover:bg-gray-50"}`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => {}}
-                        className="h-5 w-5 accent-emerald-600"
-                        aria-label={`Select ${label}`}
-                      />
+                      <span aria-hidden="true" className={checked ? "text-[#267245] text-xl" : "text-gray-500 text-xl"}>{checked ? "☑" : "☐"}</span>
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-gray-900 truncate">{label || 'Food item'}</div>
-                        <div className="text-xs text-gray-500 truncate">{formatTimeWithAMPM(entry?.time || '')}</div>
+                        <div className="text-sm font-medium text-gray-900 break-words">{label || 'Food item'}</div>
+                        <div className="text-xs text-gray-500 break-words">{formatTimeWithAMPM(entry?.time || '')}</div>
                       </div>
                       {calories !== null && (
                         <div className="text-sm font-semibold text-gray-900">{calories} kcal</div>
@@ -30104,10 +30090,10 @@ Please add nutritional information manually if needed.`);
             <div className="fixed md:static inset-x-0 bottom-0 z-10 border-t border-gray-200 bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] space-y-2 md:mt-auto">
             <button
               type="button"
-              disabled={combineSelectedCount === 0 || combineSaving}
+              disabled={combineSelectedCount < 2 || combineSelectedCount > 20 || combineSaving}
               onClick={combineSelectedEntries}
               className={`w-full py-3 rounded-xl font-semibold transition-colors ${
-                combineSelectedCount === 0 || combineSaving
+                combineSelectedCount < 2 || combineSelectedCount > 20 || combineSaving
                   ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
                   : 'bg-helfi-green text-white hover:bg-green-600'
               }`}
@@ -30115,7 +30101,7 @@ Please add nutritional information manually if needed.`);
               {combineSaving ? 'Saving…' : `Combine${combineSelectedCount > 0 ? ` (${combineSelectedCount})` : ''}`}
             </button>
             <div className="text-xs text-gray-500 text-center">
-              This will save one combined meal and remove the selected items.
+              One meal replaces these entries and is saved in Custom meals.
             </div>
             </div>
           </div>

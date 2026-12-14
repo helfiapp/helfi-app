@@ -21,6 +21,14 @@ const check = vm.runInContext(ts.transpile(`(${guard})`, { target: ts.ScriptTarg
 const before = { id: 7, clientId: 'saved-food', dbId: 'persisted', nutrition: { calories: 127, sugar: 0.8 }, total: { calories: 127 }, items: [{ calories: 127.2, servings: 1, sugar_g: 0.8 }] }
 const after = { ...before, nutrition: { calories: 636, sugar: 4 }, total: { calories: 636 }, items: [{ calories: 127.2, servings: 5, sugar_g: 0.8 }] }
 const original = JSON.stringify(before)
+const titleFunction = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'diaryLogDescription')
+assert.ok(titleFunction)
+const display = vm.runInContext(ts.transpile('(' + titleFunction.getText(source) + ')', { target: ts.ScriptTarget.ES2020 }), context)
+const meal = { name: 'Grilled salmon fillet', description: 'Grilled salmon fillet, Zucchini', items: [{ name: 'Grilled salmon fillet' }, { name: 'Zucchini' }], nutrients: { customMeal: true } }
+assert.equal(display(meal), meal.name)
+assert.equal(display({ ...meal, description: 'Lunch, 1.5 servings' }), 'Lunch, 1.5 servings')
+assert.equal(display({ ...meal, nutrients: { ...meal.nutrients, __favoriteId: 'linked' } }), meal.description)
+assert.equal(check([{ ...before, description: meal.description }], [{ ...before, description: display(meal) }]), false, 'a title alone can change on refresh')
 assert.equal(check([before], [after]), false, 'same IDs must accept updated server nutrients')
 assert.equal(check([before], [structuredClone(before)]), true)
 assert.equal(check([before], [{ ...before, nutrition: { sugar: 0.8, calories: 127 } }]), true, 'property order is immaterial')
