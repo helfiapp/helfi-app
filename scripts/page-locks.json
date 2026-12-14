@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T13:05:34.160Z",
+  "generatedAt": "2026-12-14T13:19:25.225Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "46a7aa67b4c42a5252052e8069e58c32fe30317fe052bd0d8e01b8c5be4d838a",
@@ -35,7 +35,7 @@
     "app/food/analysis/page.tsx": "7282663fa2d6b3236c5c966de59e735b9edf9e479b28de4f843747d8f67cdbf4",
     "app/food/build-meal/page.tsx": "b0e3486c8c49c185702d77a3b5de653833289c5b7584494ff8ef82d8ced7893e",
     "app/food/import-recipe/page.tsx": "9c5784c66c83d64c4ed843b2b5fed565c62694d730a3bbae9466746b1575d491",
-    "app/food/page.tsx": "ff1d1b75111ae2e8e97a88f46fa0751cc779ae2fe8aaf262a448b80b7687352f",
+    "app/food/page.tsx": "c41d49db131244421e5303ee005b05a84bf1c2479b8a08e47967f95d8e6977c0",
     "app/food/recommended/explain/page.tsx": "b00096869d0bb7bdab50447f9b5a9e298aa0c5b906289b7d2319ebe5a2d4d7ac",
     "app/food/recommended/page.tsx": "18a09615c9b36a5d7b66537e6082941d776e3c294331b1eb134304486aef588a",
     "app/food/water/page.tsx": "232145f8262701f53fdac214c9a6c8174f924f5253627d79042e088566436610",
@@ -224,6 +224,7 @@
     "native/src/lib/foodPreparation.ts": "b0db28b4b9a93184b335708f801c12993a79400f5f586f959b759008e9750e42",
     "native/src/lib/foodUnits.ts": "9555664f0e30088600e2a773fe91e028da4b2d2ac5b8077738ade8bb6d0e168d",
     "native/src/lib/inAppPurchase.ts": "67da6e4efd51eaefa8644043c33f3077692761150406c644bfaa47982e971fc6",
+    "native/src/lib/incompleteNutrition.ts": "de1efd1d3036fb8c7f2424519853513377e714810edada564a494ca2dad26617",
     "native/src/lib/mealPortionEditor.ts": "d0d24d41dd1c0b38003a9a63b4a9756a2e491ccad99c6473cd1bc50b3de339df",
     "native/src/lib/mealPortions.ts": "16d3a1e5cfe6ca652dc66b7e08ddd84f6e591ab95b6cb1dd5cc9b1232d60ee3a",
     "native/src/lib/nativeAuthHeaders.ts": "8b6a8a2b33b95d497a4d7bab4fe9003ea91db6a6a3c78bcd80ce63bb6f1dbdf9",
@@ -234,6 +235,7 @@
     "native/src/lib/openNativeWebPath.ts": "d12a6b09d0d06cef7076296f04ef8517180f5504d478f454187b071bea92c216",
     "native/src/lib/plainFoodSearch.ts": "52d589948784e0dd44a14d5a746036125acc9ff8954dc03b1ddbfd175d3e6807",
     "native/src/lib/recipeNutrition.ts": "e34d59f84d82237c2997f0b2296ecfcc25fe274ca0103b8ffff80273ebea2c71",
+    "native/src/lib/recommendedNutrition.ts": "eff6bf71df5c6a7d81739ca59e89bbd941703bf1226794de7cfd413ca072e580",
     "native/src/lib/supportState.ts": "5916430616428477ce01c9997245926fc04e16e0e433da398794205c2cc89b17",
     "native/src/navigation/AuthNavigator.tsx": "688915d7a9571e8233d5b69338c190a3611a5d508e6d77b4e186ea851e7b27f4",
     "native/src/navigation/MainNavigator.tsx": "13e970d64b1c22dc88293cb45ef0fc728472e316a766ea5e8a4193bdca3c064e",

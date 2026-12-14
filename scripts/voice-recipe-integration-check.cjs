@@ -103,7 +103,8 @@ await check('named new meals use the manual creation title and origin metadata',
   normalizeCategory:value=>value,normalizeClientId:()=>'',alignTimestampToLocalDate:value=>value,
   parseCuidTimestampMs:()=>NaN,normalizeSuspiciousKjItems:items=>({items,changed:false}),
   applySugarFreeHotChocolateGuard:entry=>({entry}),removeInvalidDrinkMetaFromEntry:entry=>({entry})}
- vm.runInNewContext(ts.transpileModule(`const mapLogsToEntries=${mapper.getText(webAst)}; result=mapLogsToEntries([saved],'2026-10-17')[0]`,{compilerOptions:{module:ts.ModuleKind.None,target:ts.ScriptTarget.ES2020}}).outputText,mappingContext)
+ vm.runInNewContext(ts.transpileModule(`${webAst.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='diaryLogDescription').getText(webAst)}
+ const mapLogsToEntries=${mapper.getText(webAst)}; result=mapLogsToEntries([saved],'2026-10-17')[0]`,{compilerOptions:{module:ts.ModuleKind.None,target:ts.ScriptTarget.ES2020}}).outputText,mappingContext)
  assert.equal(mappingContext.result.description,'Voice repair test lunch');assert.equal(mappingContext.result.method,'meal-builder')
  assert.equal(saved.items.length,2);assert.equal(saved.nutrients.calories,150)
 })

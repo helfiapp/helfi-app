@@ -73,12 +73,21 @@ async function saveHandlers() {
   const active = { id: 'original-meal', mealName: 'Measured ingredient meal', items: [known], recipe: { servings: 1, steps: ['Original recipe step'] }, why: 'Original reason' }
   for (const name of ['addToDiary','saveToFavorites']) {
     let calls: any[] = [], errors: any[] = []
-    Object.assign(context,{active,currentItems:[known],draftTotals:parentTotals([known]),date:'2026-10-05',category:'lunch',categoryLabel:'Lunch',userData:{favorites:[]},setError:(error:any)=>errors.push(error),setSavingDiary:()=>{},setCommitSaving:()=>{},updateUserData:()=>{},setHistory:()=>{},router:{push:()=>{}},fetch:async(url:string,options:any)=>{calls.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({history:[]})}}})
+    Object.assign(context,{active,savingFood:{current:false},setSavedFavorite:()=>{},currentItems:[known],draftTotals:parentTotals([known]),date:'2026-10-05',category:'lunch',categoryLabel:'Lunch',userData:{favorites:[]},setError:(error:any)=>{if(error)errors.push(error)},setSavingDiary:()=>{},setCommitSaving:()=>{},updateUserData:()=>{},setHistory:()=>{},router:{push:()=>{}},fetch:async(url:string,options:any)=>{calls.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({history:[]})}}})
     await actual(0,name)(); assert.equal(errors.length,0); assert.equal(calls.length,2)
     const saved = name==='addToDiary' ? calls[0].body : calls[0].body.favorites[0]
     assert.equal(saved.nutrition.fiber,null); assert.equal(saved.nutrition.fat,0); assert.equal(saved.items[0].calories,known.calories); assert.equal(saved.items[0].servings,.5)
     if (name==='addToDiary') { assert.equal(saved.nutrition.__origin,'ai-recommended'); assert.equal(saved.nutrition.__aiMealId,active.id); assert.deepEqual(saved.nutrition.__aiRecipe,active.recipe); assert.equal(saved.nutrition.__aiWhy,active.why) }
     assert.equal(calls[1].body.recommendation.items[0].fiber_g,null); assert.equal(calls[1].body.recommendation.totals.fiber_g,null)
+    if (name === 'saveToFavorites') {
+      const confirmations: string[] = []
+      context.setSavedFavorite = (label: string) => { if (label) confirmations.push(label) }
+      context.fetch = async () => ({ok:false})
+      await actual(0,name)()
+      assert.equal(confirmations.length,0)
+      assert.match(errors.at(-1), /Could not save/)
+      assert.equal(context.savingFood.current,false)
+    }
     for (const invalid of [{...known,calories:null},{...known,servings:0},{...known,servings:-1}]) {
       calls=[];errors=[];context.currentItems=[invalid];context.draftTotals=parentTotals([invalid]);await actual(0,name)();assert.equal(calls.length,0,'Invalid core/count cannot reach persistence/history');assert.equal(errors.length,1)
     }
