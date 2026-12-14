@@ -72,6 +72,47 @@ const receipt = (session, cost, reservationKey = 'initial') => ({ userId: accoun
 let groups = 0
 async function check(label, work) { reset(); await work(); groups++; console.log('PASS ' + label) }
 async function main() {
+  const quote = test => new CreditManager(account).getWalletStatus().then(wallet =>
+    ledger.estimateVoiceCredits(account, wallet, 8550000000n, future(720000), test))
+  await check('test quote cannot create a funding lot or debit credits, and refuses an exhausted allowance', async () => {
+    const test = { ids: ['one-approved-task'], evidence: 'one-explicit-project-expense', expiry: Date.now() + 3600000 }
+    const before = clone(data)
+    assert.deepEqual({ ...await quote(test) }, { available: true, testRate: true, averageCredits: 10, holdCredits: 10 })
+    assert.deepEqual(data, before)
+    test.expiry = (await operator()).expiresAt.getTime()
+    assert.equal((await quote(test)).available, true)
+    data.voiceFundingLot[0].heldCostUnits = 60000000000n
+    assert.equal((await quote(test)).available, false)
+    assert.equal((await quote()).available, false)
+  })
+  await check('quotes use verified payment value and leave the wallet, sessions and lots untouched', async () => {
+    reset({ monthlyRemaining: 700, additional: 0 })
+    assert.equal((await quote()).available, false)
+    await ledger.registerVoiceCustomerFundingLot({ proof: proof({ creditsIssued: 700n }), source: { bucket: 'monthly', sourceId: 'subscription-1', cycleStartedAt: data.user[0].walletMonthlyResetAt.toISOString() }, expiresAt: future(3600000) })
+    const before = clone(data)
+    assert.deepEqual({ ...await quote() }, { available: true, averageCredits: 17, holdCredits: 100 })
+    assert.deepEqual(data, before)
+    data.voiceFundingLot[0].netUsdMicros = 4900000n
+    assert.equal((await quote()).averageCredits, 24)
+    data.voiceFundingLot[0].netUsdMicros = 1000000n
+    assert.equal((await quote()).available, false)
+    data.voiceFundingLot[0].netUsdMicros = 7000000n
+    data.voiceFundingLot[0].revokedAt = now()
+    assert.equal((await quote()).available, false)
+  })
+  await check('top-ups follow wallet order, fail closed on manual credits and require sufficient verified reserves', async () => {
+    reset({ additional: 0, topup: 80 })
+    await ledger.registerVoiceCustomerFundingLot({ proof: proof({ creditsIssued: 80n }), source: { bucket: 'topup', sourceId: 'topup-1', cycleStartedAt: null }, expiresAt: future(3600000) })
+    assert.deepEqual({ ...await quote() }, { available: true, averageCredits: 2, holdCredits: 80 })
+    data.user[0].additionalCredits = 1
+    assert.equal((await quote()).available, false)
+    data.user[0].additionalCredits = 0
+    data.voiceFundingLot[0].committedCredits = 1
+    assert.equal((await quote()).available, false)
+    data.voiceFundingLot[0].committedCredits = 0
+    data.voiceFundingLot[0].expiresAt = future(10000)
+    assert.equal((await quote()).available, false)
+  })
   await check('unknown customer funding rolls back actual wallet debit, session and allocations', async () => {
     const before = clone(data.user)
     await assert.rejects(open('unknown', null), /voice_source_revenue_unverified/)
