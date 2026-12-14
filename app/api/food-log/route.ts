@@ -23,6 +23,15 @@ const isDataUrl = (value: string) => /^data:image\/[a-zA-Z0-9.+-]+;base64,/.test
 const isRemoteUrl = (value: string) => /^https?:\/\//i.test(value)
 const HOT_CHOCOLATE_KEY = 'hot chocolate'
 
+// Native sends a separate title and ingredient list. Web meals can send the
+// title in the first line of description. Punctuation belongs to the title.
+function foodLogTitle(name: unknown, description: unknown, fallback = 'Food item') {
+  const title = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : ''
+  if (title) return title
+  const firstLine = typeof description === 'string' ? description.trim().split('\n', 1)[0] : ''
+  return firstLine.split('Calories:', 1)[0].trim() || fallback
+}
+
 const normalizeDrinkTypeLabel = (value: any) => {
   const raw = String(value || '').toLowerCase()
   return raw
@@ -869,13 +878,7 @@ export async function POST(request: NextRequest) {
     }
 
     const drinkLink = typeof safeNutrition?.__waterLogId === 'string' ? safeNutrition.__waterLogId.trim() : ''
-    const name = (bodyName || description || '')
-      .toString()
-      .split('\n')[0]
-      .split('Calories:')[0]
-      .split(',')[0]
-      .split(drinkLink ? /\.(?!\d)/ : '.')[0]
-      .trim() || 'Food item'
+    const name = foodLogTitle(bodyName, description)
 
     console.log('💾 POST /api/food-log - Creating FoodLog entry:', {
       userId,
@@ -1119,13 +1122,7 @@ export async function PUT(request: NextRequest) {
       storedImageUrl = await normalizeFoodPhotoInput(user.id, storedImageUrl)
     }
 
-    const name = (bodyName || description || existing.description || existing.name || '')
-      .toString()
-      .split('\n')[0]
-      .split('Calories:')[0]
-      .split(',')[0]
-      .split('.')[0]
-      .trim() || existing.name || 'Food item'
+    const name = foodLogTitle(bodyName, description, existing.name || 'Food item')
 
     // Optional createdAt override
     let normalizedCreatedAt: Date | undefined = undefined
