@@ -1,3 +1,4 @@
+import { incompleteNutrition } from '../native/src/lib/incompleteNutrition'
 import assert from 'node:assert/strict'
 import { nutritionServingMultiplier } from '../native/src/lib/foodDiaryEntries'
 import fs from 'node:fs'
@@ -54,6 +55,25 @@ ctx.fetch = async (url: string) => { assert.ok(url.includes('localOnly=1')); ret
 ctx.buildImportedRecipeItems = vm.runInContext(actual('buildImportedRecipeItems'), ctx)
 
 async function main() {
+  const oats = { ...foods[0], id: '2346396', name: 'Oats, whole grain, rolled, old fashioned', fiber_g: null, sugar_g: null }
+  const request = recipeValues.parseRecipeAmount('40 g rolled oats')!
+  const measured = recipeValues.measuredRecipeFood(oats, request)!
+  assert.equal(measured.fiber_g, 10.42)
+  assert.equal(measured.sugar_g, null)
+  for (const change of [{ id: 'wrong' }, { name: 'Oats' }, { serving_size: '50 g' }, { source: 'custom' }]) {
+    assert.equal(recipeValues.measuredRecipeFood({ ...oats, ...change }, request)?.fiber_g, null)
+  }
+  assert.equal(recipeValues.measuredRecipeFood({ ...oats, fiber_g: 0 }, request)?.fiber_g, 0)
+  const partial = [measured, foods[1]].map(item => ctx.buildFavoriteAdjustItemFromSearchFood(item))
+  for (const scale of [1, 0.5, 2]) {
+    const items = portionMealItems(partial, scale)
+    const totals = ctx.calculateFavoriteAdjustTotals(items)
+    assert.equal(totals.fiber, 10.42 * 0.4 * scale)
+    assert.equal(totals.sugar, null)
+    assert.deepEqual(incompleteNutrition(items, totals, ctx.calculateFavoriteAdjustTotals), [
+      'Sugar subtotal: ' + nutrientValues.roundOptionalNutrient(0.37 * scale) + ' g, excluding ' + oats.name + '.',
+    ])
+  }
   const lines = ['100g plain flour', '2 large eggs', '300ml milk', '15ml sunflower oil']
   const result = await ctx.buildImportedRecipeItems(lines)
   assert.equal(result.missing.length, 0); assert.equal(result.items.length, 4)
@@ -85,7 +105,7 @@ async function main() {
   ctx.importRecipeIngredientsText = lines.join('\n')
   await continueRecipe(); assert.equal((opened as any).items.length, 4); assert.equal(ctx.mealRecipe.servings, 12); assert.equal(ctx.mealRecipe.steps[0], 'Mix and cook'); assert.equal(closed, true)
   ctx.favoriteEditItems = (opened as any).items; ctx.recipeServingsAppliedRef.current = 12; portion('1')
-  ctx.mealBuilderOpen = true; ctx.favoriteEditItem = null; ctx.favoriteEditName = 'Pancakes'; ctx.favoritesTargetMeal = 'other'; ctx.favoriteEditTime = '05:00'; ctx.selectedDate = '2026-10-05'; ctx.editorTimeToDate = () => '2026-10-04T18:00:00Z'
+  ctx.saveRecipeCopy = false; ctx.mealBuilderOpen = true; ctx.favoriteEditItem = null; ctx.favoriteEditName = 'Pancakes'; ctx.favoritesTargetMeal = 'other'; ctx.favoriteEditTime = '05:00'; ctx.selectedDate = '2026-10-05'; ctx.editorTimeToDate = () => '2026-10-04T18:00:00Z'
   ctx.favoriteEditPortionScale = recipeValues.recipePortionRatio(ctx.recipeServingsEaten, ctx.mealRecipe.servings)
   ctx.favoriteEditPortionItems = portionMealItems(ctx.favoriteEditItems, ctx.favoriteEditPortionScale)
   ctx.favoriteEditPortionControlEnabled = true; ctx.favoriteEditPortionUnit = 'serving'; ctx.favoriteEditPortionAmount = '1'; ctx.favoriteEditWholeGrams = null; ctx.favoriteEditRecipeServings = 12

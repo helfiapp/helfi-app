@@ -21,11 +21,13 @@ function evaluate(text: string) {
   return vm.runInContext(ts.transpile(text, { target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React }), context)
 }
 let summaryCards: ts.JsxSelfClosingElement | undefined
+let diaryTitle: ts.JsxElement | undefined
 let inputValue: ts.Expression | undefined
 function bind(name: string) {
   let found: ts.FunctionDeclaration | undefined
   function visit(node: ts.Node) {
     if (ts.isFunctionDeclaration(node) && node.name?.text === name) found = node
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(screen) === 'Text' && node.children.some(child => ts.isJsxExpression(child) && child.expression?.getText(screen) === 'entryName')) diaryTitle = node
     if (!summaryCards && ts.isJsxSelfClosingElement(node) && node.tagName.getText(screen) === 'NutrientCards' && node.getText(screen).includes('values={favoriteEditTotals}')) summaryCards = node
     if (ts.isJsxAttribute(node) && node.name.getText(screen) === 'value' && node.initializer && ts.isJsxExpression(node.initializer) && node.initializer.expression?.getText(screen).includes("total == null ? '' : key === 'calories'")) inputValue = node.initializer.expression
     ts.forEachChild(node, visit)
@@ -35,6 +37,16 @@ function bind(name: string) {
   evaluate(found.getText(screen))
 }
 bind('formatNutrientGrams')
+bind('diaryEntryName')
+assert.ok(diaryTitle, 'Diary row displays a food name')
+context.diaryName = {}
+for (const name of ['Banana bowl', 'Grilled salmon fillet, Grilled zucchini and Grilled yellow squash', 'Tea with honey (1.5 tsp)']) {
+  context.entryName = context.diaryEntryName({ name })
+  const title = evaluate('(' + diaryTitle.getText(screen) + ')')
+  assert.equal(title.props.numberOfLines, 1, 'Keep diary titles on one line')
+  assert.equal(title.props.ellipsizeMode, 'tail')
+  assert.equal(title.children[0], name, 'Leave the complete name available to the editor')
+}
 bind('calculateFavoriteAdjustTotals')
 assert.ok(summaryCards, 'Actual meal summary cards exist')
 assert.ok(summaryCards.getStart(screen) > screen.text.indexOf('>How much did you eat?</Text>'), 'All six cards follow the portion controls whose values they describe')

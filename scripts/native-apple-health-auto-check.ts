@@ -253,7 +253,7 @@ async function main() {
   assert.equal(displayContext.exports.detail(), 'Daily total • 180 kcal'); assert.equal(displayContext.exports.base(), 2200)
   for (const source of ['MANUAL', 'FITBIT', 'GARMIN']) {
     displayContext.entry = { source, exerciseType: { name: 'Walking' }, durationMinutes: 30, calories: 200, startTime: 'fixture' }
-    assert.equal(displayContext.exports.title(), 'Walking'); assert.equal(displayContext.exports.detail(), '18:00 • 30 min • 200 kcal')
+    assert.equal(displayContext.exports.title(), 'Walking'); assert.equal(displayContext.exports.detail(), '18:00 · 30 min · 200 kcal')
   }
   displayContext.energyUnit = 'kj'; assert.equal(displayContext.exports.base(), Math.round(2200 * 4.184), 'base target kJ line excludes exercise')
   assert.equal(displayContext.exports.button(), true)

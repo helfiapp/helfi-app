@@ -1,3 +1,4 @@
+import { incompleteNutrition } from '../native/src/lib/incompleteNutrition'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
@@ -136,6 +137,8 @@ const cardCode = cardSource.statements.filter((node) => !ts.isImportDeclaration(
 vm.runInContext(ts.transpileModule(cardCode, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React } }).outputText, rendered)
 Object.assign(rendered, {
   theme: { colors: { card: '#fff', bg: '#fff', text: '#111' } }, mealRecipe: null, favoriteEditPortionControlEnabled: false,
+  incompleteNutrition, favoriteEditPortionScale: 0.5, calculateFavoriteAdjustTotals: context.calculateFavoriteAdjustTotals,
+  favoriteEditPortionItems: [{ name: 'Zucchini', fiber: 1, sugar: 2.5, servings: 0.5 }, { name: 'Sauce', fiber: null, sugar: null, servings: 0.5 }],
   recipeServingsEaten: '1', favoriteEditTotals: { calories: 278.5, protein: 12.3, carbs: 22.45, fat: 14.7, fiber: null, sugar: 4.4 },
   setEnergyUnit: () => {}, formatMacroAmount: context.formatMacroAmount,
 })
@@ -148,6 +151,7 @@ for (const energyUnit of ['kcal', 'kj']) {
   rendered.energyUnit = energyUnit
   vm.runInContext(resultCode.replace('const output', 'var output'), rendered)
   const texts = resultTexts(rendered.result)
+  assert.ok(texts.includes('Fibre subtotal: 0.5 g, excluding Sauce.'))
   for (const text of [energyUnit === 'kj' ? '1165 kJ' : '279 kcal', '12.3 g', '22.5 g', '14.7 g', '—', '4.4 g', energyUnit === 'kj' ? 'Kilojoules' : 'Calories', 'Protein', 'Carbs', 'Fat', 'Fibre', 'Sugar']) {
     assert.ok(texts.includes(text), `actual ${energyUnit} meal cards render ${text}`)
   }

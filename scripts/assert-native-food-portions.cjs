@@ -281,7 +281,7 @@ async function save(scale, kind = 'builder', editItems = editorItems, recipe = n
     ...h, mealBuilderOpen: kind === 'builder', favoriteEditItem: listItem, favoriteEditItems: editItems,
     favoriteEditPortionScale: scale, favoriteEditPortionControlEnabled: enabled, favoriteEditPortionUnit: 'serving', favoriteEditPortionAmount: String(scale), favoriteEditWholeGrams: 300, favoriteEditRecipeServings: 1,
     favoriteEditPortionItems: portionMealItems(editItems, scale ?? 1), favoriteEditName: fixture.name,
-    mealRecipe: recipe, recipeServingsEaten: eaten, recipePortionRatio: h.recipePortionRatio, favoritesTargetMeal: 'lunch', selectedDate: '2026-10-15', favoriteEditTime: '12:23', favorites: [favorite],
+    saveRecipeCopy: false, mealRecipe: recipe, recipeServingsEaten: eaten, recipePortionRatio: h.recipePortionRatio, favoritesTargetMeal: 'lunch', selectedDate: '2026-10-15', favoriteEditTime: '12:23', favorites: [favorite],
     authHeaders: {}, session: { token: 'offline-fixture' }, API_BASE_URL: 'offline',
     Alert: { alert: (title) => { if (title !== 'Favorite updated') failure = title } },
     buildNativeAuthHeaders: () => ({}), editorTimeToDate: () => fixture.createdAt,
@@ -291,7 +291,7 @@ async function save(scale, kind = 'builder', editItems = editorItems, recipe = n
     isCustomFavoriteMeal: () => true,
     createFoodEntry: async (value) => { payload = value; return true },
     fetch: async (_url, options) => { payload = JSON.parse(options.body); return { ok: true } },
-    saveFavorites: async (value) => { favoritePayload = h.favoriteStorageRecord(value[0]) },
+    saveFavorites: async (value) => { favoritePayload = h.favoriteStorageRecord(value[0]); return true },
     setEntries: noop, setMealBuilderOpen: noop, setFavoriteEditItems: noop, setFavoriteEditName: noop, setFavoriteEditIngredientsExpanded: noop,
     setFavoriteEditExpandedItemId: noop, setFavoriteEditServingPickerItemId: noop, setFavoriteEditServingLoadingId: noop, setFavoriteEditItem: noop,
     module: { exports: {} }, console, Number, String, Array, JSON, Math,
@@ -474,7 +474,7 @@ async function save(scale, kind = 'builder', editItems = editorItems, recipe = n
       favoriteEditPortionControlEnabled: true, favoriteEditPortionScale: values.scale, favoriteEditItems: values.items, mealRecipe: null, recipeServingsEaten: '1',
       React: { createElement: (type, props, ...children) => ({ type, props, children }) },
       Pressable: 'Pressable', Text: 'Text', primaryButton: {}, primaryButtonText: {},
-      mealBuilderOpen: true, favoriteEditItem: null, updateFavoriteFromEditor: () => {}, Number,
+      recipeImportPrimaryButton: {}, savingEditor: false, mealBuilderOpen: true, favoriteEditItem: null, updateFavoriteFromEditor: () => {}, Number,
     }
     vm.createContext(context)
     context.favoriteEditSaveDisabled = vm.runInContext(ts.transpile(saveDisabledExpression, { target: ts.ScriptTarget.ES2020 }), context)
