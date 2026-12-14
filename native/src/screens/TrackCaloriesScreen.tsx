@@ -1,3 +1,5 @@
+import { incompleteNutrition } from '../lib/incompleteNutrition'
+import { computeRecommendedTotals, recommendationNutritionError } from '../lib/recommendedNutrition'
 import { NutrientCards } from '../components/NutrientCards'
 import { requestFoodAnalysis } from '../lib/foodAnalysisRequest'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -276,6 +278,7 @@ type RecommendedMeal = {
     servings: number
   }>
   recipe?: {
+    servings?: number | null
     prepMinutes?: number | null
     cookMinutes?: number | null
     steps: string[]
@@ -283,6 +286,9 @@ type RecommendedMeal = {
 }
 
 type ImportedRecipe = {
+  manual?: boolean
+  recommendationId?: string
+  reason?: string
   title: string
   servings: number | null
   prepMinutes: number | null
@@ -300,15 +306,15 @@ const RECIPE_IMPORT_PHOTO_CREDITS = 15
 const recipeImportModeChip = {
   borderWidth: 1,
   borderColor: '#D1D5DB',
-  borderRadius: 2,
+  borderRadius: 10,
   paddingHorizontal: 12,
   paddingVertical: 8,
   backgroundColor: theme.colors.card,
 }
 
 const recipeImportModeChipActive = {
-  borderColor: '#059669',
-  backgroundColor: '#059669',
+  borderColor: '#267245',
+  backgroundColor: '#267245',
 }
 
 const recipeImportModeChipText = {
@@ -323,9 +329,9 @@ const recipeImportModeChipTextActive = {
 
 const recipeImportPrimaryButton = {
   flex: 0,
-  minHeight: 42,
-  borderRadius: 2,
-  backgroundColor: '#059669',
+  minHeight: 46,
+  borderRadius: 10,
+  backgroundColor: '#267245',
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
   paddingHorizontal: 16,
@@ -340,8 +346,8 @@ const recipeImportPrimaryButtonText = {
 
 const recipeImportSecondaryButton = {
   flex: 0,
-  minHeight: 42,
-  borderRadius: 2,
+  minHeight: 46,
+  borderRadius: 10,
   borderWidth: 1,
   borderColor: '#D1D5DB',
   backgroundColor: theme.colors.card,
@@ -418,7 +424,7 @@ function normalizeWaterLabel(label?: string | null) {
   const raw = String(label || '').toLowerCase()
   const withoutParens = raw.replace(/\([^)]*\)/g, '')
   const withoutSugarHints = withoutParens
-    .replace(/\bwith\s+sugar\b/g, '')
+    .replace(/\bwith\s+(?:sugar|honey)\b/g, '')
     .replace(/\bcontains\s+sugar\b/g, '')
     .replace(/\bsugar[-\s]?free\b/g, '')
     .replace(/\bno\s+sugar\b/g, '')
@@ -427,8 +433,7 @@ function normalizeWaterLabel(label?: string | null) {
 }
 
 function getFoodEntryIconUri(entry: FoodEntry) {
-  const nutrients: any = entry?.nutrients || {}
-  const drinkType = normalizeWaterLabel(typeof nutrients?.__drinkType === 'string' ? nutrients.__drinkType : '')
+  const drinkType = normalizeWaterLabel(getFoodEntryDrinkMeta(entry).type)
   if (drinkType && DRINK_ICON_BY_LABEL[drinkType]) {
     return DRINK_ICON_BY_LABEL[drinkType]
   }
@@ -450,7 +455,7 @@ function getFoodEntryDrinkMeta(entry: FoodEntry) {
       : {}
   const firstItem = Array.isArray(entry?.items) && entry.items.length > 0 ? entry.items[0] : null
   const waterLogId = String(nutrients?.__waterLogId || firstItem?.__waterLogId || firstItem?.waterLogId || '').trim()
-  const type = String(nutrients?.__drinkType || '').trim()
+  const type = String(nutrients?.__drinkType || (entry?.nutrients as any)?.__drinkType || '').trim()
   const amount = numberOrZero(nutrients?.__drinkAmount)
   const unit = String(nutrients?.__drinkUnit || '').trim().toLowerCase()
   const amountMl = numberOrZero(nutrients?.__drinkAmountMl)
@@ -468,11 +473,27 @@ function getFoodEntryDrinkAmountMl(entry: FoodEntry) {
   return 0
 }
 
+function diaryEntryName(entry: FoodEntry) {
+  const name = entry.name?.trim() || entry.description?.split('\n')[0]?.trim() || 'Meal entry'
+  // Older drink names can end midway through a decimal serving. Keep the saved name intact.
+  const incomplete = name.match(/^(.+ with (sugar|honey)) \([^)]*$/i)
+  if (!incomplete) return name
+  const description = entry.description?.split('\n')[0]?.trim()
+  if (description?.startsWith(name) && description.endsWith(')')) return description
+  const meta = entry.raw?.nutrients || entry.raw?.nutrition
+  const amount = Number(meta?.__sweetenerAmount)
+  const unit = meta?.__sweetenerUnit
+  if (meta?.__sweetenerType === incomplete[2].toLowerCase() && Number.isFinite(amount) && amount > 0 && ['g', 'tsp', 'tbsp'].includes(unit)) {
+    return `${incomplete[1]} (${amount} ${unit})`
+  }
+  return incomplete[1]
+}
+
 function formatFoodEntryDrinkAmount(entry: FoodEntry) {
   const meta = getFoodEntryDrinkMeta(entry)
   if (meta.amount > 0 && meta.unit) {
     const label = meta.unit === 'l' ? 'L' : meta.unit === 'oz' ? 'oz' : 'ml'
-    return `${formatMacroAmount(meta.amount)} ${label}`
+    return `${meta.amount} ${label}`
   }
   const amountMl = getFoodEntryDrinkAmountMl(entry)
   return amountMl > 0 ? formatWaterMl(amountMl) : ''
@@ -1191,12 +1212,12 @@ function formatWaterAmount(entry: WaterEntry) {
   const amount = numberOrZero(entry.amount)
   const unit = String(entry.unit || 'ml').toLowerCase()
   const label = unit === 'l' ? 'L' : unit === 'oz' ? 'oz' : 'ml'
-  return `${formatMacroAmount(amount)} ${label}`
+  return `${amount} ${label}`
 }
 
 function formatWaterMl(value: number) {
   const ml = Math.max(0, numberOrZero(value))
-  if (ml >= 1000) return `${formatMacroAmount(Math.round((ml / 1000) * 100) / 100)} L`
+  if (ml >= 1000) return `${Math.round(ml / 10) / 100} L`
   return `${Math.round(ml)} ml`
 }
 
@@ -1694,6 +1715,7 @@ export function TrackCaloriesScreen() {
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [analysingPhoto, setAnalysingPhoto] = useState<string | null>(null)
   const [entries, setEntries] = useState<FoodEntry[]>([])
   const [waterEntries, setWaterEntries] = useState<WaterEntry[]>([])
   const [exerciseEntries, setExerciseEntries] = useState<ExerciseEntry[]>([])
@@ -1824,6 +1846,10 @@ export function TrackCaloriesScreen() {
   const recipeServingsAppliedRef = useRef(1)
   const [importRecipeOpen, setImportRecipeOpen] = useState(false)
   const [importRecipeTargetMeal, setImportRecipeTargetMeal] = useState('lunch')
+  const importingRecipe = useRef(false)
+  const [savingEditor, setSavingEditor] = useState(false)
+  const editorPending = useRef(false)
+  const [saveRecipeCopy, setSaveRecipeCopy] = useState(false)
   const [importRecipeMode, setImportRecipeMode] = useState<'url' | 'photo'>('url')
   const [importRecipeUrl, setImportRecipeUrl] = useState('')
   const [importRecipePhotoAssets, setImportRecipePhotoAssets] = useState<ImagePicker.ImagePickerAsset[]>([])
@@ -1869,6 +1895,10 @@ export function TrackCaloriesScreen() {
   const [recommendedTab, setRecommendedTab] = useState<'ingredients' | 'recipe' | 'reason'>('ingredients')
   const [recommendedTargetMeal, setRecommendedTargetMeal] = useState('lunch')
   const [recommendedMeal, setRecommendedMeal] = useState<RecommendedMeal | null>(null)
+  const recommendationScroll = useRef<ScrollView>(null)
+  const recommendationRequest = useRef(0)
+  const recommendationBusy = useRef(false)
+  const [servingInput, setServingInput] = useState<{ index: number; text: string } | null>(null)
   const [recommendedHistory, setRecommendedHistory] = useState<RecommendedMeal[]>([])
   const [recommendedCostCredits, setRecommendedCostCredits] = useState(10)
   const [recommendedError, setRecommendedError] = useState('')
@@ -1983,19 +2013,22 @@ export function TrackCaloriesScreen() {
   const sectionMacroTotals = useMemo(() => {
     const next: Record<
       string,
-      { calories: number; protein: number; carbs: number; fat: number }
+      { calories: number; missing: number; protein: number; carbs: number; fat: number }
     > = {}
     for (const meal of MEALS) {
-      const base = { calories: 0, protein: 0, carbs: 0, fat: 0 }
+      const base = { calories: 0, missing: 0, protein: 0, carbs: 0, fat: 0 }
       for (const entry of groupedByMeal[meal.key]) {
         const nutrients = entry.nutrients || {}
-        base.calories += readNutrient(nutrients, ['calories', 'calories_kcal'])
+        const calories = readOptionalNutrient(nutrients, ['calories', 'calories_kcal'])
+        if (calories == null) base.missing += 1
+        else base.calories += calories
         base.protein += readNutrient(nutrients, ['protein', 'protein_g'])
         base.carbs += readNutrient(nutrients, ['carbs', 'carbs_g'])
         base.fat += readNutrient(nutrients, ['fat', 'fat_g'])
       }
       next[meal.key] = {
-        calories: Math.round(base.calories),
+        calories: base.calories,
+        missing: base.missing,
         protein: round1(base.protein),
         carbs: round1(base.carbs),
         fat: round1(base.fat),
@@ -2379,17 +2412,13 @@ export function TrackCaloriesScreen() {
         title: string
         subtitle: string
         icon: string
-        iconBg: string
-        iconColor: string
       }> = [
         {
           id: 'photo',
           action: 'Photo Library',
-          title: 'Photo Library / Camera',
+          title: 'Camera or photos',
           subtitle: 'Capture or pick a photo of your food',
           icon: '📷',
-          iconBg: '#DBEAFE',
-          iconColor: '#2563EB',
         },
         {
           id: 'favorites',
@@ -2397,17 +2426,13 @@ export function TrackCaloriesScreen() {
           title: 'Favorites',
           subtitle: `Reuse a saved meal in ${mealLabel(meal)}`,
           icon: '★',
-          iconBg: '#FEF3C7',
-          iconColor: '#D97706',
         },
         {
           id: 'recommended',
           action: 'Recommended',
           title: 'Recommended',
-          subtitle: `AI meal suggestion • ${foodAnalysisCostPerUse} credits`,
+          subtitle: `Meal suggestion · ${recommendedCostCredits} credits`,
           icon: '◔',
-          iconBg: '#F3E8FF',
-          iconColor: '#7C3AED',
         },
       ]
 
@@ -2418,8 +2443,6 @@ export function TrackCaloriesScreen() {
           title: `Copy ${mealLabel(meal)} to Today`,
           subtitle: `Duplicate all ${mealLabel(meal)} entries onto today`,
           icon: '+',
-          iconBg: '#ECFDF5',
-          iconColor: '#059669',
         })
       }
 
@@ -2430,8 +2453,6 @@ export function TrackCaloriesScreen() {
           title: 'Copy multiple items',
           subtitle: `Choose which ${mealLabel(meal)} items to copy`,
           icon: 'Ⅲ',
-          iconBg: '#DDE4FF',
-          iconColor: '#4F46E5',
         })
       }
 
@@ -2442,8 +2463,6 @@ export function TrackCaloriesScreen() {
           title: 'Paste items',
           subtitle: `Paste ${copiedEntries.length} copied item${copiedEntries.length === 1 ? '' : 's'}`,
           icon: '⎘',
-          iconBg: '#EDE9FE',
-          iconColor: '#6D28D9',
         })
         actions.push({
           id: 'clear-paste',
@@ -2451,8 +2470,6 @@ export function TrackCaloriesScreen() {
           title: 'Clear copied items',
           subtitle: 'Remove items from the clipboard',
           icon: '−',
-          iconBg: '#F3F4F6',
-          iconColor: '#374151',
         })
       }
 
@@ -2461,10 +2478,8 @@ export function TrackCaloriesScreen() {
           id: 'barcode',
           action: 'Barcode Scanner',
           title: 'Barcode Scanner',
-          subtitle: 'Scan packaged foods • 3 credits per scan',
+          subtitle: 'Packaged food · 3 credits per match',
           icon: 'Ⅲ',
-          iconBg: '#E0E7FF',
-          iconColor: '#4F46E5',
         },
         {
           id: 'ingredient',
@@ -2472,8 +2487,6 @@ export function TrackCaloriesScreen() {
           title: 'Add ingredient',
           subtitle: 'Search a database and add one item',
           icon: '+',
-          iconBg: '#DCFCE7',
-          iconColor: '#16A34A',
         },
         {
           id: 'build',
@@ -2481,17 +2494,20 @@ export function TrackCaloriesScreen() {
           title: 'Build a meal',
           subtitle: 'Combine multiple ingredients into one entry',
           icon: '≡',
-          iconBg: '#D1FAE5',
-          iconColor: '#047857',
+        },
+        {
+          id: 'create-recipe',
+          action: 'Create Recipe',
+          title: 'Create Recipe',
+          subtitle: 'Enter ingredients, servings and steps',
+          icon: '+',
         },
         {
           id: 'import',
           action: 'Import Recipe',
           title: 'Import Recipe',
-          subtitle: 'Import by URL (10 credits) or photo (15 credits) and auto-fill Build a meal',
+          subtitle: 'Link · 10 credits · Photos · 15 credits',
           icon: '⇵',
-          iconBg: '#D1FAE5',
-          iconColor: '#047857',
         },
         {
           id: 'water',
@@ -2499,26 +2515,22 @@ export function TrackCaloriesScreen() {
           title: 'Log Water Intake',
           subtitle: 'Add water, tea, coffee, or bottle sizes',
           icon: '◍',
-          iconBg: '#DBEAFE',
-          iconColor: '#0284C7',
         },
       )
 
-      if (entriesForMeal.length > 1) {
+      if (entriesForMeal.filter(entry => !getFoodEntryDrinkMeta(entry).waterLogId).length > 1) {
         actions.push({
           id: 'combine',
           action: 'Combine ingredients',
           title: 'Combine ingredients',
           subtitle: 'Pick existing foods and combine into one meal',
           icon: '≡',
-          iconBg: '#D1FAE5',
-          iconColor: '#047857',
         })
       }
 
       return actions
     },
-    [copiedEntries.length, foodAnalysisCostPerUse, groupedByMeal, selectedDate],
+    [copiedEntries.length, recommendedCostCredits, groupedByMeal, selectedDate],
   )
 
   const sectionMenuActions = useMemo(
@@ -2557,18 +2569,32 @@ export function TrackCaloriesScreen() {
   }, [authHeaders])
 
   const saveFavorites = useCallback(async (next: FavoriteMeal[]) => {
-    setFavorites(next)
+    if (next.length > 300) {
+      Alert.alert('Favorites full', 'Remove a favorite before adding another.')
+      return false
+    }
     try {
-      const payload = next.map((favorite) => favoriteStorageRecord(favorite))
-      await AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(payload))
+      const body = next.map(favoriteStorageRecord)
       if (session?.token) {
-        await fetch(`${API_BASE_URL}/api/user-data`, {
+        const result = await fetch(`${API_BASE_URL}/api/user-data`, {
           method: 'POST',
           headers: buildNativeAuthHeaders(session.token, { json: true, includeCookie: true }),
-          body: JSON.stringify({ favorites: payload }),
+          body: JSON.stringify({ favorites: body }),
         })
+        if (!result.ok) throw new Error('Save failed')
       }
-    } catch {}
+      try {
+        await AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(body))
+      } catch (error) {
+        if (!session?.token) throw error
+        Alert.alert('Saved online', 'The offline copy could not be updated. Refresh before using Favorites offline.')
+      }
+      setFavorites(next)
+      return true
+    } catch {
+      Alert.alert('Could not save favorites', 'Check your connection and try again.')
+      return false
+    }
   }, [session?.token])
 
   const closeFavoritesFlow = useCallback(() => {
@@ -3024,6 +3050,8 @@ export function TrackCaloriesScreen() {
     setSelectedIds([])
   }, [])
 
+  useEffect(resetCopyMode, [selectedDate, resetCopyMode])
+
   const removeFoodEntryLocally = useCallback((entryId: string) => {
     setEntries((prev) => prev.filter((entry) => entry.id !== entryId))
     setSelectedIds((prev) => prev.filter((id) => id !== entryId))
@@ -3357,18 +3385,21 @@ export function TrackCaloriesScreen() {
     }
 
     setSaving(true)
+    const remaining: FoodEntry[] = []
     let count = 0
     for (const entry of copiedEntries) {
-      const n = entry.nutrients || {}
       const ok = await createFoodEntry({
         ...buildExistingEntryPayload(entry, meal, selectedDate),
         allowDuplicate: true,
-      })
+      }).catch(() => false)
       if (ok) count += 1
+      else remaining.push(entry)
     }
+    setCopiedEntries(remaining)
     setSaving(false)
 
     setSectionMenuMeal(null)
+    if (remaining.length) { Alert.alert('Some foods were not added', `${count} added. Paste again to retry the remaining ${remaining.length}.`); return }
     Alert.alert('Pasted', `${count} item${count === 1 ? '' : 's'} added.`)
   }
 
@@ -3378,6 +3409,11 @@ export function TrackCaloriesScreen() {
       return
     }
     const chosen = entries.filter((entry) => selectedIds.includes(entry.id))
+    if (chosen.length !== selectedIds.length) {
+      resetCopyMode()
+      Alert.alert('Selection changed', 'Choose your foods again.')
+      return
+    }
     setCopiedEntries(chosen)
     setCopyMode(false)
     setSelectedIds([])
@@ -3396,16 +3432,16 @@ export function TrackCaloriesScreen() {
     let count = 0
     const today = formatLocalDate()
     for (const entry of sectionItems) {
-      const n = entry.nutrients || {}
       const ok = await createFoodEntry({
         ...buildExistingEntryPayload(entry, meal, today),
         allowDuplicate: true,
-      })
+      }).catch(() => false)
       if (ok) count += 1
     }
     setSaving(false)
     setSectionMenuMeal(null)
 
+    if (count !== sectionItems.length) { Alert.alert('Check today’s diary', `${count} of ${sectionItems.length} foods copied.`); return }
     Alert.alert('Copied', `${count} item${count === 1 ? '' : 's'} copied to today.`)
   }
 
@@ -3474,7 +3510,7 @@ export function TrackCaloriesScreen() {
     const next = existing
       ? favorites.map((favorite) => (favorite.id === existing.id ? nextFavorite : favorite))
       : [nextFavorite, ...favorites]
-    await saveFavorites(next)
+    if (!await saveFavorites(next)) return
     setFavoritesTab('favorites')
   }
 
@@ -3641,7 +3677,9 @@ export function TrackCaloriesScreen() {
     setFavoriteRenameValue('')
     setFavoriteEditItem(item)
     const recipeNutrition = item.entry?.raw?.nutrients || item.entry?.raw?.nutrition || item.favorite?.raw?.nutrients || item.favorite?.raw?.nutrition || {}
-    const recipe = recipeNutrition.__importRecipe || null
+    const recipe = recipeNutrition.__importRecipe || (recipeNutrition.__aiRecipe ? {
+      ...recipeNutrition.__aiRecipe, title: item.label, reason: recipeNutrition.__aiWhy, recommendationId: recipeNutrition.__aiMealId,
+    } : null)
     setMealRecipe(recipe)
     const storedPortion = savedMealPortion(item.favorite?.raw || item.entry?.raw)
     const storedScale = Number(storedPortion?.__portionScale) > 0 ? Number(storedPortion?.__portionScale) : 1
@@ -3658,7 +3696,7 @@ export function TrackCaloriesScreen() {
     setFavoriteEditName(suggestMealName(editorItems, item.label))
     setFavoriteEditTime(formatEditorTime(item.entry?.createdAt || item.entry?.raw?.createdAt || null))
     setFavoriteEditTimePickerOpen(false)
-    setFavoriteEditIngredientsExpanded(true)
+    setFavoriteEditIngredientsExpanded(!recipe)
     setFavoriteEditExpandedItemId(null)
     setFavoriteEditServingPickerItemId(null)
     setFavoriteEditServingLoadingId(null)
@@ -3717,36 +3755,33 @@ export function TrackCaloriesScreen() {
   }
 
   const buildRecommendedMealBuilderItems = (meal: RecommendedMeal) =>
-    (meal.items || []).slice(0, 80).map((item, index) =>
-      buildFavoriteAdjustItemFromSearchFood({
-        id: `recommended-${String(meal.id || Date.now())}-${String(item.id || index)}`,
-        source: 'custom',
-        name: item.name,
-        serving_size: item.serving_size || '1 serving',
-        servings: numberOrZero(item.servings) || 1,
-        calories: item.calories ?? 0,
-        protein_g: item.protein_g ?? 0,
-        carbs_g: item.carbs_g ?? 0,
-        fat_g: item.fat_g ?? 0,
-        fiber_g: optionalNutrient(item.fiber_g),
-        sugar_g: optionalNutrient(item.sugar_g),
-        __custom: true,
-      }),
-    )
+    meal.items.filter(item => item.servings > 0).map((item, index) => {
+      const id = `recommended-${meal.id}-${index}`
+      const adjusted = buildFavoriteAdjustItemFromSearchFood({ ...item, id: item.id || id })
+      return { ...adjusted, id }
+    })
 
   const openNativeMealBuilder = (
     meal: string,
-    prefill?: { name?: string; ingredients?: string[]; items?: FavoriteAdjustItem[]; steps?: string[]; servings?: number | null },
+    prefill?: { recommendation?: RecommendedMeal; name?: string; ingredients?: string[]; items?: FavoriteAdjustItem[]; steps?: string[]; servings?: number | null },
   ) => {
     if (prefill?.ingredients?.length && !prefill?.items?.length) {
       openNativeImportRecipe(meal)
       applyImportedRecipe({ title: prefill.name || 'Recipe', servings: prefill.servings || null, ingredients: prefill.ingredients, steps: prefill.steps || [], sourceUrl: null, prepMinutes: null, cookMinutes: null })
       return
     }
+    setSaveRecipeCopy(false)
     const prefillItems = prefill?.items || []
-    setMealRecipe(null)
-    setRecipeServingsEaten('')
-    recipeServingsAppliedRef.current = 1
+    const suggestion = prefill?.recommendation
+    const yieldCount = suggestion?.recipe?.servings || 1
+    setMealRecipe(suggestion ? {
+      title: suggestion.mealName, steps: suggestion.recipe?.steps || [], servings: yieldCount,
+      ingredients: suggestion.items.map(item => `${item.servings} × ${item.serving_size || '1 serving'} ${item.name}`),
+      sourceUrl: null, prepMinutes: suggestion.recipe?.prepMinutes ?? null, cookMinutes: suggestion.recipe?.cookMinutes ?? null,
+      reason: suggestion.why, recommendationId: suggestion.id,
+    } : null)
+    setRecipeServingsEaten(suggestion ? String(yieldCount) : '')
+    recipeServingsAppliedRef.current = yieldCount
     setFavoritesTargetMeal(meal)
     setFavoriteActionItem(null)
     setFavoritePreviewItem(null)
@@ -3825,18 +3860,20 @@ export function TrackCaloriesScreen() {
   }
 
   const doImportRecipeFromUrl = async () => {
-    if (!session?.token) return
-    const url = importRecipeUrl.trim()
-    if (!isValidHttpUrl(url)) {
-      setImportRecipeError('Please paste a valid recipe link (it must start with http:// or https://).')
-      return
-    }
-    const aiAllowed = await requestAiDataSharingPermission()
-    if (!aiAllowed) {
-      setImportRecipeError('AI request not sent.')
-      return
-    }
+    if (importingRecipe.current) return
+    importingRecipe.current = true
     try {
+      if (!session?.token) return
+      const url = importRecipeUrl.trim()
+      if (!isValidHttpUrl(url)) {
+        setImportRecipeError('Please paste a valid recipe link (it must start with http:// or https://).')
+        return
+      }
+      const aiAllowed = await requestAiDataSharingPermission()
+      if (!aiAllowed) {
+        setImportRecipeError('AI request not sent.')
+        return
+      }
       setImportRecipeLoading(true)
       setImportRecipeError('')
       const res = await fetch(`${API_BASE_URL}/api/recipe-import`, {
@@ -3854,6 +3891,7 @@ export function TrackCaloriesScreen() {
     } catch {
       setImportRecipeError('Import failed. Please try again.')
     } finally {
+      importingRecipe.current = false
       setImportRecipeLoading(false)
     }
   }
@@ -3897,17 +3935,19 @@ export function TrackCaloriesScreen() {
   }
 
   const doImportRecipeFromPhoto = async () => {
-    if (!session?.token) return
-    if (importRecipePhotoAssets.length === 0) {
-      setImportRecipeError('Please add at least 1 photo.')
-      return
-    }
-    const aiAllowed = await requestAiDataSharingPermission()
-    if (!aiAllowed) {
-      setImportRecipeError('AI request not sent.')
-      return
-    }
+    if (importingRecipe.current) return
+    importingRecipe.current = true
     try {
+      if (!session?.token) return
+      if (importRecipePhotoAssets.length === 0) {
+        setImportRecipeError('Please add at least 1 photo.')
+        return
+      }
+      const aiAllowed = await requestAiDataSharingPermission()
+      if (!aiAllowed) {
+        setImportRecipeError('AI request not sent.')
+        return
+      }
       setImportRecipeLoading(true)
       setImportRecipeError('')
       const form = new FormData()
@@ -3930,6 +3970,7 @@ export function TrackCaloriesScreen() {
     } catch {
       setImportRecipeError('Import failed. Please try again.')
     } finally {
+      importingRecipe.current = false
       setImportRecipeLoading(false)
     }
   }
@@ -3940,6 +3981,8 @@ export function TrackCaloriesScreen() {
     const steps = cleanRecipeLines(importRecipeStepsText)
     const servingsRaw = importRecipeServings.trim()
     const servings = servingsRaw && Number.isFinite(Number(servingsRaw)) && Number(servingsRaw) > 0 ? Number(servingsRaw) : null
+    if (servingsRaw && (!servings || !Number.isSafeInteger(servings))) { setImportRecipeError('Enter a whole number of servings above zero.'); return }
+    if (ingredients.length > 60 || steps.length > 30) { setImportRecipeError('Use up to 60 ingredients and 30 steps.'); return }
     if (!ingredients.length) { setImportRecipeError('Add the ingredients and measured amounts first.'); return }
     setImportRecipeLoading(true)
     setImportRecipeError('')
@@ -3956,7 +3999,6 @@ export function TrackCaloriesScreen() {
       setMealRecipe(recipe)
       setRecipeServingsEaten(String(servings || 1))
       recipeServingsAppliedRef.current = servings || 1
-      Alert.alert('Review recipe nutrition', 'Nutrition uses the matched food-library ingredients. Check the food varieties, measured amounts and number of servings before saving. Extra frying oil and toppings must be measured and included if used.')
     } finally {
       setImportRecipeLoading(false)
     }
@@ -3996,6 +4038,7 @@ export function TrackCaloriesScreen() {
         : favoriteEditPortionControlEnabled ? Number(favoriteEditPortionAmount) : favoriteEditRecipeServings,
       __portionTotalWeightG: favoriteEditWholeGrams,
       __portionRecipeServings: mealRecipe ? recipeWholeServings : favoriteEditRecipeServings,
+      ...(mealRecipe?.recommendationId ? { __origin: 'ai-recommended', __aiRecipe: mealRecipe, __aiWhy: mealRecipe.reason, __aiMealId: mealRecipe.recommendationId } : {}),
       ...(mealRecipe ? { __importRecipe: mealRecipe, __nativeRecipeServingsEaten: favoriteEditPortionControlEnabled ? Number(recipeServingsEaten) : recipeWholeServings } : {}),
     }
     if (!favoriteEditItem && !isMealBuilder) return
@@ -4063,6 +4106,14 @@ export function TrackCaloriesScreen() {
       if (!ok) {
         Alert.alert('Save failed', 'Could not save this meal.')
         return
+      }
+      if (mealRecipe && saveRecipeCopy) {
+        const saved = await saveFavorites([{
+          id: `recipe-${Date.now()}`, name: nextName, meal, description: nextName, items: nextItems,
+          nutrients: nutrition, custom: true, method: 'meal-builder', createdAt: Date.now(),
+          raw: { nutrition, total: nutrition, recipe: mealRecipe, customMeal: true },
+        }, ...favorites])
+        if (!saved) Alert.alert('Diary saved', 'Only the diary entry was saved. You can add it to Favorites from the diary.')
       }
       setMealBuilderOpen(false)
       setFavoriteEditItems([])
@@ -4225,7 +4276,7 @@ export function TrackCaloriesScreen() {
     const next = favorites.map((favorite) =>
       favorite.id === sourceFavorite.id ? normalizeFavoriteMeal(favoriteStorageRecord(nextFavorite)) || nextFavorite : favorite,
     )
-    await saveFavorites(next)
+    if (!await saveFavorites(next)) return
     const updatedListItem = buildFavoritesListItemFromFavorite(normalizeFavoriteMeal(favoriteStorageRecord(nextFavorite)) || nextFavorite)
     setFavoriteEditItem(null)
     setFavoriteEditItems([])
@@ -5028,14 +5079,14 @@ export function TrackCaloriesScreen() {
       form.append('multi', 'true')
       form.append('image', photo as any)
 
-      setSaving(true)
+      setAnalysingPhoto(asset.uri)
       const res = await requestFoodAnalysis(`${API_BASE_URL}/api/analyze-food`, {
         method: 'POST',
         headers: buildNativeAuthHeaders(session.token, { includeCookie: true }),
         body: form,
       })
       const data: any = await res.json().catch(() => ({}))
-      setSaving(false)
+      setAnalysingPhoto(null)
 
       if (!res.ok) {
         Alert.alert('Analysis failed', String(data?.error || 'Could not analyze this image.'))
@@ -5068,7 +5119,7 @@ export function TrackCaloriesScreen() {
       Alert.alert('Review before saving', String(data?.nutritionNotice || 'Photo nutrition is an estimate. Check the food and portion amounts before saving.'))
 
     } catch {
-      setSaving(false)
+      setAnalysingPhoto(null)
       Alert.alert('Analysis failed', 'Could not analyze this image.')
     }
   }
@@ -5083,6 +5134,9 @@ export function TrackCaloriesScreen() {
 
   const openRecommended = async (meal: string) => {
     if (!authHeaders) return
+    const request = ++recommendationRequest.current
+    setRecommendedHistory([])
+    setServingInput(null)
     setRecommendedTargetMeal(meal)
     setRecommendedOpen(true)
     setRecommendedTab('ingredients')
@@ -5097,28 +5151,33 @@ export function TrackCaloriesScreen() {
         { headers: authHeaders },
       )
       const data: any = await res.json().catch(() => ({}))
-      if (!res.ok) return
+      if (request !== recommendationRequest.current) return
+      if (!res.ok) throw new Error('History unavailable')
       const history = Array.isArray(data?.history) ? data.history : []
-      setRecommendedHistory(history)
+      setRecommendedHistory(history.filter((item: RecommendedMeal) => Array.isArray(item.items) && item.items.length))
       const cost = Number(data?.costCredits)
       setRecommendedCostCredits(Number.isFinite(cost) && cost > 0 ? Math.round(cost) : 10)
-    } catch {}
+    } catch {
+      if (request === recommendationRequest.current) setRecommendedError('Could not load previous meals. Reopen Recommended to try again.')
+    }
   }
 
   const generateRecommended = async () => {
-    if (!authHeaders) return
-    const aiAllowed = await requestAiDataSharingPermission()
-    if (!aiAllowed) {
-      setRecommendedError('AI request not sent.')
-      return
-    }
-    if (!recommendedExplainSeen) {
-      await markRecommendedExplainSeen()
-      setRecommendedExplainOpen(false)
-    }
-
+    if (!authHeaders || recommendationBusy.current) return
+    const request = ++recommendationRequest.current
+    recommendationBusy.current = true
+    setRecommendedLoading(true)
     try {
-      setRecommendedLoading(true)
+      const aiAllowed = await requestAiDataSharingPermission()
+      if (!aiAllowed) {
+        setRecommendedError('AI request not sent.')
+        return
+      }
+      if (!recommendedExplainSeen) {
+        await markRecommendedExplainSeen()
+        setRecommendedExplainOpen(false)
+      }
+      if (request !== recommendationRequest.current) return
       setRecommendedError('')
       const res = await fetch(`${API_BASE_URL}/api/ai-meal-recommendation`, {
         method: 'POST',
@@ -5130,6 +5189,7 @@ export function TrackCaloriesScreen() {
         }),
       })
       const data: any = await res.json().catch(() => ({}))
+      if (request !== recommendationRequest.current) return
       if (!res.ok) {
         const message = String(data?.error || 'Please try again.')
         setRecommendedError(message)
@@ -5140,7 +5200,8 @@ export function TrackCaloriesScreen() {
       setRecommendedCostCredits(Number.isFinite(cost) && cost >= 0 ? Math.round(cost) : recommendedCostCredits)
 
       const recommendation = data?.recommendation || null
-      if (recommendation) {
+      if (recommendation?.items?.length) {
+        setServingInput(null)
         setRecommendedMeal(recommendation)
         setRecommendedExpandedIngredientIndex(null)
         setRecommendedHistory((prev) => [recommendation, ...prev.filter((p) => p.id !== recommendation.id)].slice(0, 20))
@@ -5149,15 +5210,27 @@ export function TrackCaloriesScreen() {
         setRecommendedError(message)
         Alert.alert('Could not generate', message)
       }
+    } catch {
+      if (request === recommendationRequest.current) setRecommendedError('Connection lost. Check your history before trying again.')
     } finally {
+      recommendationBusy.current = false
       setRecommendedLoading(false)
     }
   }
 
+  const reviewedRecommendation = () => {
+    if (!recommendedMeal || recommendationBusy.current) return null
+    const error = recommendationNutritionError(recommendedMeal.items)
+    if (error) { setRecommendedError(error); return null }
+    return { ...recommendedMeal, items: recommendedMeal.items.filter(item => item.servings > 0) }
+  }
+
   const addRecommendedToDiary = async () => {
+    const recommendedMeal = reviewedRecommendation()
     if (!recommendedMeal) return
     const name = String(recommendedMeal.mealName || 'AI Recommended Meal')
     const nutrients = recommendedMealTotals(recommendedMeal)
+    if (nutrients.calories == null || nutrients.protein == null || nutrients.carbs == null || nutrients.fat == null) return
     const nutritionPayload = {
       calories: nutrients.calories,
       protein: nutrients.protein,
@@ -5171,35 +5244,42 @@ export function TrackCaloriesScreen() {
       __aiMealId: recommendedMeal.id || '',
     }
 
-    const ok = await createFoodEntry({
-      name,
-      meal: recommendedTargetMeal,
-      calories: nutrients.calories,
-      protein: nutrients.protein,
-      carbs: nutrients.carbs,
-      fat: nutrients.fat,
-      fiber: nutrients.fiber,
-      sugar: nutrients.sugar,
-      description: recommendedMeal.why || 'AI meal recommendation',
-      items: recommendedMeal.items || [],
-      nutrition: nutritionPayload,
-      total: {
+    recommendationBusy.current = true
+    try {
+      const ok = await createFoodEntry({
+        name,
+        meal: recommendedTargetMeal,
         calories: nutrients.calories,
         protein: nutrients.protein,
         carbs: nutrients.carbs,
         fat: nutrients.fat,
         fiber: nutrients.fiber,
         sugar: nutrients.sugar,
-      },
-    })
+        description: recommendedMeal.why || 'AI meal recommendation',
+        items: recommendedMeal.items || [],
+        nutrition: nutritionPayload,
+        total: {
+          calories: nutrients.calories,
+          protein: nutrients.protein,
+          carbs: nutrients.carbs,
+          fat: nutrients.fat,
+          fiber: nutrients.fiber,
+          sugar: nutrients.sugar,
+        },
+      })
 
-    if (!ok) {
-      Alert.alert('Add failed', 'Could not add recommendation.')
-      return
+      if (!ok) {
+        Alert.alert('Add failed', 'Could not add recommendation.')
+        return
+      }
+
+      setRecommendedOpen(false)
+      void commitRecommendedMeal(recommendedMeal)
+    } catch {
+      Alert.alert('Connection lost', 'Refresh your diary before trying again.')
+    } finally {
+      recommendationBusy.current = false
     }
-
-    setRecommendedOpen(false)
-    void commitRecommendedMeal(recommendedMeal)
   }
 
   const commitRecommendedMeal = async (meal: RecommendedMeal) => {
@@ -5225,10 +5305,14 @@ export function TrackCaloriesScreen() {
   }
 
   const saveRecommendedToFavorites = async () => {
+    const recommendedMeal = reviewedRecommendation()
     if (!recommendedMeal || recommendedSavingFavorite) return
     const name = normalizeFavoriteLabel(recommendedMeal.mealName || 'AI Recommended Meal')
     if (!name) return
-    const totals = recommendedMealTotals(recommendedMeal)
+    const values = recommendedMealTotals(recommendedMeal)
+    if (values.calories == null || values.protein == null || values.carbs == null || values.fat == null) return
+    const totals = { ...values, calories: values.calories, protein: values.protein, carbs: values.carbs, fat: values.fat, __origin: 'ai-recommended',
+      __aiRecipe: recommendedMeal.recipe, __aiWhy: recommendedMeal.why, __aiMealId: recommendedMeal.id }
     const now = Date.now()
     const favorite: FavoriteMeal = {
       id: `fav-ai-${String(recommendedMeal.id || now)}`,
@@ -5259,30 +5343,28 @@ export function TrackCaloriesScreen() {
         lastUsedAt: now,
       },
     }
-    const key = normalizeFavoriteKey(name)
-    const existing = favorites.find((item) => {
-      const sameSource = favorite.sourceId && item.sourceId && String(item.sourceId) === favorite.sourceId
-      const sameName = normalizeFavoriteKey(item.name || item.description || '') === key
-      return sameSource || sameName
-    })
+    const existing = favorites.find(item => favorite.sourceId && item.sourceId === favorite.sourceId)
     const nextFavorite = existing ? { ...favorite, id: existing.id } : favorite
     const next = existing
       ? favorites.map((item) => (item.id === existing.id ? nextFavorite : item))
       : [nextFavorite, ...favorites]
 
     try {
+      if (next.length > 300) { setRecommendedError('Your favorites list is full.'); return }
+      recommendationBusy.current = true
       setRecommendedSavingFavorite(true)
-      await saveFavorites(next.slice(0, 300))
+      if (!await saveFavorites(next)) return
       void commitRecommendedMeal(recommendedMeal)
       Alert.alert('Saved', 'Meal saved to favorites.')
     } finally {
+      recommendationBusy.current = false
       setRecommendedSavingFavorite(false)
     }
   }
 
   const openRecommendedBuildMeal = () => {
-    if (!recommendedMeal) return
-    const meal = recommendedMeal
+    const meal = reviewedRecommendation()
+    if (!meal) return
     setRecommendedOpen(false)
     setSectionMenuMeal(null)
     setTimeout(
@@ -5290,7 +5372,7 @@ export function TrackCaloriesScreen() {
         openNativeMealBuilder(recommendedTargetMeal, {
           name: meal.mealName,
           items: buildRecommendedMealBuilderItems(meal),
-          steps: meal.recipe?.steps || [],
+          recommendation: meal,
         }),
       120,
     )
@@ -5298,50 +5380,22 @@ export function TrackCaloriesScreen() {
 
   const updateRecommendedServing = (index: number, nextValue: number) => {
     const safe = clamp(nextValue, 0, 20)
-    setRecommendedMeal((prev) => {
-      if (!prev) return prev
-      const nextItems = [...prev.items]
-      if (!nextItems[index]) return prev
-      nextItems[index] = { ...nextItems[index], servings: round1(safe) }
-      return { ...prev, items: nextItems }
+    setRecommendedError('')
+    setRecommendedMeal(prev => {
+      if (!prev?.items[index]) return prev
+      const items = prev.items.map((item, i) => i === index ? { ...item, servings: safe } : item)
+      return { ...prev, items, totals: null }
     })
   }
 
   const recommendedMealTotals = (meal: RecommendedMeal) => {
-    const itemTotals = (meal.items || []).reduce(
-      (acc, item) => {
-        const servings = numberOrZero(item.servings) || 1
-        acc.calories += numberOrZero(item.calories) * servings
-        acc.protein += numberOrZero(item.protein_g) * servings
-        acc.carbs += numberOrZero(item.carbs_g) * servings
-        acc.fat += numberOrZero(item.fat_g) * servings
-        acc.fiber = sumOptionalNutrients(acc.fiber, scaleOptionalNutrient(item.fiber_g, servings))
-        acc.sugar = sumOptionalNutrients(acc.sugar, scaleOptionalNutrient(item.sugar_g, servings))
-        return acc
-      },
-      { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 as number | null, sugar: 0 as number | null },
-    )
-    const totals = meal.totals || null
-    return {
-      calories: numberOrZero(totals?.calories) || itemTotals.calories,
-      protein: numberOrZero(totals?.protein ?? totals?.protein_g) || itemTotals.protein,
-      carbs: numberOrZero(totals?.carbs ?? totals?.carbs_g) || itemTotals.carbs,
-      fat: numberOrZero(totals?.fat ?? totals?.fat_g) || itemTotals.fat,
-      fiber: meal.items?.length ? itemTotals.fiber : readOptionalNutrient(totals, ['fiber', 'fiber_g']),
-      sugar: meal.items?.length ? itemTotals.sugar : readOptionalNutrient(totals, ['sugar', 'sugar_g']),
-    }
+    const n = computeRecommendedTotals(meal.items)
+    return { calories: n.calories, protein: n.protein_g, carbs: n.carbs_g, fat: n.fat_g, fiber: n.fiber_g, sugar: n.sugar_g }
   }
 
-  const recommendedMealCalories = (meal: RecommendedMeal) => Math.round(recommendedMealTotals(meal).calories)
-
-  const recommendedMacroLine = (meal: RecommendedMeal) => {
-    const n = recommendedMealTotals(meal)
-    return `${Math.round(n.calories)} kcal • Protein ${formatNutrientGrams(n.protein)}g • Carbs ${formatNutrientGrams(n.carbs)}g • Fat ${formatNutrientGrams(n.fat)}g`
-  }
-
-  const recommendedSecondaryMacroLine = (meal: RecommendedMeal) => {
-    const n = recommendedMealTotals(meal)
-    return `Fiber ${formatNutrientGrams(n.fiber)}g • Sugar ${formatNutrientGrams(n.sugar)}g`
+  const recommendedMealCalories = (meal: RecommendedMeal) => {
+    const value = recommendedMealTotals(meal).calories
+    return value == null ? '—' : Math.round(value)
   }
 
   const recommendedMealTags = (meal: RecommendedMeal) =>
@@ -5350,7 +5404,7 @@ export function TrackCaloriesScreen() {
   const recommendedMacroRows = (meal: RecommendedMeal) => {
     const n = recommendedMealTotals(meal)
     return [
-      { label: 'Calories', value: Math.round(n.calories), unit: 'kcal', target: dailyTargets.calories, color: '#10B981' },
+      { label: 'Calories', value: n.calories, unit: 'kcal', target: dailyTargets.calories, color: '#10B981' },
       { label: 'Protein', value: n.protein, unit: 'g', target: macroTargetsWithExercise.protein, color: '#EF4444' },
       { label: 'Carbs', value: n.carbs, unit: 'g', target: macroTargetsWithExercise.carbs, color: '#22C55E' },
       { label: 'Fat', value: n.fat, unit: 'g', target: macroTargetsWithExercise.fat, color: '#6366F1' },
@@ -5365,13 +5419,13 @@ export function TrackCaloriesScreen() {
 
   const recommendedIngredientMeta = (item: RecommendedMeal['items'][number]) => {
     const serving = String(item.serving_size || '1 serving').trim()
-    const servings = formatMacroAmount(numberOrZero(item.servings) || 1)
-    return `Serving: ${serving} • Amount (full recipe): ${servings} serving${servings === '1' ? '' : 's'}`
+    const servings = String(item.servings)
+    return `${servings} × ${serving}`
   }
 
   const recommendedMealMeta = (meal: RecommendedMeal) => {
-    const createdAt = String((meal as any)?.createdAt || (meal as any)?.created_at || '')
-    const dateText = createdAt ? new Date(createdAt).toLocaleString() : ''
+    const createdAt = meal.createdAt || ''
+    const dateText = createdAt && Number.isFinite(new Date(createdAt).getTime()) ? new Date(createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
     return [mealLabel(String(meal.category || recommendedTargetMeal)), dateText].filter(Boolean).join(' • ')
   }
 
@@ -5405,69 +5459,43 @@ export function TrackCaloriesScreen() {
     openNativeImportRecipe(meal)
   }
 
+  const combining = useRef(false)
+  const combineFoods = (groupedByMeal[combineTargetMeal] || []).filter(entry =>
+    entry.localDate === selectedDate && !getFoodEntryDrinkMeta(entry).waterLogId,
+  )
+  const [combineBusy, setCombineBusy] = useState(false)
   const saveCombinedMeal = async () => {
-    const chosen = entries.filter((entry) => combineIds.includes(entry.id))
-    if (chosen.length < 2) {
-      Alert.alert('Pick items', 'Select at least 2 items to combine.')
+    if (!authHeaders || combining.current) return
+    const ids = combineFoods.filter(entry => combineIds.includes(entry.id)).map(entry => entry.id)
+    if (ids.length < 2 || ids.length > 20 || ids.length !== combineIds.length) {
+      Alert.alert('Check your selection', 'Choose 2 to 20 foods from the same meal.')
       return
     }
-    const combinedName = combineName.trim() || 'Combined meal'
-
-    const sum = chosen.reduce(
-      (acc, entry) => {
-        const n = entry.nutrients || {}
-        acc.calories += readNutrient(n, ['calories', 'calories_kcal'])
-        acc.protein += readNutrient(n, ['protein', 'protein_g'])
-        acc.carbs += readNutrient(n, ['carbs', 'carbs_g'])
-        acc.fat += readNutrient(n, ['fat', 'fat_g'])
-        acc.fiber = sumOptionalNutrients(acc.fiber, readOptionalNutrient(n, ['fiber', 'fiber_g']))
-        acc.sugar = sumOptionalNutrients(acc.sugar, readOptionalNutrient(n, ['sugar', 'sugar_g']))
-        return acc
-      },
-      { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 as number | null, sugar: 0 as number | null },
-    )
-
-    const ok = await createFoodEntry({
-      name: combinedName,
-      meal: combineTargetMeal,
-      calories: sum.calories,
-      protein: sum.protein,
-      carbs: sum.carbs,
-      fat: sum.fat,
-      fiber: sum.fiber,
-      sugar: sum.sugar,
-      description: `Combined from: ${chosen.map((entry) => entry.name).join(', ')}`,
-    })
-
-    if (!ok) {
-      Alert.alert('Combine failed', 'Could not create combined meal.')
-      return
+    const name = combineName.trim() || `Combined ${mealLabel(combineTargetMeal)}`
+    combining.current = true
+    setCombineBusy(true)
+    try {
+      const result = await fetch(`${API_BASE_URL}/api/food-log/combine`, {
+        method: 'POST',
+        headers: buildNativeAuthHeaders(session?.token || '', { json: true, includeCookie: true }),
+        body: JSON.stringify({ ids, name, localDate: selectedDate, meal: combineTargetMeal }),
+      })
+      const data = await result.json()
+      if (!result.ok || !data?.entry?.id || !data?.favorite?.id) {
+        Alert.alert('Could not combine foods', data?.error || 'Refresh your diary and try again.')
+        return
+      }
+      setEntries(prev => [...prev.filter(entry => !ids.includes(entry.id)), normalizeFoodApiEntry(data.entry)])
+      const favorite = normalizeFavoriteMeal(data.favorite)
+      if (favorite) setFavorites(prev => [favorite, ...prev])
+      setCombineOpen(false)
+      void loadFavorites()
+    } catch {
+      Alert.alert('Could not confirm the save', 'Refresh your diary before trying again.')
+    } finally {
+      combining.current = false
+      setCombineBusy(false)
     }
-
-    for (const entry of chosen) {
-      await deleteFoodEntry(entry)
-    }
-
-    const customFavorite: FavoriteMeal = {
-      id: `fav-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      name: combinedName,
-      meal: combineTargetMeal,
-      custom: true,
-      description: `Combined from ${chosen.length} items`,
-      nutrients: {
-        calories: sum.calories,
-        protein: sum.protein,
-        carbs: sum.carbs,
-        fat: sum.fat,
-        fiber: sum.fiber,
-        sugar: sum.sugar,
-      },
-      ingredients: chosen.map((entry) => ({ name: entry.name, amount: 1, unit: 'serve' })),
-    }
-    await saveFavorites([customFavorite, ...favorites].slice(0, 300))
-
-    setCombineOpen(false)
-    chosen.forEach((entry) => removeFoodEntryLocally(entry.id))
   }
 
   const openWaterEdit = (entry: WaterEntry) => {
@@ -5796,6 +5824,13 @@ export function TrackCaloriesScreen() {
       openFavorites(meal)
       return
     }
+    if (action === 'Create Recipe') {
+      closeAllAddMenus()
+      openNativeImportRecipe(meal)
+      applyImportedRecipe({ title: '', ingredients: [], steps: [], sourceUrl: null, prepMinutes: null, cookMinutes: null, servings: 1, manual: true })
+      setImportRecipeTitle('')
+      return
+    }
     if (action === 'Import Recipe') {
       closeAllAddMenus()
       openImportRecipeTool(meal)
@@ -5833,6 +5868,7 @@ export function TrackCaloriesScreen() {
     }
     if (action === 'Copy multiple items') {
       closeAllAddMenus()
+      setExpandedMeals(prev => ({ ...prev, [meal]: true }))
       setCopyMode(true)
       setSelectedIds([])
       return
@@ -5956,7 +5992,7 @@ export function TrackCaloriesScreen() {
   }
 
   const renderFavoriteNutrientCards = (entryTotals: { calories: number; protein: number; carbs: number; fat: number; fiber: number | null; sugar: number | null }) => (
-    <NutrientCards cornerRadius={16} energyUnit={energyUnit} values={entryTotals} />
+    <NutrientCards diary cornerRadius={16} energyUnit={energyUnit} values={entryTotals} />
   )
 
   const renderFavoriteDailyTotals = (entryTotals: { calories: number; protein: number; carbs: number; fat: number; fiber: number | null; sugar: number | null }) => {
@@ -6130,7 +6166,7 @@ export function TrackCaloriesScreen() {
           </View>
         </View>
 
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: '#DFE3EA', backgroundColor: '#F2F4F6' }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Pressable onPress={() => setSelectedDate((prev) => shiftDate(prev, -1))} style={dateArrowCircle}>
               <Text style={{ color: theme.colors.text, fontSize: 24, fontWeight: '600' }}>‹</Text>
@@ -6146,7 +6182,7 @@ export function TrackCaloriesScreen() {
           </View>
         </View>
 
-        <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
           <Pressable
             onPress={() => {
               if (topAddCategoryOpen || topAddOptionsOpen) {
@@ -6157,31 +6193,18 @@ export function TrackCaloriesScreen() {
               setTopAddCategoryOpen(true)
             }}
             style={{
-              borderRadius: 2,
-              backgroundColor: '#50B848',
-              paddingVertical: 14,
-              paddingHorizontal: 16,
+              minHeight: 52,
+              borderRadius: 14,
+              backgroundColor: '#267245',
+              paddingHorizontal: 18,
               flexDirection: 'row',
               alignItems: 'center',
+              gap: 10,
             }}
           >
-            <View
-              style={{
-                width: 46,
-                height: 46,
-                borderRadius: 23,
-                backgroundColor: 'rgba(255,255,255,0.2)',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginRight: 12,
-              }}
-            >
-              <Text style={{ color: '#fff', fontSize: 35/1.6, fontWeight: '400' }}>＋</Text>
-            </View>
-            <Text style={{ color: '#fff', fontSize: 41/2, fontWeight: '600', flex: 1 }}>Add Food Entry</Text>
-            <Text style={{ color: '#fff', fontSize: 29/2, fontWeight: '600' }}>
-              {topAddCategoryOpen || topAddOptionsOpen ? '⌃' : '⌄'}
-            </Text>
+            <MaterialCommunityIcons name="plus" size={24} color="#FFFFFF" />
+            <Text style={{ color: '#fff', fontSize: 17, fontWeight: '600', flex: 1 }}>Add Food Entry</Text>
+            <MaterialCommunityIcons name={topAddCategoryOpen || topAddOptionsOpen ? 'chevron-up' : 'chevron-down'} size={22} color="#FFFFFF" />
           </Pressable>
 
           {topAddCategoryOpen ? (
@@ -6233,6 +6256,9 @@ export function TrackCaloriesScreen() {
               {topAddMenuActions.map((item, idx) => (
                 <Pressable
                   key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.title}
+                  accessibilityHint={item.subtitle}
                   onPress={() => void runSectionAction(item.action, topAddMeal)}
                   style={{
                     flexDirection: 'row',
@@ -6251,11 +6277,11 @@ export function TrackCaloriesScreen() {
                       borderRadius: 12,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      backgroundColor: item.iconBg,
+                      backgroundColor: '#edf8f0',
                       marginRight: 10,
                     }}
                   >
-                    <Text style={{ color: item.iconColor, fontSize: 20, fontWeight: '600' }}>{item.icon}</Text>
+                    <Text style={{ color: '#267245', fontSize: 20, fontWeight: '600' }}>{item.icon}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: theme.colors.text, fontWeight: '500', fontSize: 16 }}>{item.title}</Text>
@@ -6274,20 +6300,19 @@ export function TrackCaloriesScreen() {
                 {creditsRemaining == null ? '—' : creditsRemaining.toLocaleString()}
               </Text>
             </View>
-            <View style={{ marginTop: 8, height: 12, borderRadius: 999, backgroundColor: '#D1D5DB', overflow: 'hidden' }}>
+            <View style={{ marginTop: 6, height: 6, borderRadius: 999, backgroundColor: '#D1D5DB', overflow: 'hidden' }}>
               <View style={{ width: `${creditsBarPercent}%`, height: '100%', backgroundColor: '#41AD49' }} />
             </View>
             <Text style={{ marginTop: 10, color: '#4B5563', fontSize: 14 }}>
-              This {foodAnalysisUsageLabel === 'monthly' ? 'month' : 'total'}:{' '}
-              <Text style={{ fontWeight: '500' }}>This AI feature has been used {foodAnalysisUsageCount} times.</Text>
+              Food photo requests {foodAnalysisUsageLabel === 'monthly' ? 'this month' : 'in total'} · {foodAnalysisUsageCount}
             </Text>
             <Text style={{ marginTop: 2, color: '#4B5563', fontSize: 14 }}>
-              Cost: {foodAnalysisCostPerUse} credits per food photo notes request.
+              {foodAnalysisCostPerUse} credits per photo request
             </Text>
           </View>
         </View>
 
-        <View style={{ marginTop: 20, paddingHorizontal: 16 }}>
+        <View style={{ marginTop: 14, paddingHorizontal: 16 }}>
           <View
             onTouchStart={onSummaryTouchStart}
             onTouchEnd={onSummaryTouchEnd}
@@ -6397,155 +6422,33 @@ export function TrackCaloriesScreen() {
           </View>
         </View>
 
-        <View style={{ marginTop: 18, paddingHorizontal: 16, gap: 10 }}>
-          <Text style={{ color: theme.colors.text, fontSize: 44 / 2, fontWeight: '600' }}>
+        <View style={{ marginTop: 18, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <Text style={{ color: theme.colors.text, fontSize: 22, fontWeight: '700' }}>
             {isToday(selectedDate) ? "Today's Meals" : 'Meals'}
           </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <View style={{ flexDirection: 'row', backgroundColor: theme.colors.bg, borderRadius: 999, borderWidth: 1, borderColor: '#E5E7EB', padding: 4 }}>
-              <Pressable onPress={() => setEnergyUnit('kcal')} style={[energyTogglePill, energyUnit === 'kcal' && energyTogglePillActive]}>
-                <Text style={[energyToggleText, energyUnit === 'kcal' && energyToggleTextActive]}>kcal</Text>
-              </Pressable>
-              <Pressable onPress={() => setEnergyUnit('kj')} style={[energyTogglePill, energyUnit === 'kj' && energyTogglePillActive]}>
-                <Text style={[energyToggleText, energyUnit === 'kj' && energyToggleTextActive]}>kJ</Text>
-              </Pressable>
-            </View>
-            <Pressable onPress={openAskHelfiMealAdvice} style={{ backgroundColor: '#10B981', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, flexShrink: 0 }}>
-              <Text style={{ color: '#fff', fontWeight: '600' }}>Ask Helfi</Text>
-            </Pressable>
-          </View>
+          <Pressable onPress={openAskHelfiMealAdvice} style={{ backgroundColor: '#E8F5EB', borderRadius: 12, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' }}>
+            <Text style={{ color: '#267245', fontWeight: '700' }}>Ask Helfi</Text>
+          </Pressable>
         </View>
 
         {loading ? (
           <View style={[cardStyle, { marginTop: 12, alignItems: 'center', paddingVertical: 26, marginHorizontal: 16 }]}>
-            <ActivityIndicator color={theme.colors.primary} />
+            <ActivityIndicator color={'#267245'} />
             <Text style={{ color: theme.colors.muted, marginTop: 8 }}>Loading...</Text>
           </View>
         ) : (
           <>
-            <View style={[cardStyle, { marginTop: 12, marginHorizontal: 16, borderRadius: 20, padding: 12 }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View
-                  style={{
-                    width: 54,
-                    height: 54,
-                    borderRadius: 18,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: '#DCFCE7',
-                  }}
-                >
-                  <Text style={{ color: '#059669', fontSize: 26, fontWeight: '600' }}>⚡</Text>
-                </View>
-                <View style={{ marginLeft: 10, flex: 1 }}>
-                  <Text style={{ color: theme.colors.text, fontSize: 32 / 2, fontWeight: '600' }}>Exercise</Text>
-                  <Text style={{ color: '#6B7280', fontSize: 14 }}>
-                    Burned: <Text style={{ color: '#10B981', fontWeight: '500' }}>{formatCalories(exerciseCalories, energyUnit)}</Text>
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={syncExerciseDevices}
-                  style={{
-                    borderWidth: 1,
-                    borderColor: '#E5E7EB',
-                    borderRadius: 14,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    backgroundColor: theme.colors.card,
-                  }}
-                >
-                  <Text style={{ color: '#6B7280', fontSize: 14, fontWeight: '600' }}>Connect device</Text>
-                </Pressable>
-              </View>
-
-              {isAppleHealthSupportedDevice() && selectedDate <= formatLocalDate() ? (
-                <Pressable
-                  onPress={onAppleHealthImportSelectedDate}
-                  disabled={healthSync.busy}
-                  accessibilityLabel={`Import ${healthSync.source?.sourceName || 'Apple Health'} for ${selectedDate}`}
-                  style={{ marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#A7F3D0', opacity: healthSync.busy ? 0.5 : 1 }}
-                >
-                  <Text style={{ color: '#059669', fontWeight: '600', textAlign: 'center' }}>{healthSync.busy ? 'Importing activity…' : `Import ${healthSync.source?.sourceName || 'Apple Health'}`}</Text>
-                </Pressable>
-              ) : null}
-
-              <View style={{ marginTop: 12, borderTopWidth: 1, borderTopColor: '#EEF2F7', paddingTop: 12, flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ color: '#6B7280', flex: 1 }}>
-                  {exerciseEntries.length === 0
-                    ? 'No exercise logged for this date.'
-                    : `${exerciseEntries.length} exercise entr${exerciseEntries.length === 1 ? 'y' : 'ies'} logged.`}
-                </Text>
-                <Pressable
-                  onPress={openExerciseAdd}
-                  style={{
-                    width: 42,
-                    height: 42,
-                    borderRadius: 21,
-                    borderWidth: 1,
-                    borderColor: '#A7F3D0',
-                    backgroundColor: '#DCFCE7',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ color: '#059669', fontSize: 24, fontWeight: '600' }}>＋</Text>
-                </Pressable>
-              </View>
-
-              {exerciseEntries.length > 0 ? (
-                <View style={{ marginTop: 10, gap: 8 }}>
-                  {exerciseEntries.map((entry) => (
-                    <View
-                      key={entry.id}
-                      style={{
-                        borderWidth: 1,
-                        borderColor: '#E5E7EB',
-                        borderRadius: 12,
-                        backgroundColor: '#FBFDFC',
-                        padding: 10,
-                      }}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: theme.colors.text, fontWeight: '500' }}>
-                            {entry.source === 'APPLE_HEALTH' ? entry.label || 'Apple Health activity' : entry.exerciseType?.name || 'Exercise'}
-                          </Text>
-                          {entry.source === 'APPLE_HEALTH' ? <Text style={{ color: '#6B7280', marginTop: 2, fontSize: 12 }}>
-                            Steps: {typeof entry.rawPayload?.steps === 'number' && Number.isFinite(entry.rawPayload.steps) ? Math.round(entry.rawPayload.steps) : '—'} • Distance: {typeof entry.distanceKm === 'number' && Number.isFinite(entry.distanceKm) ? `${entry.distanceKm.toFixed(2)} km` : '—'}
-                          </Text> : null}
-                          <Text style={{ color: '#6B7280', marginTop: 2, fontSize: 12 }}>
-                            {entry.source === 'APPLE_HEALTH'
-                              ? `Daily total • ${formatCalories(numberOrZero(entry.calories), energyUnit)}`
-                              : `${formatClockTime(entry.startTime)} • ${Math.round(numberOrZero(entry.durationMinutes))} min • ${formatCalories(numberOrZero(entry.calories), energyUnit)}`}
-                          </Text>
-                        </View>
-                        <EntryActionsButton
-                          label={`Actions for ${entry.source === 'APPLE_HEALTH' ? entry.label || 'Apple Health activity' : entry.exerciseType?.name || 'exercise'}`}
-                          onPress={() => setExerciseEntryMenu(entry)}
-                        />
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-            </View>
-
             {MEALS.map((meal) => {
               const section = groupedByMeal[meal.key]
               const summary = sectionMacroTotals[meal.key]
               const mealWaterEntries = waterEntriesByMeal[meal.key] || []
               const waterTotalMl = sectionWaterTotals[meal.key] || 0
               const isExpanded = Boolean(expandedMeals[meal.key])
-              const sectionSummary = (() => {
-                const parts: string[] = []
-                if (section.length > 0) {
-                  parts.push(`${summary.calories} kcal, ${summary.protein}g Protein, ${summary.carbs}g Carbs, ${summary.fat}g Fat`)
-                }
-                if (waterTotalMl > 0) {
-                  parts.push(`Water ${formatWaterMl(waterTotalMl)}`)
-                }
-                return parts.length > 0 ? parts.join(', ') : 'No entries yet'
-              })()
+              const hasEntries = section.length > 0 || mealWaterEntries.length > 0
+              const missingDrink = mealWaterEntries.some(entry => normalizeWaterLabel(entry.label || 'Water') !== 'water')
+              const mealEnergy = summary.missing === section.length && (section.length > 0 || missingDrink)
+                ? 'Energy unknown'
+                : formatCalories(summary.calories, energyUnit) + (summary.missing || missingDrink ? ' · partial' : '')
               const sortedSection = [...section].sort(
                 (a, b) => foodEntryDisplayTimestampMs(b) - foodEntryDisplayTimestampMs(a),
               )
@@ -6554,57 +6457,44 @@ export function TrackCaloriesScreen() {
               )
 
               return (
-                <View
-                  key={meal.key}
-                  style={{
-                    marginTop: 0,
-                    marginHorizontal: 0,
-                    width: '100%',
-                    backgroundColor: theme.colors.card,
-                    borderTopWidth: meal.key === 'breakfast' ? 1 : 0,
-                    borderBottomWidth: 1,
-                    borderColor: '#E5E7EB',
-                    borderRadius: 0,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 11 }}>
+                <View key={meal.key} style={mealCard}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, gap: 10 }}>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Add to ${meal.label}`}
                       onPress={() => setSectionMenuMeal(meal.key)}
-                      style={{
-                        width: 42,
-                        height: 42,
-                        borderRadius: 21,
-                        borderWidth: 1,
-                        borderColor: '#A7F3D0',
-                        backgroundColor: '#DCFCE7',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
+                      style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: '#E8F5EB', alignItems: 'center', justifyContent: 'center' }}
                     >
-                      <Text style={{ color: '#059669', fontSize: 23, fontWeight: '600' }}>＋</Text>
+                      <MaterialCommunityIcons name="plus" color="#267245" size={24} />
                     </Pressable>
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isExpanded }}
                       onPress={() => setExpandedMeals((prev) => ({ ...prev, [meal.key]: !prev[meal.key] }))}
-                      style={{ flex: 1, marginLeft: 10 }}
+                      style={{ flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}
                     >
-                      <Text style={{ color: theme.colors.text, fontSize: 34 / 2, fontWeight: '600' }}>{meal.label}</Text>
-                      <Text style={{ color: '#6B7280', fontSize: 14 }} numberOfLines={1}>
-                        {sectionSummary}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setExpandedMeals((prev) => ({ ...prev, [meal.key]: !prev[meal.key] }))}
-                      style={{ paddingHorizontal: 8, paddingVertical: 6 }}
-                    >
-                      <Text style={{ color: '#6B7280', fontSize: 20, fontWeight: '600' }}>{isExpanded ? '⌃' : '⌄'}</Text>
+                      <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                        <Text style={{ color: theme.colors.text, fontSize: 17, fontWeight: '700' }}>{meal.label}</Text>
+                        {hasEntries ? (
+                          <Text style={diaryEnergy}>{mealEnergy}</Text>
+                        ) : (
+                          <Text style={diaryMeta}>No entries yet</Text>
+                        )}
+                      </View>
+                      <MaterialCommunityIcons name={isExpanded ? 'chevron-up' : 'chevron-down'} size={21} color={theme.colors.muted} />
                     </Pressable>
                   </View>
 
                   {isExpanded ? (
-                    <View style={{ borderTopWidth: 1, borderTopColor: '#F3F4F6' }}>
+                    <View>
+                      {section.length > 0 && (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: theme.colors.bg }}>
+                          <Text style={diaryMeta}>Protein {summary.protein} g</Text>
+                          <Text style={diaryMeta}>Carbs {summary.carbs} g</Text>
+                          <Text style={diaryMeta}>Fat {summary.fat} g</Text>
+                          {waterTotalMl > 0 && <Text style={diaryMeta}>Water {formatWaterMl(waterTotalMl)}</Text>}
+                        </View>
+                      )}
                       {sortedSection.length === 0 && sortedWaterEntries.length === 0 ? (
                         <Text style={{ color: '#6B7280', paddingHorizontal: 12, paddingVertical: 12, textAlign: 'center' }}>
                           No entries in this category yet.
@@ -6612,41 +6502,28 @@ export function TrackCaloriesScreen() {
                       ) : (
                         <>
                           {sortedWaterEntries.map((entry) => (
-                            <View key={`water-${entry.id}`} style={{ borderTopWidth: 1, borderTopColor: '#F3F4F6', paddingHorizontal: 12, paddingVertical: 10, backgroundColor: theme.colors.card }}>
+                            <View key={`water-${entry.id}`} style={diaryItem}>
                               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                <View
-                                  style={{
-                                    width: 34,
-                                    height: 34,
-                                    borderRadius: 17,
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    backgroundColor: '#EFF6FF',
-                                    marginRight: 10,
-                                  }}
-                                >
-                                  <Image
-                                    source={{ uri: DRINK_ICON_BY_LABEL[normalizeWaterLabel(entry.label || 'Water')] || DRINK_ICON_BY_LABEL.water }}
-                                    style={{ width: 30, height: 30 }}
-                                    resizeMode="contain"
-                                  />
-                                </View>
-                                <View style={{ flex: 1, minWidth: 0 }}>
-                                  <Text style={{ color: theme.colors.text, fontSize: 18 / 1.2, fontWeight: '600' }} numberOfLines={1}>
-                                    {entry.label || 'Water'}
-                                  </Text>
-                                  <Text style={{ color: '#6B7280', marginTop: 2, fontSize: 13 }}>
-                                    {formatWaterAmount(entry)} • {formatClockTime(entry.createdAt)}
-                                  </Text>
+                                <Image
+                                  source={{ uri: DRINK_ICON_BY_LABEL[normalizeWaterLabel(entry.label || 'Water')] || DRINK_ICON_BY_LABEL.water }}
+                                  style={diaryIcon}
+                                  resizeMode="contain"
+                                />
+                                <View style={{ flex: 1 }}>
+                                  <Text style={diaryName}>{entry.label || 'Water'}</Text>
+                                  <View style={diaryInfo}>
+                                    <Text style={diaryMeta}>{[formatWaterAmount(entry), formatClockTime(entry.createdAt)].filter(Boolean).join(' · ')}</Text>
+                                    <Text style={diaryEnergy}>{normalizeWaterLabel(entry.label || 'Water') === 'water' ? formatCalories(0, energyUnit) : 'Energy unknown'}</Text>
+                                  </View>
                                 </View>
                                 <Pressable
                                   accessibilityRole="button"
                                   accessibilityLabel={`Open actions for ${entry.label || 'water'} entry`}
                                   onPress={() => setWaterEntryMenu(entry)}
                                   disabled={waterEditId === entry.id}
-                                  style={{ width: 42, height: 42, borderRadius: 21, marginLeft: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.bg, opacity: waterEditId === entry.id ? 0.5 : 1 }}
+                                  style={[diaryActions, waterEditId === entry.id && { opacity: 0.5 }]}
                                 >
-                                  <MaterialCommunityIcons name="dots-horizontal" size={26} color="#4B5563" />
+                                  <MaterialCommunityIcons name="dots-horizontal" size={22} color={theme.colors.muted} />
                                 </Pressable>
                               </View>
                             </View>
@@ -6654,6 +6531,8 @@ export function TrackCaloriesScreen() {
                           {sortedSection.map((entry) => {
 		                          const nutrients = entry.nutrients || {}
                           const drinkAmountLabel = formatFoodEntryDrinkAmount(entry)
+                          const entryName = diaryEntryName(entry)
+                          const entryCalories = readOptionalNutrient(nutrients, ['calories', 'calories_kcal'])
 		                          const selected = selectedIds.includes(entry.id)
                           const entryId = String(entry.id || '')
                           const swipeOffset = entrySwipeOffsets[entryId] || 0
@@ -6662,7 +6541,7 @@ export function TrackCaloriesScreen() {
                             setEntrySwipeOffsets((prev) => ({ ...prev, [entryId]: 0 }))
                           }
 		                          return (
-                            <View key={entry.id} style={{ position: 'relative', overflow: 'hidden', borderTopWidth: 1, borderTopColor: '#F3F4F6' }}>
+                            <View key={entry.id} style={{ position: 'relative', overflow: 'hidden' }}>
                               {!copyMode ? (
                                 <View
                                   pointerEvents="box-none"
@@ -6698,8 +6577,9 @@ export function TrackCaloriesScreen() {
                                 </View>
                               ) : null}
                               <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={`Open ${entry.name || entry.description || 'meal entry'}`}
+                                accessibilityRole={copyMode ? 'checkbox' : 'button'}
+                                accessibilityState={copyMode ? { checked: selected } : undefined}
+                                accessibilityLabel={copyMode ? `Select ${entryName}` : `Open ${entryName}`}
                                 onTouchStart={(event) => {
                                   if (copyMode || !entryId) return
                                   const touch = event.nativeEvent.touches?.[0]
@@ -6782,44 +6662,22 @@ export function TrackCaloriesScreen() {
                                   openMealEntryEditor(entry)
                                   return
                                 }}
-                                style={{
-                                  paddingHorizontal: 12,
-                                  paddingVertical: 10,
-                                  backgroundColor: selected ? '#E8F5EB' : '#FFFFFF',
+                                style={[diaryItem, {
+                                  backgroundColor: selected ? '#E8F5EB' : theme.colors.card,
                                   transform: [{ translateX: swipeOffset }],
                                   zIndex: 2,
-                                }}
+                                }]}
                               >
                                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                  <View
-                                    style={{
-                                      width: 34,
-                                      height: 34,
-                                      borderRadius: 17,
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      backgroundColor: theme.colors.card,
-                                      marginRight: 10,
-                                    }}
-                                  >
-                                    <Image
-                                      source={{ uri: getFoodEntryIconUri(entry) }}
-                                      style={{ width: 30, height: 30 }}
-                                      resizeMode="contain"
-                                    />
-                                  </View>
-                                  <View style={{ flex: 1, minWidth: 0 }}>
-                                    <Text style={{ color: theme.colors.text, fontSize: 18 / 1.2, fontWeight: '500', lineHeight: 22 }} numberOfLines={1}>
-                                      {entry.name || 'Meal entry'}
-                                    </Text>
-                                  </View>
-                                  <View style={{ marginLeft: 10, alignItems: 'flex-end' }}>
-                                    <Text style={{ color: theme.colors.text, fontWeight: '500' }}>
-                                      {formatCalories(readNutrient(nutrients, ['calories', 'calories_kcal']), energyUnit)}
-                                    </Text>
-                                    <Text style={{ color: '#6B7280', marginTop: 2, fontSize: 13 }}>
-                                      {drinkAmountLabel ? `${drinkAmountLabel} • ${formatClockTime(entry.createdAt)}` : formatClockTime(entry.createdAt)}
-                                    </Text>
+                                  <Image source={{ uri: getFoodEntryIconUri(entry) }} style={diaryIcon} resizeMode="contain" />
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={diaryName} numberOfLines={1} ellipsizeMode="tail">{entryName}</Text>
+                                    <View style={diaryInfo}>
+                                      <Text style={diaryMeta}>{[drinkAmountLabel, formatClockTime(entry.createdAt)].filter(Boolean).join(' · ')}</Text>
+                                      <Text style={diaryEnergy}>
+                                        {entryCalories == null ? 'Energy unknown' : formatCalories(entryCalories, energyUnit)}
+                                      </Text>
+                                    </View>
                                   </View>
                                   {copyMode ? (
                                     <Text style={{ marginLeft: 8, color: selected ? '#059669' : '#9CA3AF', fontWeight: '600' }}>
@@ -6828,7 +6686,7 @@ export function TrackCaloriesScreen() {
                                   ) : (
                                     <Pressable
                                       accessibilityRole="button"
-                                      accessibilityLabel={`Open actions for ${entry.name || entry.description || 'meal entry'}`}
+                                      accessibilityLabel={`Open actions for ${entryName}`}
                                       hitSlop={8}
                                       onPress={(event) => {
                                         event.stopPropagation()
@@ -6836,17 +6694,9 @@ export function TrackCaloriesScreen() {
                                         setSwipeMenuEntryId(entryId)
                                         setEntrySwipeOffsets((prev) => ({ ...prev, [entryId]: 0 }))
                                       }}
-                                      style={{
-                                        marginLeft: 8,
-                                        width: 34,
-                                        height: 34,
-                                        borderRadius: 17,
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        backgroundColor: theme.colors.bg,
-                                      }}
+                                      style={diaryActions}
                                     >
-                                      <MaterialCommunityIcons name="dots-horizontal" size={22} color="#4B5563" />
+                                      <MaterialCommunityIcons name="dots-horizontal" size={22} color={theme.colors.muted} />
                                     </Pressable>
                                   )}
                                 </View>
@@ -6861,26 +6711,131 @@ export function TrackCaloriesScreen() {
                 </View>
               )
             })}
+            <View style={[cardStyle, { marginTop: 12, marginHorizontal: 16, borderRadius: 20, padding: 12 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View
+                  style={{
+                    width: 54,
+                    height: 54,
+                    borderRadius: 18,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: '#DCFCE7',
+                  }}
+                >
+                  <MaterialCommunityIcons name="run" size={26} color="#267245" />
+                </View>
+                <View style={{ marginLeft: 10, flex: 1 }}>
+                  <Text style={{ color: theme.colors.text, fontSize: 32 / 2, fontWeight: '600' }}>Exercise</Text>
+                  <Text style={{ color: '#6B7280', fontSize: 14 }}>
+                    Burned: <Text style={{ color: '#10B981', fontWeight: '500' }}>{formatCalories(exerciseCalories, energyUnit)}</Text>
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={syncExerciseDevices}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: '#E5E7EB',
+                    borderRadius: 14,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    backgroundColor: theme.colors.card,
+                  }}
+                >
+                  <Text style={{ color: '#6B7280', fontSize: 14, fontWeight: '600' }}>Connect device</Text>
+                </Pressable>
+              </View>
+
+              {isAppleHealthSupportedDevice() && selectedDate <= formatLocalDate() ? (
+                <Pressable
+                  onPress={onAppleHealthImportSelectedDate}
+                  disabled={healthSync.busy}
+                  accessibilityLabel={`Import ${healthSync.source?.sourceName || 'Apple Health'} for ${selectedDate}`}
+                  style={{ marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#A7F3D0', opacity: healthSync.busy ? 0.5 : 1 }}
+                >
+                  <Text style={{ color: '#059669', fontWeight: '600', textAlign: 'center' }}>{healthSync.busy ? 'Importing activity…' : `Import ${healthSync.source?.sourceName || 'Apple Health'}`}</Text>
+                </Pressable>
+              ) : null}
+
+              <View style={{ marginTop: 12, borderTopWidth: 1, borderTopColor: '#EEF2F7', paddingTop: 12, flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{ color: '#6B7280', flex: 1 }}>
+                  {exerciseEntries.length === 0
+                    ? 'No exercise logged for this date.'
+                    : `${exerciseEntries.length} exercise entr${exerciseEntries.length === 1 ? 'y' : 'ies'} logged.`}
+                </Text>
+                <Pressable
+                  onPress={openExerciseAdd}
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 21,
+                    borderWidth: 1,
+                    borderColor: '#A7F3D0',
+                    backgroundColor: '#DCFCE7',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text style={{ color: '#059669', fontSize: 24, fontWeight: '600' }}>＋</Text>
+                </Pressable>
+              </View>
+
+              {exerciseEntries.length > 0 ? (
+                <View style={{ marginTop: 10, gap: 8 }}>
+                  {exerciseEntries.map((entry) => (
+                    <View
+                      key={entry.id}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: '#E5E7EB',
+                        borderRadius: 12,
+                        backgroundColor: '#FBFDFC',
+                        padding: 10,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: theme.colors.text, fontWeight: '500' }}>
+                            {entry.source === 'APPLE_HEALTH' ? entry.label || 'Apple Health activity' : entry.exerciseType?.name || 'Exercise'}
+                          </Text>
+                          {entry.source === 'APPLE_HEALTH' ? <Text style={{ color: '#6B7280', marginTop: 2, fontSize: 12 }}>
+                            Steps: {typeof entry.rawPayload?.steps === 'number' && Number.isFinite(entry.rawPayload.steps) ? Math.round(entry.rawPayload.steps) : '—'} • Distance: {typeof entry.distanceKm === 'number' && Number.isFinite(entry.distanceKm) ? `${entry.distanceKm.toFixed(2)} km` : '—'}
+                          </Text> : null}
+                          <Text style={{ color: '#6B7280', marginTop: 2, fontSize: 12 }}>
+                            {entry.source === 'APPLE_HEALTH'
+                              ? `Daily total • ${formatCalories(numberOrZero(entry.calories), energyUnit)}`
+                              : [formatClockTime(entry.startTime), `${Math.round(numberOrZero(entry.durationMinutes))} min`, formatCalories(numberOrZero(entry.calories), energyUnit)].filter(Boolean).join(' · ')}
+                          </Text>
+                        </View>
+                        <EntryActionsButton
+                          label={`Actions for ${entry.source === 'APPLE_HEALTH' ? entry.label || 'Apple Health activity' : entry.exerciseType?.name || 'exercise'}`}
+                          onPress={() => setExerciseEntryMenu(entry)}
+                        />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+
           </>
         )}
 
-        {copyMode ? (
-          <View style={[cardStyle, { marginTop: 12, marginHorizontal: 16, borderColor: '#95D5A7' }]}>
-            <Text style={{ color: theme.colors.text, fontWeight: '500' }}>Copy mode</Text>
-            <Text style={{ color: theme.colors.muted, marginTop: 4 }}>
-              Select items, then copy them for paste into another section.
-            </Text>
-            <View style={{ marginTop: 10, flexDirection: 'row', gap: 8 }}>
-              <Pressable onPress={copySelected} style={{ backgroundColor: theme.colors.primary, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}>
-                <Text style={{ color: theme.colors.primaryText, fontWeight: '500' }}>Copy selected ({selectedIds.length})</Text>
-              </Pressable>
-              <Pressable onPress={() => { setCopyMode(false); setSelectedIds([]) }} style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}>
-                <Text style={{ color: theme.colors.text, fontWeight: '500' }}>Cancel</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
       </ScrollView>
+      {copyMode && (
+        <View style={{ backgroundColor: '#fff', borderTopWidth: 1, borderColor: theme.colors.border, padding: 16, gap: 10 }}>
+          <Text style={{ color: theme.colors.text }}>Choose foods to copy to another meal.</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Pressable onPress={copySelected} disabled={!selectedIds.length} accessibilityRole="button"
+              style={[recipeImportPrimaryButton, { flex: 2 }, !selectedIds.length && { backgroundColor: '#53685a' }]}>
+              <Text style={primaryButtonText}>Copy selected ({selectedIds.length})</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={resetCopyMode} style={[secondaryButton, { flex: 1, minHeight: 46 }]}>
+              <Text style={secondaryButtonText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
 
       {showDatePicker ? (
         <DateTimePicker
@@ -6964,11 +6919,11 @@ export function TrackCaloriesScreen() {
                       borderRadius: 12,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      backgroundColor: item.iconBg,
+                      backgroundColor: '#edf8f0',
                       marginRight: 10,
                     }}
                   >
-                    <Text style={{ color: item.iconColor, fontSize: 20, fontWeight: '600' }}>{item.icon}</Text>
+                    <Text style={{ color: '#267245', fontSize: 20, fontWeight: '600' }}>{item.icon}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: theme.colors.text, fontWeight: '500', fontSize: 16 }}>{item.title}</Text>
@@ -7190,7 +7145,7 @@ export function TrackCaloriesScreen() {
               <LabeledNumberInput label="Sugar (g)" value={editSugar} onChange={setEditSugar} />
             </View>
             <View style={{ marginTop: 12 }}>
-              <NutrientCards cornerRadius={16} energyUnit={energyUnit} values={{ calories: nullableNumber(editCalories), protein: nullableNumber(editProtein), carbs: nullableNumber(editCarbs), fat: nullableNumber(editFat), fiber: nullableNumber(editFiber), sugar: nullableNumber(editSugar) }} />
+              <NutrientCards diary cornerRadius={16} energyUnit={energyUnit} values={{ calories: nullableNumber(editCalories), protein: nullableNumber(editProtein), carbs: nullableNumber(editCarbs), fat: nullableNumber(editFat), fiber: nullableNumber(editFiber), sugar: nullableNumber(editSugar) }} />
             </View>
             </ScrollView>
             <View style={{ marginTop: 12, flexDirection: 'row', gap: 8 }}>
@@ -7233,7 +7188,7 @@ export function TrackCaloriesScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Close favorites"
                 onPress={closeFavoritesFlow}
-                style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }}
+                style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}
               >
                 <MaterialCommunityIcons name="close" size={22} color="#4B5563" />
               </Pressable>
@@ -7304,7 +7259,7 @@ export function TrackCaloriesScreen() {
             <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 18, paddingBottom: 32 }}>
               {favoritesLibraryLoading && favoritesTab === 'all' && favoritesForList.length === 0 ? (
                 <View style={{ paddingVertical: 28, alignItems: 'center' }}>
-                  <ActivityIndicator color={theme.colors.primary} />
+                  <ActivityIndicator color={'#267245'} />
                   <Text style={{ color: '#6B7280', marginTop: 8 }}>Loading favorites...</Text>
                 </View>
               ) : favoritesForList.length === 0 ? (
@@ -7358,14 +7313,14 @@ export function TrackCaloriesScreen() {
                         >
                           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                             <View style={{ flex: 1 }}>
-                              <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: '500', lineHeight: 20 }} numberOfLines={1}>
+                              <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: '500', lineHeight: 20 }}>
                                 {item.label}
                               </Text>
-                              <Text style={{ color: '#4B5563', fontSize: 12, marginTop: 2 }} numberOfLines={1}>
+                              <Text style={{ color: '#4B5563', fontSize: 12, marginTop: 2 }}>
                                 {item.serving || '1 serving'}
                               </Text>
                               {lastUsedText ? (
-                                <Text style={{ color: '#6B7280', fontSize: 11, marginTop: 3 }} numberOfLines={1}>
+                                <Text style={{ color: '#6B7280', fontSize: 11, marginTop: 3 }}>
                                   {lastUsedText}
                                 </Text>
                               ) : null}
@@ -7526,7 +7481,7 @@ export function TrackCaloriesScreen() {
         visible={importRecipeOpen}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={() => setImportRecipeOpen(false)}
+        onRequestClose={() => { if (!importRecipeLoading) setImportRecipeOpen(false) }}
       >
         <View style={{ flex: 1, backgroundColor: theme.colors.card }}>
           <View
@@ -7541,31 +7496,31 @@ export function TrackCaloriesScreen() {
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <Pressable
-                onPress={() => setImportRecipeOpen(false)}
+                onPress={() => { if (!importRecipeLoading) setImportRecipeOpen(false) }}
                 accessibilityRole="button"
                 accessibilityLabel="Back"
-                style={{ width: 38, minHeight: 42, alignItems: 'flex-start', justifyContent: 'center' }}
+                style={{ width: 44, minHeight: 44, alignItems: 'flex-start', justifyContent: 'center' }}
               >
                 <MaterialCommunityIcons name="arrow-left" size={24} color="#111827" />
               </Pressable>
-              <Text style={{ color: theme.colors.text, fontSize: 18, fontWeight: '600', flex: 1 }}>Import recipe</Text>
+              <Text style={{ color: theme.colors.text, fontSize: 18, fontWeight: '600', flex: 1 }}>{importRecipe?.manual ? 'Create Recipe' : 'Import Recipe'}</Text>
             </View>
           </View>
 
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: 24, paddingBottom: 40, gap: 14 }}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <ScrollView style={{ backgroundColor: '#f3f5f6' }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: 16, paddingBottom: 48, gap: 14 }}>
+            {!importRecipe && <View style={{ flexDirection: 'row', gap: 8 }}>
               <Pressable
                 onPress={() => {
                   setImportRecipeMode('url')
                   setImportRecipeError('')
                 }}
-                style={[recipeImportModeChip, importRecipeMode === 'url' && recipeImportModeChipActive]}
+                disabled={importRecipeLoading} style={[recipeImportModeChip, { flex: 1, minHeight: 46, justifyContent: 'center', alignItems: 'center' }, importRecipeMode === 'url' && recipeImportModeChipActive]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: importRecipeMode === 'url' }}
                 accessibilityLabel="Import by URL"
               >
                 <Text style={[recipeImportModeChipText, importRecipeMode === 'url' && recipeImportModeChipTextActive]}>
-                  Import by URL ({RECIPE_IMPORT_URL_CREDITS} credits)
+                  Recipe link
                 </Text>
               </Pressable>
               <Pressable
@@ -7573,24 +7528,23 @@ export function TrackCaloriesScreen() {
                   setImportRecipeMode('photo')
                   setImportRecipeError('')
                 }}
-                style={[recipeImportModeChip, importRecipeMode === 'photo' && recipeImportModeChipActive]}
+                disabled={importRecipeLoading} style={[recipeImportModeChip, { flex: 1, minHeight: 46, justifyContent: 'center', alignItems: 'center' }, importRecipeMode === 'photo' && recipeImportModeChipActive]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: importRecipeMode === 'photo' }}
                 accessibilityLabel="Import by photo"
               >
                 <Text style={[recipeImportModeChipText, importRecipeMode === 'photo' && recipeImportModeChipTextActive]}>
-                  Import by photo ({RECIPE_IMPORT_PHOTO_CREDITS} credits)
+                  Photos
                 </Text>
               </Pressable>
-            </View>
-
+            </View>}
             {!importRecipe ? (
-              <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 18, padding: 16, backgroundColor: theme.colors.card }}>
+              <View style={{ borderRadius: 14, padding: 18, backgroundColor: theme.colors.card }}>
                 {importRecipeMode === 'url' ? (
                   <>
                     <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: '500' }}>Recipe link</Text>
                     <TextInput
-                      value={importRecipeUrl}
+                      accessibilityLabel="Recipe link" value={importRecipeUrl}
                       onChangeText={(text) => {
                         setImportRecipeUrl(text)
                         setImportRecipeError('')
@@ -7611,20 +7565,20 @@ export function TrackCaloriesScreen() {
                     >
                       <Text style={recipeImportPrimaryButtonText}>{importRecipeLoading ? 'Importing...' : 'Import'}</Text>
                     </Pressable>
-                    <Text style={{ color: '#6B7280', fontSize: 12, marginTop: 10 }}>
-                      Cost: {RECIPE_IMPORT_URL_CREDITS} credits per URL import.
+                    <Text style={{ color: '#6B7280', fontSize: 14, marginTop: 10 }}>
+                      {RECIPE_IMPORT_URL_CREDITS} credits per link
                     </Text>
-                    <Text style={{ color: '#6B7280', fontSize: 12, marginTop: 4 }}>
-                      Tip: if a site blocks imports, use the photo option instead.
+                    <Text style={{ color: '#6B7280', fontSize: 14, marginTop: 4 }}>
+                      If a link won’t open, try a photo.
                     </Text>
                   </>
                 ) : (
                   <>
                     <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: '500' }}>Recipe photos</Text>
-                    <Text style={{ color: '#6B7280', fontSize: 12, marginTop: 8 }}>
-                      Cost: {RECIPE_IMPORT_PHOTO_CREDITS} credits per photo import.
+                    <Text style={{ color: '#6B7280', fontSize: 14, marginTop: 8 }}>
+                      {RECIPE_IMPORT_PHOTO_CREDITS} credits per import
                     </Text>
-                    <Text style={{ color: '#6B7280', fontSize: 12, marginTop: 4 }}>
+                    <Text style={{ color: '#6B7280', fontSize: 14, marginTop: 4 }}>
                       You can add multiple photos (useful if the recipe is on 2 pages).
                     </Text>
                     <View style={{ marginTop: 12, flexDirection: importRecipeWide ? 'row' : 'column', gap: 8 }}>
@@ -7648,11 +7602,11 @@ export function TrackCaloriesScreen() {
                     {importRecipePhotoAssets.length > 0 ? (
                       <View style={{ marginTop: 12 }}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                          <Text style={{ color: '#6B7280', fontSize: 12 }}>
+                          <Text style={{ color: '#6B7280', fontSize: 14 }}>
                             {importRecipePhotoAssets.length} photo{importRecipePhotoAssets.length === 1 ? '' : 's'} selected
                           </Text>
                           <Pressable onPress={() => setImportRecipePhotoAssets([])} accessibilityRole="button" accessibilityLabel="Clear recipe photos">
-                            <Text style={{ color: '#6B7280', fontSize: 12, fontWeight: '500', textDecorationLine: 'underline' }}>Clear</Text>
+                            <Text style={{ color: '#6B7280', fontSize: 14, fontWeight: '500', textDecorationLine: 'underline' }}>Clear</Text>
                           </Pressable>
                         </View>
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
@@ -7684,13 +7638,13 @@ export function TrackCaloriesScreen() {
               </View>
             ) : (
               <>
-                <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 18, padding: 16, backgroundColor: theme.colors.card }}>
-                  <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: '500' }}>Review (you can edit)</Text>
-                  <Text style={{ color: theme.colors.muted, fontSize: 12, marginTop: 8 }}>Use measured grams or ml. Remove optional extras you are not using and choose one food where the recipe offers alternatives.</Text>
+                <View style={{ borderRadius: 14, padding: 18, backgroundColor: theme.colors.card }}>
+                  <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: '500' }}>{importRecipe.manual ? 'Your recipe' : 'Review recipe'}</Text>
+                  <Text style={{ color: theme.colors.muted, fontSize: 14, marginTop: 8 }}>Use one measured food per line, like 100 g oats or 200 ml milk. Leave out optional extras.</Text>
                   {importRecipeError ? <Text style={{ color: '#DC2626', fontSize: 13, marginTop: 10 }}>{importRecipeError}</Text> : null}
                   <Text style={{ color: theme.colors.muted, fontSize: 13, fontWeight: '600', marginTop: 12 }}>Title</Text>
                   <TextInput
-                    value={importRecipeTitle}
+                    accessibilityLabel="Recipe title" value={importRecipeTitle}
                     onChangeText={setImportRecipeTitle}
                     placeholder="Recipe title"
                     placeholderTextColor="#9CA3AF"
@@ -7698,8 +7652,8 @@ export function TrackCaloriesScreen() {
                   />
                   <Text style={{ color: theme.colors.muted, fontSize: 13, fontWeight: '600', marginTop: 12 }}>Servings (optional)</Text>
                   <TextInput
-                    value={importRecipeServings}
-                    onChangeText={setImportRecipeServings}
+                    accessibilityLabel="Servings" value={importRecipeServings}
+                    onChangeText={value => { setImportRecipeError(''); setImportRecipeServings(value) }}
                     placeholder="Example: 4"
                     placeholderTextColor="#9CA3AF"
                     keyboardType="numeric"
@@ -7709,46 +7663,47 @@ export function TrackCaloriesScreen() {
                     Ingredients (one per line)
                   </Text>
                   <TextInput
-                    value={importRecipeIngredientsText}
-                    onChangeText={setImportRecipeIngredientsText}
+                    accessibilityLabel="Ingredients" value={importRecipeIngredientsText}
+                    onChangeText={value => { setImportRecipeError(''); setImportRecipeIngredientsText(value) }}
                     multiline
                     textAlignVertical="top"
-                    style={[inputStyle, { marginTop: 6, minHeight: 150 }]}
+                    style={[inputStyle, { marginTop: 6, minHeight: 112 }]}
                   />
                   <Text style={{ color: theme.colors.muted, fontSize: 13, fontWeight: '600', marginTop: 12 }}>
                     Instructions (one step per line)
                   </Text>
                   <TextInput
-                    value={importRecipeStepsText}
-                    onChangeText={setImportRecipeStepsText}
+                    accessibilityLabel="Instructions" value={importRecipeStepsText}
+                    onChangeText={value => { setImportRecipeError(''); setImportRecipeStepsText(value) }}
                     multiline
                     textAlignVertical="top"
-                    style={[inputStyle, { marginTop: 6, minHeight: 150 }]}
+                    style={[inputStyle, { marginTop: 6, minHeight: 112 }]}
                   />
                 </View>
 
                 <Pressable
                   onPress={() => void continueImportedRecipeToBuilder()}
                   disabled={importRecipeLoading}
-                  style={[primaryButton, { flex: 0, minHeight: 46 }]}
+                  style={recipeImportPrimaryButton}
                   accessibilityRole="button"
-                  accessibilityLabel="Continue to Build a meal"
+                  accessibilityLabel="Review meal"
                 >
-                  <Text style={primaryButtonText}>{importRecipeLoading ? 'Checking ingredients…' : 'Continue to Build a meal'}</Text>
+                  <Text style={primaryButtonText}>{importRecipeLoading ? 'Checking ingredients…' : 'Review meal'}</Text>
                 </Pressable>
-                <Text style={{ color: '#6B7280', fontSize: 12 }}>
-                  You can choose Save to favorites on the next screen after reviewing the meal.
+                <Text style={{ color: '#6B7280', fontSize: 14 }}>
+                  Check the portions and choose whether to save a copy in Favorites.
                 </Text>
                 <Pressable
                   onPress={() => {
+                    if (importRecipe.manual) { setImportRecipeOpen(false); return }
                     setImportRecipe(null)
                     setImportRecipeError('')
                   }}
                   style={[secondaryButton, { flex: 0, minHeight: 44 }]}
                   accessibilityRole="button"
-                  accessibilityLabel="Start recipe import over"
+                  accessibilityLabel={importRecipe.manual ? 'Cancel' : 'Start recipe import over'}
                 >
-                  <Text style={secondaryButtonText}>Start over</Text>
+                  <Text style={secondaryButtonText}>{importRecipe.manual ? 'Cancel' : 'Start over'}</Text>
                 </Pressable>
               </>
             )}
@@ -7787,7 +7742,8 @@ export function TrackCaloriesScreen() {
                   setFavoriteEditServingPickerItemId(null)
                   setFavoriteEditServingLoadingId(null)
                 }}
-                style={{ width: 36, paddingTop: 2 }}
+                accessibilityRole="button" accessibilityLabel="Back"
+                style={{ width: 44, minHeight: 44, paddingTop: 2 }}
               >
                 <MaterialCommunityIcons name="arrow-left" size={24} color="#4B5563" />
               </Pressable>
@@ -7812,11 +7768,28 @@ export function TrackCaloriesScreen() {
           </View>
 
           <ScrollView ref={favoriteEditScrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 16 }}>
+              {mealRecipe && (
+                <View style={{ backgroundColor: '#edf8f0', padding: 16, borderRadius: 12, gap: 8 }}>
+                  <Text style={modalTitle}>{mealRecipe.title}</Text>
+                  <Text style={{ color: theme.colors.muted }}>Makes {mealRecipe.servings || 1} {(mealRecipe.servings || 1) === 1 ? 'serving' : 'servings'}</Text>
+                  {mealRecipe.steps?.map((step, index) => <Text key={index} style={{ color: theme.colors.text, lineHeight: 22 }}>{index + 1}. {step}</Text>)}
+                  {mealBuilderOpen && !mealRecipe.recommendationId && (
+                    <Text style={{ color: '#385747', lineHeight: 20 }}>Check each matched food, its amount and the serving count. Include any oil and toppings you used.</Text>
+                  )}
+                  {mealRecipe.reason ? <Text style={{ color: theme.colors.muted }}>{mealRecipe.reason}</Text> : null}
+                  {mealBuilderOpen && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <Text style={{ flex: 1, color: theme.colors.text }}>Save to Favorites</Text>
+                    <Switch accessibilityLabel="Save to Favorites" value={saveRecipeCopy} onValueChange={setSaveRecipeCopy} />
+                  </View>}
+                </View>
+              )}
             <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 18, padding: 16, backgroundColor: theme.colors.card }}>
               <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: '600' }}>Meal name</Text>
               <Text style={{ color: '#6B7280', fontSize: 12, lineHeight: 18, marginTop: 4 }}>We suggest a name from your foods. You can change it below.</Text>
               <TextInput
                 value={favoriteEditName}
+                multiline
+                submitBehavior="blurAndSubmit"
                 onChangeText={setFavoriteEditName}
                 placeholder="Meal name"
                 placeholderTextColor="#9CA3AF"
@@ -8029,7 +8002,7 @@ export function TrackCaloriesScreen() {
                       style={{
                         width: `${Math.max(0, 100 - creditsPercentUsed)}%`,
                         height: '100%',
-                        backgroundColor: '#4CAF50',
+                        backgroundColor: '#267245',
                       }}
                     />
                   </View>
@@ -8297,7 +8270,7 @@ export function TrackCaloriesScreen() {
                               </View>
                             </View>
 
-                            <NutrientCards cornerRadius={16} energyUnit={energyUnit} values={itemTotals} />
+                            <NutrientCards diary cornerRadius={16} energyUnit={energyUnit} values={itemTotals} />
 
                             <Pressable
                               onPress={() => removeFavoriteEditIngredient(editItem.id)}
@@ -8398,16 +8371,29 @@ export function TrackCaloriesScreen() {
                   ? `${recipeServingsEaten || '—'} of ${mealRecipe.servings || 1} recipe servings.`
                   : 'These totals are for the amount you selected.'}
               </Text>
-              <NutrientCards cornerRadius={16} energyUnit={energyUnit} values={favoriteEditTotals} />
+              <NutrientCards diary cornerRadius={16} energyUnit={energyUnit} values={favoriteEditTotals} />
+              {favoriteEditPortionScale != null && incompleteNutrition(favoriteEditPortionItems, favoriteEditTotals, calculateFavoriteAdjustTotals).map(note => (
+                <Text key={note} style={{ color: theme.colors.text, marginTop: 8, fontSize: 14, lineHeight: 20 }}>{note}</Text>
+              ))}
             </View>
 
-            <Pressable onPress={() => void updateFavoriteFromEditor()}
-              disabled={favoriteEditSaveDisabled}
+            <Pressable onPress={async () => {
+              if (editorPending.current) return
+              editorPending.current = true
+              setSavingEditor(true)
+              try {
+                await updateFavoriteFromEditor()
+              } finally {
+                editorPending.current = false
+                setSavingEditor(false)
+              }
+            }}
+              disabled={savingEditor || favoriteEditSaveDisabled}
               accessibilityRole="button"
-              accessibilityState={{ disabled: favoriteEditSaveDisabled }}
-              style={[primaryButton, favoriteEditSaveDisabled && { opacity: 0.45 }]}>
+              accessibilityState={{ disabled: savingEditor || favoriteEditSaveDisabled, busy: savingEditor }}
+              style={[recipeImportPrimaryButton, (savingEditor || favoriteEditSaveDisabled) && { opacity: 0.45 }]}>
               <Text style={primaryButtonText}>
-                {mealBuilderOpen && !favoriteEditItem
+                {savingEditor ? 'Saving…' : mealBuilderOpen && !favoriteEditItem
                   ? 'Save meal'
                   : favoriteEditItem?.entry && !favoriteEditItem.favorite
                     ? 'Save entry'
@@ -8593,7 +8579,7 @@ export function TrackCaloriesScreen() {
                   </View>
 
                   <View style={{ marginTop: 12 }}>
-                    <NutrientCards cornerRadius={16} energyUnit={energyUnit} values={calculateFavoriteAdjustTotals([adjustItem])} />
+                    <NutrientCards diary cornerRadius={16} energyUnit={energyUnit} values={calculateFavoriteAdjustTotals([adjustItem])} />
                   </View>
                 </View>
               ))}
@@ -8956,7 +8942,7 @@ export function TrackCaloriesScreen() {
                 <View style={barcodeProductPanel}>
                   <Text style={barcodeProductTitle}>{barcodeFood.name}</Text>
                   <ScrollView style={{ maxHeight: 320, marginTop: 10 }}>
-                    <NutrientCards cornerRadius={16} energyUnit={energyUnit} values={{
+                    <NutrientCards diary cornerRadius={16} energyUnit={energyUnit} values={{
                       calories: nullableNumber(barcodeFood.calories ?? barcodeFood.calories_kcal),
                       protein: nullableNumber(barcodeFood.protein_g),
                       carbs: nullableNumber(barcodeFood.carbs_g),
@@ -9002,7 +8988,7 @@ export function TrackCaloriesScreen() {
         )}
       </Modal>
 
-      <Modal visible={recommendedOpen} animationType="slide" onRequestClose={() => setRecommendedOpen(false)}>
+      <Modal visible={recommendedOpen} animationType="slide" onRequestClose={() => { recommendationRequest.current++; setRecommendedOpen(false) }}>
         <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
           <View
             style={{
@@ -9018,7 +9004,7 @@ export function TrackCaloriesScreen() {
             }}
           >
             <Pressable
-              onPress={() => setRecommendedOpen(false)}
+              onPress={() => { recommendationRequest.current++; setRecommendedOpen(false) }}
               accessibilityRole="button"
               accessibilityLabel="Back to Food Diary"
               style={{ width: 44, minHeight: 44, alignItems: 'flex-start', justifyContent: 'center' }}
@@ -9027,73 +9013,34 @@ export function TrackCaloriesScreen() {
             </Pressable>
             <View style={{ flex: 1 }}>
               <Text style={{ color: theme.colors.text, fontSize: 20, fontWeight: '600' }}>
-                AI Recommended {mealLabel(recommendedTargetMeal)}
+                Recommended · {mealLabel(recommendedTargetMeal)}
               </Text>
               <Text style={{ color: '#6B7280', marginTop: 3, fontSize: 13 }}>{selectedDate}</Text>
             </View>
             <VoiceAssistantIconButton size={40} iconSize={20} onPress={openVoiceFromFoodOverlay} />
           </View>
 
-          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 14 }}>
-            {recommendedMeal ? (
+          <ScrollView ref={recommendationScroll} style={{ backgroundColor: '#f3f5f6' }} contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }}>
+            <View style={{ backgroundColor: '#fff', borderRadius: 14, padding: 18, gap: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <Text style={{ flex: 1, color: theme.colors.text, fontSize: 18, fontWeight: '600' }}>Meal suggestion</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="About recommended meals" onPress={() => setRecommendedExplainOpen(true)}
+                  style={{ minHeight: 44, minWidth: 48, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: '#267245', fontWeight: '600' }}>About</Text>
+                </Pressable>
+              </View>
+              <Text style={{ color: '#4B5563', lineHeight: 21 }}>Get a meal idea based on your remaining daily targets. You only spend credits when a new suggestion is generated.</Text>
               <Pressable
                 onPress={() => void generateRecommended()}
-                disabled={recommendedLoading}
-                style={[primaryButton, { flex: 0, minHeight: 46 }, recommendedLoading && { opacity: 0.7 }]}
+                disabled={recommendedLoading || recommendedSavingFavorite}
+                style={[primaryButton, { flex: 0, backgroundColor: '#267245', minHeight: 48 }, recommendedLoading && { opacity: 0.7 }]}
                 accessibilityRole="button"
-                accessibilityLabel={recommendedLoading ? 'Generating another recommended meal' : 'Generate another recommended meal'}
+                accessibilityLabel={`Generate ${recommendedMeal ? 'another ' : ''}recommended meal for ${recommendedCostCredits} credits`}
               >
-                <Text style={primaryButtonText}>
-                  {recommendedLoading ? 'Generating...' : `Generate another (${recommendedCostCredits} credits)`}
-                </Text>
+                <Text style={primaryButtonText}>{recommendedLoading ? 'Generating…' : `${recommendedMeal ? 'Another idea' : 'Generate'} · ${recommendedCostCredits} credits`}</Text>
               </Pressable>
-            ) : null}
-
-            <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 14, backgroundColor: theme.colors.card, padding: 14 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
-                <Text style={{ color: theme.colors.text, fontWeight: '600', fontSize: 16 }}>Credit usage</Text>
-                {recommendedMeal ? (
-                  <Pressable
-                    onPress={() => setRecommendedExplainOpen(true)}
-                    style={{ borderRadius: 10, backgroundColor: theme.colors.bg, paddingHorizontal: 12, paddingVertical: 8 }}
-                    accessibilityRole="button"
-                    accessibilityLabel="About recommended meals"
-                  >
-                    <Text style={{ color: theme.colors.text, fontWeight: '500' }}>About</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-              <Text style={{ color: theme.colors.muted, marginTop: 8, fontWeight: '500' }}>
-                {recommendedCostCredits} credit{recommendedCostCredits === 1 ? '' : 's'} per recommendation
-              </Text>
-              <Text style={{ color: '#6B7280', marginTop: 6 }}>Credits are only spent when a recommendation is generated.</Text>
+              {recommendedError ? <Text accessibilityRole="alert" style={{ color: '#B91C1C' }}>{recommendedError}</Text> : null}
             </View>
-
-            {!recommendedMeal ? (
-              <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 14, backgroundColor: theme.colors.card, padding: 14 }}>
-                <Text style={{ color: theme.colors.text, fontWeight: '600', fontSize: 16 }}>About</Text>
-                <Text style={{ color: theme.colors.muted, marginTop: 8, fontWeight: '500' }}>Get a recommendation</Text>
-                <Text style={{ color: '#6B7280', marginTop: 6 }}>
-                  Generate an AI meal suggestion for {mealLabel(recommendedTargetMeal).toLowerCase()}.
-                </Text>
-                <Pressable
-                  onPress={() => void generateRecommended()}
-                  disabled={recommendedLoading}
-                  style={[primaryButton, { marginTop: 12, minHeight: 46 }, recommendedLoading && { opacity: 0.7 }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={recommendedLoading ? 'Generating recommended meal' : 'Generate recommended meal'}
-                >
-                  <Text style={primaryButtonText}>
-                    {recommendedLoading ? 'Generating...' : `Generate (${recommendedCostCredits} credits)`}
-                  </Text>
-                </Pressable>
-                {recommendedError ? (
-                  <Text style={{ color: '#DC2626', fontWeight: '600', marginTop: 10 }}>{recommendedError}</Text>
-                ) : null}
-              </View>
-            ) : recommendedError ? (
-              <Text style={{ color: '#DC2626', fontWeight: '600' }}>{recommendedError}</Text>
-            ) : null}
 
             {recommendedMeal
               ? (() => {
@@ -9101,18 +9048,19 @@ export function TrackCaloriesScreen() {
                   const macroRows = recommendedMacroRows(recommendedMeal)
                   return (
                     <>
-                      <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 14, backgroundColor: theme.colors.card, padding: 14 }}>
+                      <View style={{ borderRadius: 14, backgroundColor: theme.colors.card, padding: 18 }}>
                         <Text style={{ color: '#6B7280', fontWeight: '500', fontSize: 12 }}>Meal</Text>
                         <Text style={{ color: theme.colors.text, fontSize: 20, lineHeight: 25, fontWeight: '500', marginTop: 4 }}>
                           {recommendedMeal.mealName}
                         </Text>
-                        <Text style={{ color: theme.colors.muted, marginTop: 7, fontWeight: '500' }}>{recommendedMacroLine(recommendedMeal)}</Text>
-                        <Text style={{ color: '#6B7280', marginTop: 3 }}>{recommendedSecondaryMacroLine(recommendedMeal)}</Text>
+                        <Text style={{ color: '#267245', marginTop: 7, fontWeight: '600' }}>
+                          {recommendedMealCalories(recommendedMeal)} kcal · {recommendedMealMeta(recommendedMeal)}
+                        </Text>
 
                         <View style={{ gap: 8, marginTop: 14 }}>
                           <Pressable
                             onPress={openRecommendedBuildMeal}
-                            style={[primaryButton, { flex: 0, minHeight: 46 }]}
+                            style={recipeImportPrimaryButton}
                             accessibilityRole="button"
                             accessibilityLabel="Build this meal"
                           >
@@ -9121,7 +9069,7 @@ export function TrackCaloriesScreen() {
                           <View style={{ flexDirection: 'row', gap: 8 }}>
                             <Pressable
                               onPress={() => void addRecommendedToDiary()}
-                              style={[secondaryButton, { minHeight: 44 }]}
+                              style={[secondaryButton, { flex: 1, minHeight: 46 }]}
                               accessibilityRole="button"
                               accessibilityLabel="Quick save recommended meal"
                             >
@@ -9130,7 +9078,7 @@ export function TrackCaloriesScreen() {
                             <Pressable
                               onPress={() => void saveRecommendedToFavorites()}
                               disabled={recommendedSavingFavorite}
-                              style={[secondaryButton, { minHeight: 44 }, recommendedSavingFavorite && { opacity: 0.7 }]}
+                              style={[secondaryButton, { flex: 1.45, minHeight: 46 }, recommendedSavingFavorite && { opacity: 0.7 }]}
                               accessibilityRole="button"
                               accessibilityLabel="Save recommended meal to favorites"
                             >
@@ -9150,9 +9098,9 @@ export function TrackCaloriesScreen() {
                         ) : null}
                       </View>
 
-                      <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 14, backgroundColor: theme.colors.card, padding: 14 }}>
+                      <View style={{ borderRadius: 14, backgroundColor: theme.colors.card, padding: 18 }}>
                         <Text style={{ color: theme.colors.text, fontWeight: '600', fontSize: 16 }}>Meal macro summary</Text>
-                        <View style={{ marginTop: 12 }}><NutrientCards cornerRadius={16} energyUnit={energyUnit} values={recommendedMealTotals(recommendedMeal)} /></View>
+                        <View style={{ marginTop: 12 }}><NutrientCards diary cornerRadius={16} energyUnit={energyUnit} values={recommendedMealTotals(recommendedMeal)} /></View>
                         <View style={{ marginTop: 12, gap: 12 }}>
                           {macroRows.map((row) => (
                             <View key={row.label}>
@@ -9168,32 +9116,18 @@ export function TrackCaloriesScreen() {
                         </View>
                       </View>
 
-                      <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 14, backgroundColor: theme.colors.card, padding: 14 }}>
-                        <View style={{ flexDirection: 'row', gap: 8 }}>
-                          <Pressable
-                            onPress={() => setRecommendedTab('ingredients')}
-                            style={[chip, recommendedTab === 'ingredients' && chipActive]}
-                            accessibilityRole="button"
-                            accessibilityLabel="Show recommended meal ingredients"
-                          >
-                            <Text style={[chipText, recommendedTab === 'ingredients' && chipTextActive]}>Ingredients</Text>
-                          </Pressable>
-                          <Pressable
-                            onPress={() => setRecommendedTab('recipe')}
-                            style={[chip, recommendedTab === 'recipe' && chipActive]}
-                            accessibilityRole="button"
-                            accessibilityLabel="Show recommended meal recipe"
-                          >
-                            <Text style={[chipText, recommendedTab === 'recipe' && chipTextActive]}>Recipe</Text>
-                          </Pressable>
-                          <Pressable
-                            onPress={() => setRecommendedTab('reason')}
-                            style={[chip, recommendedTab === 'reason' && chipActive]}
-                            accessibilityRole="button"
-                            accessibilityLabel="Show recommended meal reason"
-                          >
-                            <Text style={[chipText, recommendedTab === 'reason' && chipTextActive]}>Reason</Text>
-                          </Pressable>
+                      <View style={{ borderRadius: 14, backgroundColor: theme.colors.card, padding: 18 }}>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          {(['ingredients', 'recipe', 'reason'] as const).map(tab => (
+                            <Pressable key={tab} onPress={() => setRecommendedTab(tab)}
+                              style={[chip, { flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }, recommendedTab === tab && chipActive]}
+                              accessibilityRole="tab" accessibilityState={{ selected: recommendedTab === tab }}
+                              accessibilityLabel={`Show recommended meal ${tab}`}>
+                              <Text style={{ fontWeight: '500', color: recommendedTab === tab ? '#205939' : theme.colors.text }}>
+                                {tab === 'ingredients' ? 'Ingredients' : tab === 'recipe' ? 'Recipe' : 'Reason'}
+                              </Text>
+                            </Pressable>
+                          ))}
                         </View>
 
                         <View style={{ marginTop: 12, gap: 8 }}>
@@ -9215,7 +9149,7 @@ export function TrackCaloriesScreen() {
                                       <Text style={{ color: theme.colors.text, fontWeight: '500', lineHeight: 22 }}>{item.name}</Text>
                                       <Text style={{ color: theme.colors.muted, marginTop: 3, fontSize: 12 }}>{recommendedIngredientMeta(item)}</Text>
                                       <Text style={{ color: theme.colors.text, marginTop: 4, fontWeight: '500', fontSize: 12 }}>
-                                        {formatCalories(numberOrZero(item.calories), energyUnit)} each serving
+                                        {item.calories == null ? '—' : formatCalories(item.calories * item.servings, energyUnit)} for this amount
                                       </Text>
                                     </View>
                                     <MaterialCommunityIcons name={expanded ? 'chevron-up' : 'chevron-down'} size={22} color="#6B7280" />
@@ -9226,21 +9160,29 @@ export function TrackCaloriesScreen() {
                                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                                         <Pressable
                                           onPress={() => updateRecommendedServing(idx, numberOrZero(item.servings) - 0.25)}
-                                          style={miniSecondaryButton}
+                                          style={[miniSecondaryButton, { minHeight: 44, minWidth: 44 }]}
                                           accessibilityRole="button"
                                           accessibilityLabel={`Reduce ${item.name}`}
                                         >
                                           <Text style={miniSecondaryText}>-</Text>
                                         </Pressable>
                                         <TextInput
-                                          value={String(round1(numberOrZero(item.servings) || 1))}
-                                          onChangeText={(next) => updateRecommendedServing(idx, numberOrZero(next))}
+                                          accessibilityLabel={`Servings of ${item.name}`}
+                                          value={servingInput?.index === idx ? servingInput.text : String(item.servings)}
+                                          onChangeText={text => {
+                                            if (!/^\d*(?:[.,]\d*)?$/.test(text)) return
+                                            const count = Number(text.replace(',', '.'))
+                                            if (count > 20) { setRecommendedError('Use up to 20 servings.'); return }
+                                            setServingInput({ index: idx, text })
+                                            if (text && Number.isFinite(count)) updateRecommendedServing(idx, count)
+                                          }}
+                                          onBlur={() => setServingInput(null)}
                                           keyboardType="decimal-pad"
                                           style={[inputStyle, { flex: 1, textAlign: 'center' }]}
                                         />
                                         <Pressable
                                           onPress={() => updateRecommendedServing(idx, numberOrZero(item.servings) + 0.25)}
-                                          style={miniSecondaryButton}
+                                          style={[miniSecondaryButton, { minHeight: 44, minWidth: 44 }]}
                                           accessibilityRole="button"
                                           accessibilityLabel={`Increase ${item.name}`}
                                         >
@@ -9272,9 +9214,9 @@ export function TrackCaloriesScreen() {
                 })()
               : null}
 
-            <View style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 14, backgroundColor: theme.colors.card, padding: 14 }}>
-              <Text style={{ color: theme.colors.text, fontWeight: '600', fontSize: 16 }}>History</Text>
-              <Text style={{ color: '#6B7280', marginTop: 4 }}>Previously generated AI meals</Text>
+            <View style={{ borderRadius: 14, backgroundColor: theme.colors.card, padding: 18 }}>
+              <Text style={{ color: theme.colors.text, fontWeight: '600', fontSize: 16 }}>Previous meals</Text>
+              <Text style={{ color: '#6B7280', marginTop: 4 }}>Open a meal to review it for free.</Text>
               <View style={{ marginTop: 12, gap: 8 }}>
                 {recommendedHistory.length === 0 ? (
                   <Text style={{ color: '#6B7280' }}>No recommendations generated yet.</Text>
@@ -9283,17 +9225,19 @@ export function TrackCaloriesScreen() {
                     <Pressable
                       key={item.id}
                       onPress={() => {
+                        setServingInput(null)
                         setRecommendedMeal(item)
+                        recommendationScroll.current?.scrollTo({ y: 0, animated: true })
                         setRecommendedExpandedIngredientIndex(null)
                         setRecommendedTab('ingredients')
                       }}
-                      style={{ borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 12, backgroundColor: '#FBFDFC', padding: 12 }}
+                      style={{ borderTopWidth: 1, borderColor: '#E5E7EB', paddingVertical: 14 }}
                       accessibilityRole="button"
                       accessibilityLabel={`Open ${item.mealName}`}
                     >
                       <Text style={{ color: theme.colors.text, fontWeight: '600' }}>{item.mealName}</Text>
                       <Text style={{ color: '#6B7280', marginTop: 4, fontSize: 12 }}>{recommendedMealMeta(item)}</Text>
-                      <Text style={{ color: theme.colors.text, marginTop: 6, fontWeight: '500' }}>{recommendedMealCalories(item)} kcal</Text>
+                      <Text style={{ color: '#267245', marginTop: 6, fontWeight: '500' }}>{recommendedMealCalories(item)} kcal</Text>
                     </Pressable>
                   ))
                 )}
@@ -9344,18 +9288,19 @@ export function TrackCaloriesScreen() {
         </View>
       </Modal>
 
-      <Modal transparent visible={combineOpen} animationType="fade" onRequestClose={() => setCombineOpen(false)}>
+      <Modal transparent visible={combineOpen} animationType="fade" onRequestClose={() => { if (!combining.current) setCombineOpen(false) }}>
         <View style={modalBackdrop}>
           <View style={modalCardLarge}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <View style={{ flex: 1 }}>
-                <Text style={modalTitle}>Combine ingredients / Build meal</Text>
-                <Text style={{ color: theme.colors.muted }}>Target section: {mealLabel(combineTargetMeal)}</Text>
+                <Text style={modalTitle}>Combine ingredients</Text>
+                <Text style={{ color: theme.colors.muted }}>{mealLabel(combineTargetMeal)} · {selectedDate}</Text>
               </View>
               <VoiceAssistantIconButton size={38} iconSize={19} onPress={openVoiceFromFoodOverlay} />
             </View>
 
             <TextInput
+              accessibilityLabel="New meal name" maxLength={160} editable={!combineBusy}
               value={combineName}
               onChangeText={setCombineName}
               placeholder="New meal name"
@@ -9364,50 +9309,53 @@ export function TrackCaloriesScreen() {
             />
 
             <ScrollView style={{ marginTop: 10, maxHeight: 280 }}>
-              {entries.length === 0 ? (
+              {combineFoods.length === 0 ? (
                 <Text style={{ color: theme.colors.muted }}>No entries available.</Text>
               ) : (
-                entries.map((entry) => {
+                combineFoods.map((entry) => {
                   const selected = combineIds.includes(entry.id)
                   return (
                     <Pressable
                       key={entry.id}
+                      disabled={combineBusy}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
                       onPress={() => {
                         setCombineIds((prev) =>
                           prev.includes(entry.id) ? prev.filter((id) => id !== entry.id) : [...prev, entry.id],
                         )
                       }}
                       style={{
-                        borderWidth: 1,
-                        borderColor: selected ? theme.colors.primary : theme.colors.border,
-                        borderRadius: 10,
-                        padding: 10,
-                        marginBottom: 8,
-                        backgroundColor: selected ? '#E8F5EB' : '#FBFDFC',
+                        borderBottomWidth: 1,
+                        borderColor: selected ? '#267245' : theme.colors.border,
+                        paddingVertical: 14, paddingHorizontal: 10,
+                        backgroundColor: selected ? '#E8F5EB' : '#fff',
                       }}
                     >
-                      <Text style={{ color: theme.colors.text, fontWeight: '500' }}>{entry.name}</Text>
-                      <Text style={{ color: theme.colors.muted, marginTop: 2 }}>{mealLabel(String(entry.meal || 'uncategorized'))}</Text>
+                      <Text style={{ color: theme.colors.text, fontWeight: '500' }}>{selected ? '✓  ' : ''}{entry.name}</Text>
+                      <Text style={{ color: theme.colors.muted, marginTop: 2 }}>{formatClockTime(entry.createdAt)} · {entry.nutrients?.calories == null ? 'Energy unknown' : formatCalories(entry.nutrients.calories, energyUnit)}</Text>
                     </Pressable>
                   )
                 })
               )}
             </ScrollView>
 
-            <View style={{ marginTop: 10, flexDirection: 'row', gap: 8 }}>
+            <Text style={{ marginTop: 10, color: theme.colors.muted }}>Choose 2 to 20 foods. One meal replaces these entries and is saved in Custom meals.</Text>
+            <View style={{ marginTop: 12, gap: 8 }}>
               <Pressable
                 onPress={() => void saveCombinedMeal()}
-                style={primaryButton}
+                disabled={combineBusy || combineIds.length < 2 || combineIds.length > 20}
+                style={[recipeImportPrimaryButton, { opacity: combineBusy || combineIds.length < 2 || combineIds.length > 20 ? 0.5 : 1 }]}
                 accessibilityRole="button"
                 accessibilityLabel="Save combined meal"
               >
-                <Text style={primaryButtonText}>Save combined meal</Text>
+                <Text style={primaryButtonText}>{combineBusy ? 'Saving…' : `Combine (${combineIds.length})`}</Text>
               </Pressable>
               <Pressable
-                onPress={() => setCombineOpen(false)}
-                style={secondaryButton}
+                onPress={() => { if (!combining.current) setCombineOpen(false) }}
+                style={[secondaryButton, { flex: 0, minHeight: 44 }]}
                 accessibilityRole="button"
-                accessibilityLabel="Cancel build meal"
+                accessibilityLabel="Cancel combining"
               >
                 <Text style={secondaryButtonText}>Cancel</Text>
               </Pressable>
@@ -9483,7 +9431,7 @@ export function TrackCaloriesScreen() {
                     onPress={() => setExerciseTypeId(item.id)}
                     style={{
                       borderWidth: 1,
-                      borderColor: selected ? theme.colors.primary : theme.colors.border,
+                      borderColor: selected ? '#267245' : theme.colors.border,
                       borderRadius: 10,
                       padding: 8,
                       marginBottom: 6,
@@ -9540,7 +9488,16 @@ export function TrackCaloriesScreen() {
         </View>
       </Modal>
 
-      {saving ? (
+      {analysingPhoto ? (
+        <View style={{ position: 'absolute', inset: 0, backgroundColor: theme.colors.card, justifyContent: 'center', padding: 24, gap: 20 }}>
+          <Image source={{ uri: analysingPhoto }} accessibilityLabel="Selected meal" style={{ width: '100%', maxHeight: '55%', aspectRatio: 1, borderRadius: 16 }} />
+          <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
+            <ActivityIndicator color="#267245" />
+            <Text style={{ color: theme.colors.text, fontSize: 18, fontWeight: '600' }}>Analysing your meal…</Text>
+          </View>
+          <Text style={{ color: theme.colors.muted, textAlign: 'center', lineHeight: 21 }}>You can check the foods and portions before saving.</Text>
+        </View>
+      ) : saving ? (
         <View
           pointerEvents="none"
           style={{
@@ -9631,7 +9588,7 @@ function ProgressRow({
         </Text>
       </View>
       <View style={{ marginTop: 5, height: 7, borderRadius: 999, backgroundColor: '#E6EFEC', overflow: 'hidden' }}>
-        <View style={{ width: `${Math.round(ratio * 100)}%`, height: '100%', backgroundColor: theme.colors.primary }} />
+        <View style={{ width: `${Math.round(ratio * 100)}%`, height: '100%', backgroundColor: '#267245' }} />
       </View>
     </View>
   )
@@ -9685,11 +9642,29 @@ const cardStyle = {
   padding: 14,
 }
 
+const mealCard = {
+  marginHorizontal: 16, marginTop: 10, borderRadius: 18, overflow: 'hidden' as const,
+  borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.card,
+}
+const diaryItem = {
+  paddingLeft: 14, paddingRight: 6, paddingVertical: 13, backgroundColor: theme.colors.card,
+  borderTopWidth: 1, borderTopColor: theme.colors.border,
+}
+const diaryIcon = { width: 32, height: 32, marginRight: 12 }
+const diaryName = { color: theme.colors.text, fontSize: 16, fontWeight: '600' as const, lineHeight: 22 }
+const diaryInfo = {
+  marginTop: 5, flexDirection: 'row' as const, alignItems: 'center' as const,
+  justifyContent: 'space-between' as const, flexWrap: 'wrap' as const, gap: 6,
+}
+const diaryMeta = { color: theme.colors.muted, fontSize: 13 }
+const diaryEnergy = { color: theme.colors.text, fontSize: 14, fontWeight: '700' as const, fontVariant: ['tabular-nums' as const] }
+const diaryActions = { width: 44, height: 44, marginLeft: 4, alignItems: 'center' as const, justifyContent: 'center' as const }
+
 const dateArrowCircle = {
-  width: 64,
-  height: 64,
-  borderRadius: 32,
-  backgroundColor: '#E5E7EB',
+  width: 44,
+  height: 44,
+  borderRadius: 14,
+  backgroundColor: theme.colors.card,
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
 }
@@ -9697,11 +9672,9 @@ const dateArrowCircle = {
 const dateCenterPill = {
   flex: 1,
   marginHorizontal: 10,
-  borderRadius: 28,
-  borderWidth: 1,
-  borderColor: '#D1D5DB',
+  borderRadius: 14,
   backgroundColor: theme.colors.card,
-  paddingVertical: 16,
+  paddingVertical: 12,
   paddingHorizontal: 14,
   alignItems: 'center' as const,
 }
@@ -9735,7 +9708,7 @@ const chip = {
 }
 
 const chipActive = {
-  borderColor: theme.colors.primary,
+  borderColor: '#267245',
   backgroundColor: '#E8F5EB',
 }
 
@@ -9745,7 +9718,7 @@ const chipText = {
 }
 
 const chipTextActive = {
-  color: theme.colors.primary,
+  color: '#267245',
 }
 
 const inputStyle = {
@@ -9850,8 +9823,9 @@ const modalCancelText = {
 
 const primaryButton = {
   flex: 1,
+  minHeight: 46,
   borderRadius: 10,
-  backgroundColor: theme.colors.primary,
+  backgroundColor: '#267245',
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
   paddingVertical: 10,
@@ -10041,9 +10015,9 @@ const barcodeManualInput = {
 }
 
 const barcodeManualSearchButton = {
-  minHeight: 42,
+  minHeight: 46,
   borderRadius: 10,
-  backgroundColor: theme.colors.primary,
+  backgroundColor: '#267245',
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
   paddingHorizontal: 16,
@@ -10089,7 +10063,7 @@ const barcodeProductButton = {
   marginTop: 10,
   minHeight: 44,
   borderRadius: 10,
-  backgroundColor: theme.colors.primary,
+  backgroundColor: '#267245',
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
 }
@@ -10145,7 +10119,7 @@ const secondaryButtonText = {
 const favoriteActionPrimaryButton = {
   minHeight: 46,
   borderRadius: 10,
-  backgroundColor: theme.colors.primary,
+  backgroundColor: '#267245',
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
   paddingHorizontal: 14,
@@ -10177,8 +10151,11 @@ const favoriteActionSecondaryText = {
 }
 
 const miniPrimaryButton = {
-  borderRadius: 2,
-  backgroundColor: theme.colors.primary,
+  minHeight: 44,
+  justifyContent: 'center' as const,
+  alignItems: 'center' as const,
+  borderRadius: 10,
+  backgroundColor: '#267245',
   paddingHorizontal: 10,
   paddingVertical: 8,
 }

@@ -49,8 +49,8 @@ function voiceHarness(c){
 let groups=0
 async function check(name,fn){await fn();groups++;console.log('PASS '+name)}
 async function run(){
- await check('approved Food accuracy display and unchanged scoped voice presentation; normal loading retains its guarded credit reader',async()=>{
-  assert.equal(presentationHash(food),'9049167626ba4bbf41bba81c1be1dc9d90100ba7758d2f15d861292ca46382aa');assert.equal(presentationHash(voice),'19ab9479c9c44c79933ee9a254073e3cefaac1f3267b82d4d23905346aac8751')
+ await check('private HEL-569 Food Diary and voice button presentation; normal loading retains its guarded credit reader',async()=>{
+  assert.equal(presentationHash(food),'0c41122ee0ee92f5ce87f2675b9f89375e3e9ba5e0372ab49cc1f9235cbe4c23');assert.equal(presentationHash(voice),'815a12cc96658d97a4d64eec0b6e71129db94d0c498c51bbae47b5c387ed0f84')
   assert.match(callback(food,'loadAll'),/const creditPromise = refreshCreditBalance\(\)/);assert(!callback(food,'loadAll').includes('setCreditsRemaining'))
   for(const name of ['stopRealtimeVoiceSession','startVoiceSession'])assert(callback(voice,name).includes('finishVoiceCreditObservers'))
   assert.match(callback(voice,'startVoiceSession'),/onMeteredSession: sessionId => observeVoiceCredits\(sessionId, voiceMemoryUserId, startupAccountToken, realtimeRunId\)/)
