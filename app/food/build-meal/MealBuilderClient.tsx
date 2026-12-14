@@ -1,6 +1,7 @@
 'use client'
 
 import foodDesign from '../food-design.module.css'
+import { saveFoodFavorites } from '@/lib/food/save-favorites'
 import { requestFoodAnalysis } from '@/native/src/lib/foodAnalysisRequest'
 import { isFoodIdentityCompatible, isGenericMealName, suggestMealName } from '@/native/src/lib/foodIdentity'
 
@@ -235,6 +236,7 @@ const parseRecipeServingsFromText = (text: string): number | null => {
 
 const inferImportedRecipeServings = (draft: any) => {
   const declared = Number(draft?.servings)
+  if (draft?.confirmedServings && Number.isSafeInteger(declared) && declared > 0) return declared
   const title = String(draft?.title || '')
   const ingredients = Array.isArray(draft?.ingredients) ? draft.ingredients : []
   const steps = Array.isArray(draft?.steps) ? draft.steps : []
@@ -339,7 +341,7 @@ const normalizeRecipePanelData = (
   const inferredServings = parseRecipeServingsFromText(combinedText)
   const servings =
     Number.isFinite(servingsRaw) && servingsRaw > 0
-      ? clampRecipeServings(servingsRaw)
+      ? Math.max(1, Math.round(servingsRaw))
       : inferredServings
       ? clampRecipeServings(inferredServings)
       : null
@@ -2143,6 +2145,7 @@ export default function MealBuilderClient() {
 
   const [recipeImportDraft, setRecipeImportDraft] = useState<any | null>(null)
   const [recipeImportLoading, setRecipeImportLoading] = useState(false)
+  const [matchesChecked, setMatchesChecked] = useState(false)
   const [recipeImportMissing, setRecipeImportMissing] = useState<string[]>([])
   const [recipeImportProgress, setRecipeImportProgress] = useState<{
     total: number
@@ -2174,7 +2177,9 @@ export default function MealBuilderClient() {
   const busy = searchLoading || savingMeal || photoLoading || barcodeLoading || recipeImportLoading
   const showPortionSaveCta = portionControlEnabled
   const portionAmountError = portionControlEnabled ? builderMeasurementError([], true, 'serving', portionAmountInput) : null
-  const saveValidationError = items.length === 0 ? 'Add at least one ingredient first.' : builderMeasurementError(items, portionControlEnabled, portionUnit, portionAmountInput)
+  const saveValidationError = recipeImportMissing.length && !matchesChecked
+    ? 'Review the missing ingredients before saving.'
+    : items.length === 0 ? 'Add at least one ingredient first.' : builderMeasurementError(items, portionControlEnabled, portionUnit, portionAmountInput)
   const isDiaryEdit = Boolean(sourceLogId) && !editFavoriteId
   const isFavoriteAdjustBuild = fromFavoriteAdjust && !editFavoriteId && !sourceLogId
   const showEntryTimeOverride = true
@@ -3698,6 +3703,7 @@ export default function MealBuilderClient() {
   }
 
   const resolveMissingIngredientWithAi = async (line: string, lookup: string) => {
+    if (searchParams.get('manualRecipe') === '1') return null
     const cacheKey = normalizeRecipeLookupValue(lookup || line)
     if (!cacheKey) return null
     if (importAutoFillCacheRef.current.has(cacheKey)) {
@@ -5136,6 +5142,17 @@ export default function MealBuilderClient() {
     persistFoodNameOverrides(next)
   }
 
+  const favoriteWritePending = useRef(false)
+  const saveFavoriteList = async (next: any[], message: string) => {
+    if (favoriteWritePending.current) return
+    favoriteWritePending.current = true
+    const saved = await saveFoodFavorites(next)
+    favoriteWritePending.current = false
+    if (saved) updateUserData({ favorites: next })
+    setFavoritesToast(saved ? message : 'Could not save Favorites. Please try again.')
+    setTimeout(() => setFavoritesToast(null), saved ? 1400 : 4000)
+  }
+
   const saveToFavorites = (entryLike: any) => {
     const source = entryLike
     if (!source) return
@@ -5170,9 +5187,7 @@ export default function MealBuilderClient() {
         ? prev.map((fav: any, idx: number) => (idx === existingIndex ? { ...favoritePayload, id: fav.id || favoritePayload.id } : fav))
         : [...prev, favoritePayload]
 
-    persistFavorites(next)
-    setFavoritesToast('Saved to Favorites')
-    setTimeout(() => setFavoritesToast(null), 1400)
+    void saveFavoriteList(next, 'Saved to Favorites')
   }
 
   const deleteFavorite = (id: string) => {
@@ -5180,9 +5195,7 @@ export default function MealBuilderClient() {
     if (!favId) return
     const prev = Array.isArray((userData as any)?.favorites) ? ((userData as any).favorites as any[]) : []
     const next = prev.filter((f: any) => String(f?.id || '') !== favId)
-    persistFavorites(next)
-    setFavoritesToast('Removed')
-    setTimeout(() => setFavoritesToast(null), 1400)
+    void saveFavoriteList(next, 'Removed')
   }
 
   const openEditFavorite = (fav: any) => {
@@ -5834,6 +5847,11 @@ export default function MealBuilderClient() {
   }, [isDiaryEdit, sourceLogId, loadedFavoriteId, items, mealName, portionControlEnabled, portionAmountInput, portionUnit, linkedFavoriteId, savingMeal, buildDiaryAutosaveBundle, category, selectedDate])
 
   const createMeal = async () => {
+    if (busy) return
+    if (recipeImportMissing.length && !matchesChecked) {
+      setError('Review the missing ingredients before saving.')
+      return
+    }
     if (items.length === 0) {
       setError('Add at least one ingredient first.')
       return
@@ -6412,8 +6430,14 @@ export default function MealBuilderClient() {
                   idx === existingIndex ? { ...favoritePayload, id: fav.id || favoritePayload.id } : fav,
                 )
               : [...favorites, favoritePayload]
-          persistFavorites(nextFavorites)
-        } catch {}
+          if (await saveFoodFavorites(nextFavorites)) {
+            updateUserData({ favorites: nextFavorites })
+          } else {
+            window.alert('Your diary entry was saved. The Favorites copy failed. You can add it from your diary.')
+          }
+        } catch {
+          window.alert('Your diary entry was saved. Please check Favorites before adding it again.')
+        }
       }
 
       // Scroll to the saved meal when returning to the diary.
@@ -6504,7 +6528,7 @@ export default function MealBuilderClient() {
   }
 
   return (
-    <div className={`${foodDesign.surface} min-h-screen bg-white`}>
+    <div className={`${foodDesign.surface} ${foodDesign.options} min-h-screen bg-white`}>
       {favoriteUpdatePrompt && (
         <div className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center px-4">
           <div className="w-full max-w-md rounded-2xl bg-white border border-gray-200 shadow-xl p-5">
@@ -6543,7 +6567,7 @@ export default function MealBuilderClient() {
               <span aria-hidden>←</span>
             </button>
             <div className="min-w-0">
-              <div className="text-lg font-semibold text-gray-900 truncate">
+              <div className="text-lg font-semibold text-gray-900 break-words">
                 {editFavoriteId || sourceLogId ? 'Edit meal' : items.length ? 'Review meal' : 'Build a meal'}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-gray-500">
@@ -6690,8 +6714,8 @@ export default function MealBuilderClient() {
                               className="flex-1 min-w-0 flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50"
                             >
                               <div className="min-w-0">
-                                <div className="text-sm font-semibold text-gray-900 truncate">{label}</div>
-                              <div className="text-xs text-gray-500 truncate">
+                                <div className="text-sm font-semibold text-gray-900 break-words">{label}</div>
+                              <div className="text-xs text-gray-500 break-words">
                                 {serving} • {tag}
                               </div>
                             </div>
@@ -7479,7 +7503,7 @@ export default function MealBuilderClient() {
                           <div className="mt-1 text-xs text-gray-600 break-words">Nutrition source: {it.nutritionProvenance.foodName}</div>
                         ) : null}
                         {it.nutritionProvenance?.portionEstimated ? (
-                          <div className="mt-1 text-xs text-amber-800">Photo estimate — check the food and amount.</div>
+                          <div className="mt-1 text-xs text-[#267245]">Photo estimate — check the food and amount.</div>
                         ) : null}
                         {!compactCollapsedHeader && (
                           <>
@@ -7819,7 +7843,7 @@ export default function MealBuilderClient() {
               <div className="mt-3 rounded-lg border border-emerald-200 bg-white px-3 py-2">
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-[11px] text-gray-700">
-                    Would you like to save this as a custom meal?
+                    Save to Favorites
                   </div>
                   <button
                     type="button"
@@ -7840,8 +7864,8 @@ export default function MealBuilderClient() {
                 </div>
                 <div className="mt-1 text-[11px] text-gray-500">
                   {saveImportedRecipeToFavorites
-                    ? 'Toggle is on: this meal will be saved to Custom meals.'
-                    : 'Toggle is off: this meal will not be saved to Custom meals.'}
+                    ? 'This recipe will also appear in Custom meals.'
+                    : 'Only your diary entry will be saved.'}
                 </div>
               </div>
             ) : null}
@@ -7860,11 +7884,24 @@ export default function MealBuilderClient() {
           </p>
         )}
 
+        {recipeImportMissing.length > 0 && !recipeImportLoading && (
+          <div className="rounded-xl bg-[#edf8f0] p-4 text-sm text-gray-800">
+            <p className="font-semibold">Check these ingredients</p>
+            <ul className="list-disc pl-5 my-2">
+              {recipeImportMissing.map((line, index) => <li key={index}>{line}</li>)}
+            </ul>
+            <p>Only foods added to the meal count towards the totals.</p>
+            <label className="flex items-center gap-3 min-h-[48px]">
+              <input type="checkbox" checked={matchesChecked} onChange={e => setMatchesChecked(e.target.checked)} />
+              I have checked the missing ingredients.
+            </label>
+          </div>
+        )}
         <button
           type="button"
           onClick={createMeal}
           disabled={busy || Boolean(saveValidationError)}
-          className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-2xl"
+          className="w-full py-3 px-4 bg-[#267245] hover:bg-emerald-800 disabled:opacity-60 text-white font-semibold rounded-2xl"
         >
           {savingMeal ? (isFavoriteAdjustBuild ? 'Adding…' : 'Saving…') : editFavoriteId || sourceLogId ? 'Update' : isFavoriteAdjustBuild ? 'Add' : 'Save meal'}
         </button>
