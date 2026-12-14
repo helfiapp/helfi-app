@@ -372,6 +372,8 @@ export default function RecommendedMealClient() {
   const categoryLabel = CATEGORY_LABELS[category]
   const cachedLastView = useMemo(() => readRecommendedLastView(date, category), [date, category])
 
+  const loadingRequest = useRef(0)
+  const generatingNow = useRef(false)
   const [loadingContext, setLoadingContext] = useState(true)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -383,6 +385,8 @@ export default function RecommendedMealClient() {
   const [seenExplain, setSeenExplain] = useState<boolean | null>(() =>
     typeof cachedLastView?.seenExplain === 'boolean' ? cachedLastView.seenExplain : null,
   )
+  const [savedFavorite, setSavedFavorite] = useState<string | null>(null)
+  const savingFood = useRef(false)
   const [commitSaving, setCommitSaving] = useState(false)
   const [activeTab, setActiveTab] = useState<'ingredients' | 'recipe' | 'why'>(() => cachedLastView?.activeTab || 'ingredients')
   const [resumeTick, setResumeTick] = useState(0)
@@ -414,6 +418,7 @@ export default function RecommendedMealClient() {
   }, [active?.id, history])
 
   const load = async (preserveActive: boolean, markResume: boolean) => {
+    const request = ++loadingRequest.current
     setLoadingContext(true)
     setError(null)
     try {
@@ -427,6 +432,7 @@ export default function RecommendedMealClient() {
         throw new Error(txt || `Load failed (${res.status})`)
       }
       const data = (await res.json()) as ApiGetResponse
+      if (request !== loadingRequest.current) return
       setSeenExplain(typeof data.seenExplain === 'boolean' ? data.seenExplain : null)
       const nextHistory = Array.isArray(data.history) ? data.history : []
       setHistory(nextHistory)
@@ -438,13 +444,15 @@ export default function RecommendedMealClient() {
         markResumeHandled()
       }
     } catch (e: any) {
-      setError(e?.message || 'Unable to load recommendations right now.')
+      if (request === loadingRequest.current) setError(e?.message || 'Unable to load recommendations right now.')
     } finally {
-      setLoadingContext(false)
+      if (request === loadingRequest.current) setLoadingContext(false)
     }
   }
 
   const generate = async () => {
+    if (generatingNow.current) return
+    generatingNow.current = true
     setGenerating(true)
     setError(null)
     try {
@@ -490,6 +498,7 @@ export default function RecommendedMealClient() {
     } catch (e: any) {
       setError(e?.message || 'Unable to generate a recommendation right now.')
     } finally {
+      generatingNow.current = false
       setGenerating(false)
     }
   }
@@ -518,6 +527,7 @@ export default function RecommendedMealClient() {
       if (cached.activeTab) setActiveTab(cached.activeTab)
       if (typeof cached.seenExplain === 'boolean') setSeenExplain(cached.seenExplain)
     } else {
+      setHistory([])
       setActive(null)
       setItemsDraft(null)
     }
@@ -577,6 +587,7 @@ export default function RecommendedMealClient() {
     writeRecommendedLastView(payload)
   }, [date, category, active, itemsDraft, activeTab, history, seenExplain])
 
+  useEffect(() => { setSavedFavorite(null) }, [active, itemsDraft])
   const currentItems = itemsDraft || active?.items || []
 
   const mealMacroRows = useMemo(() => {
@@ -646,35 +657,48 @@ export default function RecommendedMealClient() {
   }
 
   const saveToFavorites = async () => {
-    if (!active) return
+    if (!active || savingFood.current) return
     const nutritionError = recommendationNutritionError(currentItems)
     if (nutritionError) { setError(nutritionError); return }
     const totals = draftTotals
     const favorites = Array.isArray((userData as any)?.favorites) ? ((userData as any).favorites as any[]) : []
     const payload = {
       id: `fav-${Date.now()}`,
-      sourceId: null,
+      sourceId: active.id,
       label: active.mealName || `AI Recommended ${categoryLabel}`,
       description: active.mealName || `AI Recommended ${categoryLabel}`,
-      nutrition: normalizeTotalsForFoodLog(totals),
+      nutrition: { ...normalizeTotalsForFoodLog(totals), __origin: 'ai-recommended',
+        __aiRecipe: active.recipe || null, __aiMealId: active.id, __aiWhy: active.why || '' },
       total: normalizeTotalsForFoodLog(totals),
-      items: currentItems,
+      items: currentItems.filter(item => item.servings > 0),
       recipe: active.recipe || null,
       photo: null,
       method: 'ai-recommended',
       meal: category,
       createdAt: Date.now(),
     }
-    const existingIndex = favorites.findIndex((fav: any) => fav?.label && payload.label && fav.label === payload.label)
+    const existingIndex = favorites.findIndex((fav: any) => active.id && (fav?.sourceId === active.id || fav?.nutrition?.__aiMealId === active.id))
     const nextFavorites = existingIndex >= 0 ? favorites.map((f: any, i: number) => (i === existingIndex ? { ...payload, id: f.id || payload.id } : f)) : [...favorites, payload]
-    updateUserData({ favorites: nextFavorites })
+    if (nextFavorites.length > 300) { setError('Your favorites list is full.'); return }
+    savingFood.current = true
+    setSavedFavorite(null)
+    setCommitSaving(true)
     try {
-      await fetch('/api/user-data', {
+      const result = await fetch('/api/user-data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ favorites: nextFavorites }),
       })
-    } catch {}
+      if (!result.ok) throw new Error('Could not save')
+      updateUserData({ favorites: nextFavorites })
+      setError(null)
+      setSavedFavorite(payload.label)
+    } catch {
+      savingFood.current = false
+      setCommitSaving(false)
+      setError('Could not save to Favorites. Please try again.')
+      return
+    }
 
     // Persist this recommendation into AI history only after the user saves.
     try {
@@ -686,7 +710,7 @@ export default function RecommendedMealClient() {
           action: 'commit',
           recommendation: {
             ...active,
-            items: currentItems,
+            items: currentItems.filter(item => item.servings > 0),
             totals: draftTotals,
             date,
             category,
@@ -699,12 +723,13 @@ export default function RecommendedMealClient() {
       }
     } catch {
     } finally {
+      savingFood.current = false
       setCommitSaving(false)
     }
   }
 
   const addToDiary = async () => {
-    if (!active) return
+    if (!active || savingFood.current) return
     const nutritionError = recommendationNutritionError(currentItems)
     if (nutritionError) { setError(nutritionError); return }
     const totals = normalizeTotalsForFoodLog(draftTotals)
@@ -720,12 +745,13 @@ export default function RecommendedMealClient() {
       description: active.mealName || `AI Recommended ${categoryLabel}`,
       nutrition: nutritionPayload,
       imageUrl: null,
-      items: currentItems,
+      items: currentItems.filter(item => item.servings > 0),
       localDate: date,
       meal: category,
       category,
       createdAt: createdAtIso,
     }
+    savingFood.current = true
     setSavingDiary(true)
     try {
       const res = await fetch('/api/food-log', {
@@ -748,7 +774,7 @@ export default function RecommendedMealClient() {
             action: 'commit',
             recommendation: {
               ...active,
-              items: currentItems,
+              items: currentItems.filter(item => item.servings > 0),
               totals: draftTotals,
               date,
               category,
@@ -769,6 +795,7 @@ export default function RecommendedMealClient() {
     } catch {
       setError('Saving failed. Please try again.')
     } finally {
+      savingFood.current = false
       setCommitSaving(false)
       setSavingDiary(false)
     }
@@ -800,7 +827,7 @@ export default function RecommendedMealClient() {
   }
   // PROTECTED: RECOMMENDED_MEAL_BUILD_HANDOFF END
 
-  const pageTitle = `AI Recommended ${categoryLabel}`
+  const pageTitle = `Recommended · ${categoryLabel}`
 
   const recipeMeta = useMemo(() => {
     const recipe = active?.recipe
@@ -846,7 +873,7 @@ export default function RecommendedMealClient() {
   // PROTECTED: RECOMMENDED_MEAL_BUILD_BUTTON_ROW END
 
   return (
-    <div className={`${foodDesign.surface} min-h-screen bg-white overflow-x-hidden`}>
+    <div className={`${foodDesign.surface} ${foodDesign.options} min-h-screen bg-white overflow-x-hidden`}>
       <div className="sticky top-0 z-10 bg-white border-b border-gray-200">
         <div className="px-4 py-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -869,7 +896,7 @@ export default function RecommendedMealClient() {
                 type="button"
                 onClick={generate}
                 disabled={generating || loadingContext}
-                className="w-full sm:w-auto px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold disabled:opacity-60"
+                className="w-full sm:w-auto min-h-[46px] px-4 py-2 rounded-xl bg-[#267245] text-white text-sm font-semibold disabled:opacity-60"
                 aria-label="Generate another recommendation"
               >
                 {generating ? 'Generating…' : `Generate another (${costCredits} credits)`}
@@ -883,7 +910,7 @@ export default function RecommendedMealClient() {
         <div className="w-full max-w-4xl mx-auto space-y-5">
           {error && (
             <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-              <div className="font-semibold">Couldn’t generate</div>
+              <div className="font-semibold">Check your meal</div>
               <div className="mt-1">{error}</div>
               {activeIsCommitted && (
                 <div className="mt-2 text-xs text-red-700">
@@ -900,15 +927,10 @@ export default function RecommendedMealClient() {
             </div>
           )}
 
-          <div className="rounded-2xl border border-gray-200 bg-white p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs text-gray-500">Credit usage</div>
-                <div className="text-sm font-semibold text-gray-900">
-                  {costCredits} credits per recommendation
-                </div>
-                <div className="text-xs text-gray-500 mt-1">Credits are only spent when a recommendation is generated.</div>
-              </div>
+          {savedFavorite && <p role="status" className="p-3 bg-[#edf8f0] text-[#205939]">Saved {savedFavorite} to Favorites.</p>}
+          <div className="border-b border-gray-200 pb-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-semibold text-gray-900">Meal ideas for {categoryLabel.toLowerCase()}</h2>
               <button
                 type="button"
                 onClick={() =>
@@ -918,11 +940,18 @@ export default function RecommendedMealClient() {
                     )}&returnTo=${encodeURIComponent(`/food/recommended?date=${encodeURIComponent(date)}&category=${encodeURIComponent(category)}`)}`,
                   )
                 }
-                className="px-3 py-2 rounded-xl bg-gray-100 text-gray-900 text-sm font-semibold hover:bg-gray-200"
+                className="px-3 py-2 min-h-[46px] rounded-xl bg-[#edf8f0] text-[#267245] text-sm font-semibold hover:bg-gray-200"
               >
                 About
               </button>
             </div>
+            <p className="text-sm text-gray-600">Each new suggestion costs {costCredits} credits. You can open previous meals for free.</p>
+            {!active && !loadingContext && (
+              <button type="button" onClick={generate} disabled={generating}
+                className="mt-4 w-full min-h-[48px] rounded-xl bg-[#267245] text-white font-semibold disabled:opacity-60">
+                {generating ? 'Generating…' : `Generate · ${costCredits} credits`}
+              </button>
+            )}
           </div>
 
           {loadingContext ? (
@@ -1050,40 +1079,20 @@ export default function RecommendedMealClient() {
                     </div>
                   </div>
                 </>
-              ) : (
-                <div className="rounded-2xl border border-gray-200 bg-white p-6">
-                  <div className="text-sm font-semibold text-gray-900">Get a recommendation</div>
-                  <div className="mt-1 text-sm text-gray-600">
-                    Generate an AI meal suggestion for {categoryLabel.toLowerCase()}.
-                  </div>
-                  <button
-                    type="button"
-                    onClick={generate}
-                    disabled={generating}
-                    className="mt-4 w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold disabled:opacity-60"
-                  >
-                    {generating ? 'Generating…' : `Generate (${costCredits} credits)`}
-                  </button>
-                </div>
-              )}
+              ) : null}
 
-              <div className="rounded-2xl border border-gray-200 bg-white p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-semibold text-gray-900">History</div>
-                    <div className="text-xs text-gray-500">Previously generated AI meals</div>
-                  </div>
-                </div>
-                <div className="mt-3 space-y-2">
+              <div>
+                <h2 className="font-semibold text-gray-900">Previous meals</h2>
+                <div className="mt-3 divide-y divide-gray-200">
                   {history.length === 0 ? (
                     <div className="text-sm text-gray-600">No recommendations yet.</div>
                   ) : (
-                    history.slice(0, 12).map((rec) => (
+                    history.map((rec) => (
                       <button
                         key={rec.id}
                         type="button"
                         onClick={() => setActiveFromHistory(rec)}
-                        className="w-full text-left rounded-xl border border-gray-200 px-3 py-3 hover:bg-gray-50"
+                        className="w-full text-left py-4 hover:bg-gray-50"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
@@ -1092,7 +1101,7 @@ export default function RecommendedMealClient() {
                               {CATEGORY_LABELS[rec.category]} • {new Date(rec.createdAt).toLocaleString()}
                             </div>
                           </div>
-                          <div className="text-xs text-gray-600">
+                          <div className="shrink-0 text-sm font-semibold text-[#267245]">
                             {typeof rec.totals?.calories === 'number' ? `${Math.round(rec.totals.calories)} kcal` : ''}
                           </div>
                         </div>
