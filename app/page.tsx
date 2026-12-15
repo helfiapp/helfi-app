@@ -469,7 +469,7 @@ export default function SplashPage() {
           <div>
             <p className={styles.kicker}>Helfi on mobile</p>
             <h2>Your diary,<br />wherever you go.</h2>
-            <p className={styles.explain}>Watch a cup of tea and a photo of lunch turn into diary entries. Tap either phone to follow along.</p>
+            <p className={styles.explain}>Watch a cup of tea and a photo of lunch turn into diary entries. Tap a phone to play the tutorial with sound and captions.</p>
             <div className={styles.stores}>
               <button type="button" aria-haspopup="dialog" onClick={() => showAppNotice('Android')}>
                 <svg viewBox="0 0 32 36" width="29" height="32" aria-hidden="true">
@@ -488,7 +488,7 @@ export default function SplashPage() {
             <Link href="/auth/signin" className={styles.cta}>Open Helfi on the web <span aria-hidden="true">↗</span></Link>
             <Link href="/features" className="mt-4 block py-2 font-semibold text-[#c2facb] hover:text-white">See all demonstrations →</Link>
           </div>
-          <FeatureDemos home food demos={[foodDemos[3], foodDemos[0]]} />
+          <FeatureDemos home demos={[foodDemos[3], foodDemos[0]]} />
         </div>
       </section>
 
