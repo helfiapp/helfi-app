@@ -348,7 +348,7 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
                         {section.items.map((item) => (
                           <Link
                             key={item.href}
-                            href={item.href.startsWith('/features/') ? item.href + '#demos' : item.href}
+                            href={item.href.startsWith('/features/') && item.href !== '/features/health-tracking' ? item.href + '#demos' : item.href}
                             className="group/item flex items-start gap-3 rounded-lg px-2 py-2.5 hover:bg-emerald-50 transition-colors"
                           >
                             <span className="mt-1">{item.icon}</span>
@@ -358,10 +358,10 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
                               </span>
                               <span className="block text-[11px] text-gray-500 leading-snug">
                                 {item.description}
-                                {item.href.startsWith('/features/') && (
+                                {item.href.startsWith('/features/') && item.href !== '/features/health-tracking' && (
                                   <span className="mt-1 flex items-center gap-1 font-semibold text-[#267245]">
                                     <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path fill="currentColor" d="M2 0L10 5 2 10Z"/></svg>
-                                    Watch demos
+                                    Watch tutorials
                                   </span>
                                 )}
                               </span>
@@ -375,13 +375,13 @@ export default function PublicHeader({ mobileVariant = 'default' }: PublicHeader
                 <div className="mt-3 flex items-center justify-between rounded-xl bg-emerald-50/80 px-4 py-3">
                   <div>
                     <p className="text-sm font-semibold text-gray-900">Explore all features</p>
-                    <p className="text-xs text-gray-600">Watch step-by-step demonstrations with sample entries.</p>
+                    <p className="text-xs text-gray-600">Watch real app tutorials with narration and captions.</p>
                   </div>
                   <Link
                     href="/features"
                     className="text-sm font-semibold text-helfi-green hover:text-helfi-green/80"
                   >
-                    Browse demos →
+                    Browse features →
                   </Link>
                 </div>
               </div>
