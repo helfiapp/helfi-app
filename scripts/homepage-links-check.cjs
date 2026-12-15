@@ -21,7 +21,7 @@ function load(file) {
     if (name === 'react' || name === 'react/jsx-runtime') return require(name)
     if (name === 'next-auth/react') return { useSession: () => ({ status: 'unauthenticated' }) }
     if (name === 'next/link') return 'a'
-    if (name === 'next/image') return ({ fill, ...props }) => React.createElement('img', props)
+    if (name === 'next/image') return ({ fill, unoptimized, ...props }) => React.createElement('img', props)
     if (name === '@/lib/site-url') return { absoluteUrl: path => 'https://helfi.ai' + path }
     if (name.startsWith('@/components/marketing/')) return () => null
     throw Error('Unexpected dependency ' + name)
@@ -32,35 +32,40 @@ function load(file) {
 const page = renderToStaticMarkup(React.createElement(load('app/page.tsx').default))
 // Next encodes each local image path when building the image request.
 const images = Array.from(page.matchAll(/<img [^>]*src="([^"]+)"/g), match => match[1])
-assert.equal(images.length, 6)
-assert.match(page, /Play demonstration, Log tea with honey/)
-assert.match(page, /Play demonstration, Photograph a meal/)
-for (const name of ['WATER','COFFEE','TEA','JUICE']) assert.ok(images.some(src => src.endsWith('/'+name+'.png')))
-assert.ok(images.some(src => src.includes('FOOD-SCAN-SALMON')))
+assert.equal(images.length, 3)
+assert.match(page, /Play tutorial, Log tea with honey/)
+assert.match(page, /Play tutorial, Log a meal from a photo/)
+assert.ok(images.includes('/tutorials/marin/tea.jpg'))
+assert.ok(images.includes('/tutorials/marin/meal-photo.jpg'))
 const { featurePages } = load('data/feature-pages.ts')
 const catalogue = { ...require('../data/feature-demos.json'), 'nutrition-food': require('../data/food-demos.json') }
 assert.deepEqual(Object.keys(catalogue).sort(), featurePages.map(p => p.slug).sort())
 const { FeatureDemos } = load('components/marketing/FeatureDemos.tsx')
+const clips = new Set()
 for (const feature of featurePages) {
   assert.ok(fs.existsSync('public' + feature.banner), feature.banner)
   const demos = catalogue[feature.slug]
-  assert.ok(demos.length >= 3)
   const preview = renderToStaticMarkup(React.createElement(FeatureDemos, { demos }))
-  assert.equal(preview.match(/aria-label="Play demonstration,/g)?.length, demos.length)
+  if (feature.slug === 'health-tracking') {
+    assert.deepEqual(demos, [])
+    assert.equal(preview, '')
+    continue
+  }
+  assert.equal(demos.length, feature.slug === 'nutrition-food' ? 11 : 3)
+  assert.equal(preview.match(/aria-label="Play tutorial,/g)?.length, demos.length)
+  assert.doesNotMatch(preview, /<video|<audio|\.mp4/, 'Do not load video until Play')
   for (const demo of demos) {
-    assert.ok(demo.steps.length >= 4 && demo.steps[demo.preview])
-    demo.steps.forEach((step,i) => {
-      if (step.visual === 'energy') {
-        const expected = { 'Photograph a meal': '460 kcal', 'Build a meal': '118 kcal', 'Type a breakfast': '155 kcal' }[demo.title]
-        const screen = renderToStaticMarkup(React.createElement(FeatureDemos, { demos: [{ ...demo, preview: i }] }))
-        assert.ok(expected && screen.split('<b>' + expected + '</b>').length === 3, 'Ring and total must agree for ' + demo.title)
-      }
-      assert.ok(step.screen && step.caption && step.rows.length, demo.title)
-      if (i < demo.steps.length - 1) assert.ok(step.action || step.rows[step.target], demo.title)
-      if (step.target != null) assert.ok(step.rows[step.target], demo.title)
-    })
+    assert.match(demo.clip, /^[a-z-]+$/)
+    assert.ok(!clips.has(demo.clip) && !['devices', 'huawei', 'sync'].includes(demo.clip))
+    clips.add(demo.clip)
+    assert.match(demo.duration, /^\d+:[0-5]\d$/)
+    const base = 'public/tutorials/marin/' + demo.clip
+    for (const ext of ['.jpg', '.mp4', '-wide.mp4', '.vtt']) assert.ok(fs.statSync(base + ext).size > 0)
+    assert.match(fs.readFileSync(base + '.vtt', 'utf8'), /^WEBVTT[\s\S]+-->/)
   }
 }
+assert.equal(clips.size, 35)
+assert.equal(fs.readdirSync('public/tutorials/marin').length, clips.size * 4)
 for (const src of images) {
   assert.ok(fs.existsSync('public' + src), 'Use the literal local filename for ' + src)
 }

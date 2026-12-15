@@ -12,6 +12,7 @@ const demonstrations: Record<string, Demo[]> = { ...demos, 'nutrition-food': foo
 const diaryLinks = [
   'photo-camera-logging', 'build-a-meal', 'barcode-scanner', 'water-drinks-logging',
   'import-recipe', 'ai-recommended-meals', 'favorites-reusable-meals', 'copy-duplicate-combine-tools',
+  'create-recipe', 'android-camera', 'portion-control',
 ]
 
 type FeaturePageProps = {
@@ -41,11 +42,11 @@ export default function FeaturePage({ page, related }: FeaturePageProps) {
           <div className="absolute inset-0 -z-10 bg-gradient-to-b from-[#031b12]/85 via-[#051d13]/45 to-[#041c12]/95"/>
           <div id="demos" className="mx-auto max-w-6xl scroll-mt-28">
             <div className="mx-auto mb-9 max-w-2xl text-center md:mb-8">
-              <Link href="/features" className="inline-block py-2 text-sm font-semibold text-[#bbf9c7] hover:text-white">← All demonstrations</Link>
+              <Link href="/features" className="inline-block py-2 text-sm font-semibold text-[#bbf9c7] hover:text-white">← All features</Link>
               <h1 id="feature-heading" className="mt-2 text-4xl font-bold tracking-[-.05em] md:text-5xl">{page.title}</h1>
               <p className="mx-auto mt-3 max-w-xl text-base leading-relaxed text-white md:text-lg">{page.summary}</p>
             </div>
-            <FeatureDemos demos={examples.slice(0,4)} food={food} anchors={food ? diaryLinks.slice(0,4) : undefined} />
+            <FeatureDemos demos={examples.slice(0,4)} anchors={food ? diaryLinks.slice(0,4) : undefined} />
           </div>
         </section>
         <section id="overview" className="mx-auto grid max-w-6xl gap-10 px-6 py-16 md:grid-cols-[.9fr_1fr] md:gap-16 md:py-24">
@@ -71,14 +72,14 @@ export default function FeaturePage({ page, related }: FeaturePageProps) {
           {food && (
             <section className="bg-[#0b3323] px-4 py-14 text-white md:px-10 md:py-20">
               <div className="mx-auto max-w-6xl">
-                <h2 className="mb-10 text-center text-3xl font-bold tracking-tight md:text-4xl">Plan lunch or reuse a favourite</h2>
-                <FeatureDemos demos={examples.slice(4)} food anchors={diaryLinks.slice(4)} />
+                <h2 className="mb-10 text-center text-3xl font-bold tracking-tight md:text-4xl">Recipes, portions and saved meals</h2>
+                <FeatureDemos demos={examples.slice(4)} anchors={diaryLinks.slice(4)} />
               </div>
             </section>
           )}
         </div>
         <section id="outcomes" className="mx-auto max-w-6xl px-6 pb-5 pt-10">
-          <h2 className="mb-6 text-2xl font-bold tracking-tight">More demonstrations</h2>
+          <h2 className="mb-6 text-2xl font-bold tracking-tight">Explore more features</h2>
           <div className="grid gap-3 md:grid-cols-3">
             {related?.map(item => (
               <Link className="flex items-center justify-between rounded-2xl bg-[#edf7ef] p-6 font-semibold hover:bg-[#daf1df]" href={item.href} key={item.href}>

@@ -33,7 +33,7 @@ export const featurePages = [
       ['What happens when I add a drink?', 'Pick a drink and volume in Water Intake. For tea with honey, the drink goes into your water log and the honey adds calories to your diary.'],
     ]),
   feature('health-tracking', 'Health Tracking', '/WEBSITE IMAGES/HEALTH TRACKING/HEALTH TRACKING BANNER.jpg',
-    'Connect a device, bring in today’s activity and look back at your week.',
+    'Learn how to check the source of your activity data and manage sharing permissions.',
     'See what your walks add up to',
     'A short walk to the shops can be easy to forget. Bring in activity from a supported device and look at movement across the week.',
     [
@@ -60,7 +60,7 @@ export const featurePages = [
       ['How do I look back?', 'In History, switch the date range. Wave shows how your mood moved over time. Pie shows how often you picked each mood.'],
     ]),
   feature('ai-insights', 'AI Insights', '/WEBSITE IMAGES/AI INSIGHTS/AI INSIGHTS BANNER.png',
-    'Explore a weekly report, compare daily totals and return to earlier weeks.',
+    'Check which entries went into a weekly report, view your macros and compare daily calories.',
     'Look closer at a change in your week',
     'If Friday looks different, open the chart and check the entries behind it. A quieter day in your diary might simply mean you logged less.',
     [
@@ -69,16 +69,16 @@ export const featurePages = [
       ['Can I focus on one concern?', 'Select a tracked issue in Insights to review its rating and available notes. These observations can help you prepare questions for a clinician.'],
     ]),
   feature('talk-to-helfi', 'Talk to Helfi', '/WEBSITE IMAGES/TALK TO HELFI/WOMAN ON COUCH.jpg',
-    'Dictate a walk, type a meal or pick up a previous conversation.',
-    'Say it while you remember',
-    '“I walked three kilometres in 35 minutes.” See how Helfi turns a short description into an entry you can check before saving.',
+    'Ask how to log a meal, answer a follow-up and find the photo options.',
+    'Keep the conversation going',
+    'Start with a question about a meal photo. Tell Helfi which phone you use so it can suggest the next step.',
     [
       ['How do I use my voice?', 'Choose Log food or exercise in a supported web browser, start voice input and allow microphone access. You can also type. Voice options vary by device and account.'],
       ['Can I check a meal first?', 'Review the food, serving size and estimated nutrition. Make any changes before you confirm the entry. AI requests can use credits.'],
       ['Where are my chats?', 'Open the chat list on the web to revisit a saved conversation. On the phone, a recent conversation can be stored on that device.'],
     ]),
   feature('supplement-safety', 'Supplement Safety', '/WEBSITE IMAGES/FOOD DIARY/WOMAN MAKING FOOD.jpg',
-    'Record a supplement, add a medication and review questions for your pharmacist.',
+    'Find the photo options for a supplement label or look up a product by name.',
     'Bring your routine into one list',
     'Keep names, amounts and timing together so you can explain what you take without trying to remember every label.',
     [
@@ -87,7 +87,7 @@ export const featurePages = [
       ['What can a check tell me?', 'A check can miss interactions. Review the discussion notes with a pharmacist or doctor before making any changes.'],
     ]),
   feature('lab-reports', 'Lab Reports', '/WEBSITE IMAGES/AI INSIGHTS/GUY IN GYM.jpg',
-    'Add a report, record the context and see how results compare over time.',
+    'Review how files are handled, choose a report source and find the notes field.',
     'Keep the details behind a result',
     'A date, a report and a short note can help you remember what you wanted to ask at your next appointment.',
     [
@@ -96,7 +96,7 @@ export const featurePages = [
       ['How can I compare results?', 'When a weekly report includes lab uploads, review the available markers. Check values and units against the original reports and ask your clinician to interpret them.'],
     ]),
   feature('health-image-notes', 'Health Image Notes', '/news-images/blog-banner.png',
-    'Add a photo, ask a follow-up question and choose what to keep in your history.',
+    'Choose a photo, request image notes and ask a follow-up about lighting.',
     'Remember what you wanted to ask',
     'A photo can help you explain what you noticed. Use the notes to prepare for a conversation with a health professional.',
     [
@@ -105,7 +105,7 @@ export const featurePages = [
       ['What appears in History?', 'Choose Save to history to keep an image with its notes. Reopen that entry by date when you need it.'],
     ]),
   feature('symptom-tracking', 'Health Notes', '/WEBSITE IMAGES/AI INSIGHTS/WOMAN IN FRONT OF FIREPLACE.jpg',
-    'Record symptoms in your own words, add timing and revisit earlier notes.',
+    'Find a symptom in the list or describe it in your own words. Add when it started and review your note.',
     'Take the guesswork out of remembering',
     'Write down when a symptom started and what was happening at the time. Bring those details to your next appointment.',
     [
