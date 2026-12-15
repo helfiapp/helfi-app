@@ -31,7 +31,7 @@ export default function FeaturesIndexPage() {
       <main className="mx-auto max-w-6xl px-5 pb-8">
         <header className="mx-auto max-w-2xl py-12 text-center md:py-16">
           <h1 className="text-5xl font-bold tracking-[-.055em] md:text-6xl">See Helfi <span className="text-[#267245]">in action</span></h1>
-          <p className="mx-auto mt-5 max-w-lg text-lg leading-relaxed text-[#465e50]">Choose a feature to watch it step by step. The demonstrations use sample entries and need no sign-in.</p>
+          <p className="mx-auto mt-5 max-w-lg text-lg leading-relaxed text-[#465e50]">Explore Helfi without signing in. Follow along with captioned videos recorded in a demo account and narrated by Marin, an AI voice.</p>
         </header>
         <div className="grid gap-6 md:grid-cols-2">
           {featurePages.map((page, i) => (
@@ -43,8 +43,10 @@ export default function FeaturesIndexPage() {
               <h2 className="text-3xl font-bold tracking-tight">{page.title}</h2>
               <p className="mt-2 max-w-md leading-relaxed">{page.summary}</p>
               <span className="mt-6 inline-flex items-center gap-2 self-start whitespace-nowrap rounded-full bg-[#c2facb] px-5 py-3 text-sm font-semibold text-[#113e24] group-hover:bg-white">
-                <svg width="13" height="13" viewBox="0 0 10 10" aria-hidden="true"><path fill="currentColor" d="M2 0L10 5 2 10Z"/></svg>
-                Watch demonstrations
+                {page.slug === 'health-tracking' ? 'Explore health tracking →' : <>
+                  <svg width="13" height="13" viewBox="0 0 10 10" aria-hidden="true"><path fill="currentColor" d="M2 0L10 5 2 10Z"/></svg>
+                  Watch tutorials
+                </>}
               </span>
             </Link>
           ))}
