@@ -151,6 +151,8 @@ function analyzedFoodLabelLooksBad(value: any) {
 }
 
 function analyzedFoodHasNutrition(value: any) {
+  // A complete photo result can include tiny garnishes and zero-calorie drinks.
+  if (value?.nutritionCoversServing === true && Number.isFinite(value.calories) && value.calories >= 0 && String(value.name || '').trim()) return true
   const calories = numberOrZero(value?.calories ?? value?.calories_kcal)
   const protein = numberOrZero(value?.protein_g ?? value?.protein)
   const carbs = numberOrZero(value?.carbs_g ?? value?.carbs)
@@ -1516,6 +1518,8 @@ export function AddIngredientScreen() {
       DeviceEventEmitter.emit('helfi:food-photo-review', {
         meal: targetMeal, localDate: selectedDate, items: reviewItems,
         nutritionNotice: data?.nutritionNotice,
+        healthWarning: data?.healthWarning, alternatives: data?.alternatives,
+        dietWarning: data?.dietWarning, dietAlternatives: data?.dietAlternatives,
       })
       navigation.goBack()
 

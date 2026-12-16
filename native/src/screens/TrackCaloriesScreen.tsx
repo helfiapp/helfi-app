@@ -550,7 +550,15 @@ function analyzedFoodLabelLooksBad(value: any) {
   )
 }
 
+function photoReviewNotice(result: any) {
+  return [result?.healthWarning, result?.alternatives, result?.dietWarning, result?.dietAlternatives,
+    result?.nutritionNotice || 'Photo nutrition is an estimate. Check the food and portion amounts before saving.']
+    .filter(value => typeof value === 'string' && value.trim()).join('\n\n')
+}
+
 function analyzedFoodHasNutrition(value: any) {
+  // A complete photo result can include tiny garnishes and zero-calorie drinks.
+  if (value?.nutritionCoversServing === true && Number.isFinite(value.calories) && value.calories >= 0 && String(value.name || '').trim()) return true
   const calories = numberOrZero(value?.calories ?? value?.calories_kcal)
   const protein = numberOrZero(value?.protein_g ?? value?.protein)
   const carbs = numberOrZero(value?.carbs_g ?? value?.carbs)
@@ -3826,7 +3834,7 @@ export function TrackCaloriesScreen() {
         name: suggestMealName(items),
         items: items.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)),
       })
-      Alert.alert('Review before saving', String(payload?.nutritionNotice || 'Photo nutrition is an estimate. Check the food and portion amounts before saving.'))
+      Alert.alert('Review before saving', photoReviewNotice(payload))
     })
     return () => subscription.remove()
   }, [mode, session?.token])
@@ -4679,7 +4687,7 @@ export function TrackCaloriesScreen() {
       const foundItems = Array.isArray(data?.items) ? data.items.filter(isUsableAnalyzedFood) : []
       if (foundItems.length > 0) {
         appendItemsToFavoriteEditor(foundItems.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)))
-        Alert.alert('Review photo estimate', String(data?.nutritionNotice || 'Check the food and portion amounts before saving.'))
+        Alert.alert('Review photo estimate', photoReviewNotice(data))
         return
       }
 
@@ -5116,7 +5124,7 @@ export function TrackCaloriesScreen() {
         name: suggestMealName(reviewItems),
         items: reviewItems.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)),
       })
-      Alert.alert('Review before saving', String(data?.nutritionNotice || 'Photo nutrition is an estimate. Check the food and portion amounts before saving.'))
+      Alert.alert('Review before saving', photoReviewNotice(data))
 
     } catch {
       setAnalysingPhoto(null)
