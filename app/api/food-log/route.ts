@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { getToken } from 'next-auth/jwt'
@@ -954,7 +955,12 @@ export async function POST(request: NextRequest) {
           const catMatch = normalizeMealCategory(e.meal ?? e.category) === normalizedMeal
           // Equal drink descriptions may refer to different intentional water logs.
           const existingLink = String((e.nutrients as any)?.__waterLogId || '').trim()
-          return descMatch && catMatch && (!drinkLink || drinkLink === existingLink)
+          if (!descMatch || !catMatch || drinkLink !== existingLink) return false
+          if (drinkLink) return true
+          // Portion text alone (for example "100 g • Brand") is not a product ID.
+          if ((e.nutrients as any)?.__allowDuplicate || e.name !== name) return false
+          return isDeepStrictEqual(e.nutrients ?? null, safeNutrition ?? null) &&
+            isDeepStrictEqual(e.items ?? null, Array.isArray(safeItems) && safeItems.length ? safeItems : null)
         })
         if (duplicate) {
           console.log('AGENT_DEBUG dedupe: reused existing FoodLog instead of creating new', {
