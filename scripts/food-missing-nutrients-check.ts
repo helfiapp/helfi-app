@@ -76,6 +76,7 @@ assert.equal(ctx.formatFavoriteNutrientValue('fiber', 0, 'kcal'), '0g')
 
 async function main() {
 let barcodePayload: any
+ctx.barcodeRequestRef = { current: null }
 ctx.barcodeFood = sauce
 ctx.barcodeUsageMode = 'diary'
 ctx.barcodeTargetMeal = 'snacks'
