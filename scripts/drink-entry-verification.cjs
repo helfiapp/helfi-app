@@ -32,6 +32,7 @@ for (const route of ['app/api/water-log/route.ts', 'app/api/water-log/[id]/route
 const food = read('app/api/food-log/route.ts')
 const match = run(['safeNutrition','bodyName','existing','normalizedMeal','normalizeMealCategory'],
   'const description = bodyName, normalizedDesc = description.toLowerCase();\n' +
+  block(food, 'function foodLogTitle', 'const normalizeDrinkTypeLabel') +
   block(food, 'const drinkLink =', "console.log('💾 POST") +
   block(food, 'const duplicate = existing.find', 'if (duplicate)') +
   'return {name,duplicate}')
@@ -68,14 +69,13 @@ assert.equal(collapse([tea('a'),tea('b')]).duplicates.length,1)
 assert.equal(collapse([a,tea('b')]).duplicates.length,0)
 assert.equal(collapse([a,{...b,total:b.nutrition,nutrition:null}]).duplicates.length,0)
 assert.match(block(page,"if (options?.mode === 'manual' && duplicateCandidates", 'const merged = mergeServerEntries'), /JSON.stringify\(\{ id, exactIdOnly: true \}\)/)
-const del = read('app/api/food-log/delete/route.ts')
-const swept = run(['existing','duplicates'],`
-  const normalizeMealCategory = value => value, targetCategory = 'lunch'
-  const normalizeDesc = value => value, targetDesc = existing.description
-  const targetLocalDate = '', targetMs = 10000, MATCH_WINDOW_MS = 5000
-  ${block(del, 'const waterId =', 'filtered.forEach')}
-  return filtered.map(r=>r.id)`)
+const del = read('lib/food/delete-entry.ts')
+const swept = run(['existing','duplicates','isDeepStrictEqual'],`
+  const normalizeMealCategory = value => value
+  ${block(del, 'const mealOf =', 'export async function deleteDiaryEntry').replace('export function sameFoodDelivery', 'function sameFoodDelivery')}
+  return duplicates.filter(row => sameFoodDelivery(existing, row)).map(r=>r.id)`)
+const sweptIds = (existing,duplicates) => swept(existing,duplicates,require('node:util').isDeepStrictEqual)
 const asLog = row => ({...row,id:row.dbId,nutrients:row.nutrition})
-assert.deepEqual(swept(asLog(a),[a,b,c,tea('d')].map(asLog)),['a','c'])
-assert.deepEqual(swept(asLog(tea('d')),[a,b,c,tea('d')].map(asLog)),['d'])
+assert.deepEqual(sweptIds(asLog(a),[a,b,c,tea('d')].map(asLog)),['a','c'])
+assert.deepEqual(sweptIds(asLog(tea('d')),[a,b,c,tea('d')].map(asLog)),['d'])
 console.log('PASS refresh keeps different drink links and limits duplicate cleanup to the selected rows')
