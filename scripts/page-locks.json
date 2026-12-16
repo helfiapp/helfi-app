@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T14:03:16.399Z",
+  "generatedAt": "2026-12-16T14:10:25.101Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "46a7aa67b4c42a5252052e8069e58c32fe30317fe052bd0d8e01b8c5be4d838a",
@@ -284,7 +284,7 @@
     "native/src/screens/SupportScreen.tsx": "6136d267e35d6ef33a0261f047090d778ee68f7639da6c14599944cd879d5e9c",
     "native/src/screens/SymptomNotesScreen.tsx": "a2621b96f114dc76843ec5d9345b37dcee5b8be303bc4c2ba5ef07adebc80d78",
     "native/src/screens/TermsScreen.tsx": "61fc455f27c102b590ccacd1483fcf084beb2b56f5573ca0584e421b73b0e9f1",
-    "native/src/screens/TrackCaloriesScreen.tsx": "ee55f14e5b46d23dbb972bc4dbf6e43518fa99dc4a821185f2f4395cf7f4b1a9",
+    "native/src/screens/TrackCaloriesScreen.tsx": "b50341f9aeef4aac149dc1fc25317722f5e98427a4050f828ff80ee37f66d89e",
     "native/src/screens/WaterIntakeScreen.tsx": "027fedc4368d04533a3714995fbfbb1d0cfec635ebad670c9eb63594e0da801a",
     "native/src/state/AppModeContext.tsx": "3f58348d79e2e1da643ea3521b028cd653942b2d19e3bd8774b333107641301c",
     "native/src/ui/EntryActionsMenu.tsx": "b6d936d3dd6e87c63eb26de86a1987879c0dd361c2e81401fa92e481b50d5bad",
