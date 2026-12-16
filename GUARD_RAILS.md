@@ -1,3 +1,7 @@
+## Food Diary deletion · HEL-576 · 17 December 2026
+
+A phone can send both delete requests for one action. Never expand the second request into a name search after the selected record is gone. Keep unrelated meals, deliberate copies, linked drinks, other accounts and their photos intact. Update the saved diary together with its matching entries. Run node scripts/food-delete-safety-check.cjs and node scripts/drink-entry-verification.cjs. Earlier live version 7176b5ae on 16 December 2026.
+
 ## Photo ingredient and calorie accuracy, 12 December 2026
 A bun alone must never add meat or toppings. Preserve recorded zero calories. Only derive a missing estimate from complete known macros. Reject incomplete photo items before charging and never invent a split of total calories. Keep matched database foods during light meal checks. Run check:food-photo-model and check:food-provenance. Previous stable release ba670856, 27 November 2026.
 
