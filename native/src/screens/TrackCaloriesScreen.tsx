@@ -1878,6 +1878,7 @@ export function TrackCaloriesScreen() {
   const [favoriteEditMissingReportError, setFavoriteEditMissingReportError] = useState('')
   const [favoriteRenameItem, setFavoriteRenameItem] = useState<FavoritesListItem | null>(null)
   const [favoriteRenameValue, setFavoriteRenameValue] = useState('')
+  const [photoNotice, setPhotoNotice] = useState('')
   const [mealBuilderOpen, setMealBuilderOpen] = useState(false)
   const [mealRecipe, setMealRecipe] = useState<ImportedRecipe | null>(null)
   const [recipeServingsEaten, setRecipeServingsEaten] = useState('')
@@ -3727,6 +3728,7 @@ export function TrackCaloriesScreen() {
     setFavoriteAdjustItems([])
     setFavoriteRenameItem(null)
     setFavoriteRenameValue('')
+    setPhotoNotice('')
     setFavoriteEditItem(item)
     const recipeNutrition = item.entry?.raw?.nutrients || item.entry?.raw?.nutrition || item.favorite?.raw?.nutrients || item.favorite?.raw?.nutrition || {}
     const recipe = recipeNutrition.__importRecipe || (recipeNutrition.__aiRecipe ? {
@@ -3816,7 +3818,7 @@ export function TrackCaloriesScreen() {
 
   const openNativeMealBuilder = (
     meal: string,
-    prefill?: { recommendation?: RecommendedMeal; name?: string; ingredients?: string[]; items?: FavoriteAdjustItem[]; steps?: string[]; servings?: number | null },
+    prefill?: { photoNotice?: string; recommendation?: RecommendedMeal; name?: string; ingredients?: string[]; items?: FavoriteAdjustItem[]; steps?: string[]; servings?: number | null },
   ) => {
     if (prefill?.ingredients?.length && !prefill?.items?.length) {
       openNativeImportRecipe(meal)
@@ -3824,6 +3826,7 @@ export function TrackCaloriesScreen() {
       return
     }
     setSaveRecipeCopy(false)
+    setPhotoNotice(prefill?.photoNotice || '')
     const prefillItems = prefill?.items || []
     const suggestion = prefill?.recommendation
     const yieldCount = suggestion?.recipe?.servings || 1
@@ -3878,9 +3881,9 @@ export function TrackCaloriesScreen() {
       closeAllAddMenus()
       openNativeMealBuilder(meal, {
         name: suggestMealName(items),
+        photoNotice: `Review before saving\n${photoReviewNotice(payload)}`,
         items: items.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)),
       })
-      Alert.alert('Review before saving', photoReviewNotice(payload))
     })
     return () => subscription.remove()
   }, [mode, session?.token])
@@ -4679,6 +4682,14 @@ export function TrackCaloriesScreen() {
     setBarcodeCode('')
   }
 
+  const showAddedPhotoNotice = (data: any) => {
+    const notice = photoReviewNotice(data)
+    setPhotoNotice(previous => previous.includes(notice) ? previous : [
+      previous || 'Review before saving', notice,
+    ].join('\n'))
+    favoriteEditScrollRef.current?.scrollTo({ y: 0, animated: true })
+  }
+
   const createFromImageForFavoriteEditor = async (modeValue: 'camera' | 'library') => {
     if (!session?.token) return
 
@@ -4738,7 +4749,7 @@ export function TrackCaloriesScreen() {
       const foundItems = Array.isArray(data?.items) ? data.items.filter(isUsableAnalyzedFood) : []
       if (foundItems.length > 0) {
         appendItemsToFavoriteEditor(foundItems.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)))
-        Alert.alert('Review photo estimate', photoReviewNotice(data))
+        showAddedPhotoNotice(data)
         return
       }
 
@@ -4760,6 +4771,7 @@ export function TrackCaloriesScreen() {
           sugar_g: readOptionalNutrient(summary, ['sugar', 'sugar_g']),
         }),
       ])
+      showAddedPhotoNotice(data)
     } catch {
       Alert.alert('Analysis failed', 'Could not analyze this image.')
     } finally {
@@ -5229,9 +5241,9 @@ export function TrackCaloriesScreen() {
       }
       openNativeMealBuilder(meal, {
         name: suggestMealName(reviewItems),
+        photoNotice: `Review before saving\n${photoReviewNotice(data)}`,
         items: reviewItems.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)),
       })
-      Alert.alert('Review before saving', photoReviewNotice(data))
 
     } catch {
       setAnalysingPhoto(null)
@@ -7883,6 +7895,11 @@ export function TrackCaloriesScreen() {
           </View>
 
           <ScrollView ref={favoriteEditScrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 16 }}>
+              {photoNotice ? (
+                <View style={{ backgroundColor: '#edf8f0', padding: 14, borderRadius: 12 }}>
+                  <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.text, lineHeight: 21 }}>{photoNotice}</Text>
+                </View>
+              ) : null}
               {mealRecipe && (
                 <View style={{ backgroundColor: '#edf8f0', padding: 16, borderRadius: 12, gap: 8 }}>
                   <Text style={modalTitle}>{mealRecipe.title}</Text>
