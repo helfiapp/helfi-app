@@ -1,4 +1,5 @@
 'use client'
+import { takeFoodPhoto } from '@/lib/food-photo-handoff'
 import foodDesign from './food-design.module.css'
 import { saveFoodFavorites } from '@/lib/food/save-favorites'
 import { incompleteNutrition } from '@/native/src/lib/incompleteNutrition'
@@ -3868,6 +3869,12 @@ export default function FoodDiary() {
     setPhotoOptionsPosition(null)
     setPendingPhotoPicker(false)
 
+    if (open === 'photo') {
+      const file = takeFoodPhoto(params.get('photoId'))
+      setAnalysisMode('meal')
+      if (file) void loadDiaryPhoto(file)
+      else showQuickToast('Please choose the food photo again.')
+    }
     if (open === 'barcode') {
       barcodeReplaceTargetRef.current = null
       barcodeActionRef.current = 'diary'
@@ -3886,6 +3893,7 @@ export default function FoodDiary() {
     try {
       const url = new URL(window.location.href)
       url.searchParams.delete('open')
+      url.searchParams.delete('photoId')
       window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
     } catch {}
   }, [isAnalysisRoute, pathname])
@@ -10968,6 +10976,10 @@ const applyStructuredItems = (
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    if (file) return loadDiaryPhoto(file)
+  }
+
+  const loadDiaryPhoto = async (file: File) => {
     if (file) {
       const shouldAutoAnalyze = autoAnalyzeLabelPhoto && Boolean(barcodeLabelFlow?.barcode);
       const preserveLabelDetail = shouldAutoAnalyze || analysisMode === 'packaged';
