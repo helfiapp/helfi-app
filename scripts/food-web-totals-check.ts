@@ -12,7 +12,7 @@ function visit(node: ts.Node) {
   ts.forEachChild(node, visit)
 }
 visit(source)
-const context: any = { foodNumberOrNull }
+const context: any = { foodNumberOrNull, ...require('../lib/food/nutrient-values') }
 vm.createContext(context)
 vm.runInContext(ts.transpileModule(declarations.join('\n')+'\nthis.recalculateNutritionFromItems = recalculateNutritionFromItems;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
 const totals = context.recalculateNutritionFromItems([{ calories: 0, protein_g: 1, carbs_g: 0, fat_g: 0, servings: 2 }])

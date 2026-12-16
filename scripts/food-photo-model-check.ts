@@ -41,7 +41,7 @@ async function main() {
   // Execute the actual route adapter, rather than a copy of its routing logic.
   const routeText = fs.readFileSync('app/api/analyze-food/route.ts', 'utf8')
   const ast = ts.createSourceFile('route.ts', routeText, ts.ScriptTarget.Latest, true)
-  const coverageHelpers = new Set(['normalizeComponentName', 'cleanComponentLabel', 'normalizeComponentList', 'extractComponentsFromDelimitedText', 'extractComponentsFromAnalysis', 'itemsCoverComponentList',
+  const coverageHelpers = new Set(['orderedPhotoComponents', 'buildComponentBoundSchema', 'normalizeComponentName', 'cleanComponentLabel', 'normalizeComponentList', 'extractComponentsFromDelimitedText', 'extractComponentsFromAnalysis', 'itemsCoverComponentList',
     'hasCardReadyNutrition', 'itemsCanCreateCards', 'looksLikeSingleGenericItem', 'looksLikeMultiIngredientSummary',
     'harmonizeDiscretePortionItems', 'extractExplicitPieceCount', 'replaceWordNumbers', 'stripWeightPhrases', 'DISCRETE_PIECE_KEYWORDS', 'hasWeightUnitText', 'computeTotalsFromItems', 'sanitizeStructuredItems', 'looksLikeNonFoodArtifact', 'deriveCaloriesFromMacros'])
   const coverageDeclarations: string[] = []
@@ -59,13 +59,36 @@ async function main() {
   assert.equal(coverageDeclarations.length, coverageHelpers.size)
   const coverageContext: any = { foodNumberOrNull, hasCoreFoodNutrition, console: { error: () => {} }, NextResponse: { json: (body: any, options: any) => ({ ...body, status: options.status }) } }
   vm.createContext(coverageContext)
-  vm.runInContext(ts.transpileModule(coverageDeclarations.join('\n') + '\nthis.extract = extractComponentsFromAnalysis; this.normalize = normalizeComponentList; this.covers = itemsCoverComponentList;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, coverageContext)
+  vm.runInContext(ts.transpileModule(coverageDeclarations.join('\n') + '\nthis.extract = extractComponentsFromAnalysis; this.normalize = normalizeComponentList; this.covers = itemsCoverComponentList; this.order = orderedPhotoComponents; this.schema = buildComponentBoundSchema;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, coverageContext)
   // Exact preserved description from the signed Android failure. The model
   // saw almonds but newline collapse removed them from the coverage check.
   const capturedAnalysis = 'The plate contains a whole red apple, raw spinach leaves, and almonds, with no visible sauce or drink. Portions and nutrition are photo-based estimates.\n\nComponents: Red apple, Raw spinach, Almonds\nCalories: 101, Protein: 1.4g, Carbs: 26.1g, Fat: 0.4g, Fibre: 5g, Sugar: 18.8g'
   for (const analysis of [capturedAnalysis, capturedAnalysis.replace(/\n/g, '\r\n'), capturedAnalysis.replace('Components:', 'Ingredients list:')]) {
     assert.deepEqual(Array.from(coverageContext.normalize(coverageContext.extract(analysis))), ['Red apple', 'Raw spinach', 'Almonds'], 'the final visible ingredient must survive the following nutrient summary')
   }
+  // Six repaired components, the shape of the December dinner failure.
+  // The old adapter discarded the exact label and compared a shorter name
+  // plus its portion to the original label, which caused another paid stage.
+  const dinner = ['Grilled chicken breast', 'Steamed brown rice', 'Leaf salad', 'Tomato wedges', 'Cucumber slices', 'Salad dressing']
+  const bound = dinner.map((component, i) => ({ component, serving_size: '35 g', calories: 10 + i,
+    protein_g: 1, carbs_g: 1, fat_g: 1, servings: 1, fiber_g: null, sugar_g: 0 }))
+  const schema = coverageContext.schema(dinner).schema.properties.items
+  assert.equal(schema.minItems, dinner.length)
+  assert.equal(schema.maxItems, dinner.length)
+  assert.equal(schema.items.properties.name, undefined)
+  const ordered = coverageContext.order([...bound].reverse(), dinner)
+  assert.deepEqual(Array.from(ordered, (item: any) => item.name), dinner)
+  assert.equal(ordered[4].calories, 14)
+  assert.equal(ordered[4].fiber_g, null)
+  assert.equal(ordered[4].sugar_g, 0)
+  assert.equal(coverageContext.covers(ordered, dinner), true)
+  assert.equal(coverageContext.order(bound.slice(1), dinner).length, 0)
+  assert.equal(coverageContext.order([bound[2], ...bound.slice(1)], dinner).length, 0)
+  assert.equal(coverageContext.covers([{name:'Eggplant'}], ['Egg']), false)
+  assert.equal(coverageContext.covers([{name:'Brown rice'}, {name:'Sauce'}], ['Rice','Brown rice']), false)
+  assert.equal(coverageContext.covers([{name:'Brown rice'}, {name:'Rice'}], ['Rice','Brown rice']), true)
+  assert.equal(coverageContext.covers([{name:'Rice', serving_size:'with chicken'}], ['Chicken']), false)
+  console.log('PASS: six bound foods retain their names and portions, duplicate and missing cards cannot pass.')
   const reportedItems = [{ name: 'Red apple', serving_size: '1 medium apple (180 g)', calories: 94 }, { name: 'Raw spinach', serving_size: '1 handful (30 g)', calories: 7 }]
   const components = coverageContext.normalize(coverageContext.extract(capturedAnalysis))
   assert.equal(coverageContext.covers(reportedItems, components), false, 'card-ready partial nutrition is not complete ingredient coverage')

@@ -756,7 +756,6 @@ const buildComponentBoundSchema = (components: string[]) => ({
           additionalProperties: false,
           required: [
             'component',
-            'name',
             'brand',
             'serving_size',
             'servings',
@@ -770,7 +769,6 @@ const buildComponentBoundSchema = (components: string[]) => ({
           ],
           properties: {
             component: { type: 'string', enum: components },
-            name: { type: 'string' },
             brand: { type: ['string', 'null'] },
             serving_size: { type: 'string' },
             servings: { type: 'number' },
@@ -2091,17 +2089,49 @@ const sanitizeStructuredItems = (items: any[], preserveUnknownNutrients = false)
   return deduped.length > 10 ? deduped.slice(0, 10) : deduped;
 };
 
+// A repair is already bound by the model to the complete component label.
+// Avoid a second free-text name (often shortened) contradicting that label.
+// Never reuse a card for two components or manufacture missing nutrition.
+const orderedPhotoComponents = (items: any[], components: string[]): any[] => {
+  if (items.length !== components.length) return [];
+  const remaining = new Map<string, any>();
+  for (const item of items) {
+    const key = normalizeComponentName(item?.component || item?.name);
+    if (!key || remaining.has(key)) return [];
+    remaining.set(key, item);
+  }
+  const ordered: any[] = [];
+  for (const label of components) {
+    const key = normalizeComponentName(label);
+    const item = remaining.get(key);
+    if (!item) return [];
+    remaining.delete(key);
+    const { component, ...card } = item;
+    ordered.push({ ...card, name: label });
+  }
+  return ordered;
+};
+
 const itemsCoverComponentList = (items: any[] | null | undefined, components: string[]): boolean => {
   if (!Array.isArray(components) || components.length === 0) return true;
-  if (!Array.isArray(items) || items.length === 0) return false;
-  const normalizedComponents = components.map((c) => normalizeComponentName(c)).filter(Boolean);
-  if (normalizedComponents.length === 0) return true;
-  const labels = items.map((item: any) =>
-    normalizeComponentName(`${item?.name || ''} ${item?.serving_size || ''}`),
-  );
-  return normalizedComponents.every((comp) =>
-    labels.some((label) => label.includes(comp) || comp.includes(label)),
-  );
+  if (!Array.isArray(items) || items.length < components.length) return false;
+  // Match whole words in food names. A portion description is not another
+  // ingredient, and one "brown rice" card cannot also cover "rice".
+  const names = items.map(item => normalizeComponentName(item?.name));
+  const required = components.map(normalizeComponentName);
+  const assigned = new Map<number, number>();
+  const match = (i: number, visited: Set<number>): boolean => {
+    const label = required[i];
+    return !!label && names.some((name, index) => {
+      if (!name || visited.has(index) || !(` ${name} `).includes(` ${label} `)) return false;
+      visited.add(index);
+      const prior = assigned.get(index);
+      if (prior !== undefined && !match(prior, visited)) return false;
+      assigned.set(index, i);
+      return true;
+    });
+  };
+  return required.every((_, i) => match(i, new Set()));
 };
 
 const itemsAreUsable = (
@@ -3165,8 +3195,6 @@ CRITICAL REQUIREMENTS:
       );
     }
 
-    console.log('✅ Analysis received:', analysis.substring(0, 200) + '...');
-    console.log('✅ Analysis received:', analysis.substring(0, 200) + '...');
 
     // Server-side safeguard: ensure nutrition line is present so frontend cards render reliably
     const hasCalories = /calories\s*[:\-]?\s*\d+/i.test(analysis);
@@ -3240,7 +3268,10 @@ CRITICAL REQUIREMENTS:
 
       analysisTextForFollowUp = resp.analysis || analysis;
       listedComponents = extractComponentsFromAnalysis(analysisTextForFollowUp);
-      analysisComponents = extractComponentsFromDelimitedText(analysisTextForFollowUp);
+      // The introductory uncertainty sentence is not an ingredient list.
+      analysisComponents = useFoodPhotoModel && listedComponents.length > 0
+        ? listedComponents
+        : extractComponentsFromDelimitedText(analysisTextForFollowUp);
       if (listedComponents.length === 0 && analysisComponents.length > 0) {
         listedComponents = analysisComponents;
       }
@@ -3248,7 +3279,7 @@ CRITICAL REQUIREMENTS:
       analysisComponents = normalizeComponentList(analysisComponents);
       const feedbackComponents = normalizeComponentList(feedbackItems);
       if (feedbackComponents.length > 0) {
-        listedComponents = normalizeComponentList([...listedComponents, ...feedbackComponents]);
+        listedComponents = dedupeComponentList(normalizeComponentList([...listedComponents, ...feedbackComponents]));
         analysisComponents = normalizeComponentList([...analysisComponents, ...feedbackComponents]);
       }
       if (
@@ -3433,14 +3464,15 @@ CRITICAL REQUIREMENTS:
         resp.items.length === 0 ||
         looksLikeSingleGenericItem(resp.items) ||
         looksLikeMultiIngredientSummary(resp.items) ||
-        resp.items.length < listedComponents.length;
+        resp.items.length < listedComponents.length ||
+        !itemsCoverComponentList(resp.items, listedComponents);
       if (needsComponentBound) {
         try {
           console.warn('⚠️ Analyzer: running component-bound vision follow-up.');
           const componentBoundPrompt =
             'Return JSON only. Use the component list and output exactly one item per component.\n' +
             'You must include ALL components and no extras.\n' +
-            'Each item name must be the plain ingredient name for that component.\n' +
+            'Copy the component label exactly. Give nutrition for that portion once, servings 1.\n' +
             '- Do NOT default every item to "100 g". Use realistic, different portions based on the photo.\n' +
             '- Prefer household measures with optional grams in parentheses (e.g., "1 fillet (150 g)", "3/4 cup cooked rice (150 g)", "1/4 avocado (50 g)", "1/3 cup cucumber slices (40 g)").\n' +
             '- If you cannot estimate grams, use a household portion without grams (e.g., "1 fillet", "1/2 cup").\n' +
@@ -3490,24 +3522,7 @@ CRITICAL REQUIREMENTS:
             if (parsed) {
               const items = Array.isArray((parsed as any).items) ? (parsed as any).items : [];
               const total = typeof (parsed as any).total === 'object' ? (parsed as any).total : null;
-              const normalizedComponents = listedComponents.map((c) => normalizeComponentName(c));
-              const itemsByComponent = items.filter((item: any) => {
-                const key = normalizeComponentName(item?.component || item?.name || '');
-                return key && normalizedComponents.includes(key);
-              });
-              const orderedItems = normalizedComponents
-                .map((comp, idx) => {
-                  const item = itemsByComponent.find(
-                    (candidate: any) =>
-                      normalizeComponentName(candidate?.component || candidate?.name || '') === comp,
-                  );
-                  if (!item) return null;
-                  const next = { ...item };
-                  delete (next as any).component;
-                  if (!next.name) next.name = listedComponents[idx];
-                  return next;
-                })
-                .filter(Boolean) as any[];
+              const orderedItems = orderedPhotoComponents(items, listedComponents);
 
               const requireMultiple = listedComponents.length > 1;
               if (orderedItems.length === listedComponents.length && !itemsResultIsInvalid(orderedItems, requireMultiple)) {
@@ -3973,23 +3988,7 @@ CRITICAL REQUIREMENTS:
               !Array.isArray(parsed) && typeof (parsed as any).total === 'object'
                 ? (parsed as any).total
                 : null;
-            const normalizedComponents = forcedComponents.map((c) => normalizeComponentName(c));
-            const itemsByComponent = items.filter((item: any) => {
-              const key = normalizeComponentName(item?.component || item?.name || '');
-              return key && normalizedComponents.includes(key);
-            });
-            const orderedItems = normalizedComponents
-              .map((comp, idx) => {
-                const item = itemsByComponent.find(
-                  (candidate: any) => normalizeComponentName(candidate?.component || candidate?.name || '') === comp,
-                );
-                if (!item) return null;
-                const next = { ...item };
-                delete (next as any).component;
-                if (!next.name) next.name = forcedComponents[idx];
-                return next;
-              })
-              .filter(Boolean) as any[];
+            const orderedItems = orderedPhotoComponents(items, forcedComponents);
             if (
               orderedItems.length === forcedComponents.length &&
               !itemsResultIsInvalid(orderedItems, true)
@@ -4435,7 +4434,7 @@ CRITICAL REQUIREMENTS:
           '- Do not return one summary card for a bowl, plate, platter, meal, salad, sandwich, or dish.\n' +
           '- Every item must have a clear name, serving_size, and numeric calories, protein_g, carbs_g, and fat_g.\n' +
           '- Use realistic visible portions. If uncertain, set isGuess true, but still provide conservative nutrition numbers.\n' +
-          '- Include small visible components like egg, tofu/chicken, corn, edamame, cucumber, cabbage, tomato, avocado, sauce, or dressing.\n' +
+          (listedComponents.length ? 'Use one card per component, copying these names exactly: ' + JSON.stringify(listedComponents) + '\n' : '') +
           '\nEarlier analysis text:\n' +
           (analysisTextForFollowUp || resp.analysis || '');
         const repair = await runOpenAICompletion({

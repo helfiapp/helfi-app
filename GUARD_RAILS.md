@@ -1,3 +1,7 @@
+## Food photo completion · HEL-576 · 17 December 2026
+
+A component-bound repair uses one exact model-supplied label per item. Do not compare a shortened second name plus portion against that label. Require distinct, complete cards before settlement. The standalone Add by photo picker must use the diary review, never save on a direct response or treat a pending request as an empty plate. Preserve small foods, genuine zeroes and warnings on both phone platforms. Check node scripts/food-photo-entry-check.cjs and the photo model, request, job, provenance and native save tests. Previous web baseline 7176b5ae on 16 December 2026.
+
 ## Food Diary deletion · HEL-576 · 17 December 2026
 
 A phone can send both delete requests for one action. Never expand the second request into a name search after the selected record is gone. Keep unrelated meals, deliberate copies, linked drinks, other accounts and their photos intact. Update the saved diary together with its matching entries. Run node scripts/food-delete-safety-check.cjs and node scripts/drink-entry-verification.cjs. Earlier live version 7176b5ae on 16 December 2026.

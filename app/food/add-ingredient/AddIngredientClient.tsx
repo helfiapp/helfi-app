@@ -1,5 +1,6 @@
 'use client'
 
+import { stageFoodPhoto } from '@/lib/food-photo-handoff'
 import foodDesign from '../food-design.module.css'
 import { isFoodIdentityCompatible } from '@/native/src/lib/foodIdentity'
 
@@ -1034,8 +1035,6 @@ export default function AddIngredientClient() {
   const [error, setError] = useState<string | null>(null)
   const [results, setResults] = useState<NormalizedFoodItem[]>([])
   const [brandSuggestions, setBrandSuggestions] = useState<NormalizedFoodItem[]>([])
-  const [photoLoading, setPhotoLoading] = useState(false)
-  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null)
   const [adjustItem, setAdjustItem] = useState<NormalizedFoodItem | null>(null)
   const [adjustAmountInput, setAdjustAmountInput] = useState<string>('1')
   const [adjustUnit, setAdjustUnit] = useState<MeasurementUnit>('g')
@@ -1095,14 +1094,6 @@ export default function AddIngredientClient() {
     }
     return { title: name, showBrandSuffix: true }
   }
-
-  useEffect(() => {
-    return () => {
-      try {
-        if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl)
-      } catch {}
-    }
-  }, [photoPreviewUrl])
 
   useEffect(() => {
     brandSuggestionsRef.current = brandSuggestions
@@ -1887,100 +1878,20 @@ export default function AddIngredientClient() {
     await openAdjustModalForItem(r)
   }
 
-  const addByPhoto = async (file: File) => {
+  const addByPhoto = (file: File) => {
     if (!file) return
     setError(null)
     triggerHaptic(10)
-    setPhotoLoading(true)
-    try {
-      try {
-        if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl)
-      } catch {}
-      try {
-        setPhotoPreviewUrl(URL.createObjectURL(file))
-      } catch {}
-    } catch {}
-    try {
-      const fd = new FormData()
-      fd.append('image', file)
-      fd.append('analysisMode', 'meal')
-      const res = await fetch('/api/analyze-food', { method: 'POST', body: fd })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        const msg =
-          typeof data?.message === 'string'
-            ? data.message
-            : typeof data?.error === 'string'
-            ? data.error
-            : 'Photo estimate failed. Please try again.'
-        setError(msg)
-        return
-      }
-
-      const items = Array.isArray(data?.items) ? data.items : []
-      const total = data?.total || data?.nutrition || null
-
-      if (!items.length) {
-        setError('No ingredients were detected from that photo. Try a clearer photo or use search.')
-        return
-      }
-
-      let finalItems = items
-      let finalTotal = total
-      if (drinkOverride && items.length === 1) {
-        const scaled = applyDrinkAmountOverrideToItem(items[0], drinkOverride)
-        if (scaled !== items[0]) {
-          finalItems = [scaled]
-          finalTotal = buildTotalsFromItem(scaled)
-        }
-      }
-
-      const createdAtIso = alignTimestampToLocalDate(new Date().toISOString(), selectedDate)
-      const title = buildDefaultMealName(finalItems.map((it: any) => it?.name || it?.food || 'Food'))
-
-      const nutrition = {
-        calories: Math.round(Number(finalTotal?.calories || 0)),
-        protein: round3(Number(finalTotal?.protein ?? finalTotal?.protein_g ?? 0)),
-        carbs: round3(Number(finalTotal?.carbs ?? finalTotal?.carbs_g ?? 0)),
-        fat: round3(Number(finalTotal?.fat ?? finalTotal?.fat_g ?? 0)),
-        fiber: round3(Number(finalTotal?.fiber ?? finalTotal?.fiber_g ?? 0)),
-        sugar: round3(Number(finalTotal?.sugar ?? finalTotal?.sugar_g ?? 0)),
-        ...(drinkMeta ? drinkMeta : {}),
-      }
-
-      const payload = {
-        description: title,
-        nutrition,
-        imageUrl: null,
-        items: finalItems,
-        localDate: selectedDate,
-        meal: category,
-        category,
-        createdAt: createdAtIso,
-      }
-
-      const created = await addFoodEntry(payload)
-      try {
-        const createdId = typeof created?.id === 'string' ? created.id : null
-        if (createdId) {
-          sessionStorage.setItem(
-            'foodDiary:scrollToEntry',
-            JSON.stringify({ dbId: createdId, localDate: selectedDate, category }),
-          )
-        }
-      } catch {}
-      try {
-        window.dispatchEvent(new Event('credits:refresh'))
-      } catch {}
-      returnToDiaryAfterSave()
-    } catch (e: any) {
-      setError(e?.message || 'Photo estimate failed. Please try again.')
-    } finally {
-      setPhotoLoading(false)
-      try {
-        if (photoInputRef.current) photoInputRef.current.value = ''
-      } catch {}
+    const params = new URLSearchParams({
+      open: 'photo', date: selectedDate, category, photoId: stageFoodPhoto(file),
+    })
+    for (const key of ['drinkType', 'drinkAmount', 'drinkUnit', 'waterLogId',
+      'drinkSweetener', 'drinkSweetenerGrams', 'drinkSweetenerAmount', 'drinkSweetenerUnit']) {
+      const value = searchParams.get(key)
+      if (value) params.set(key, value)
     }
+    if (photoInputRef.current) photoInputRef.current.value = ''
+    router.push(`/food?${params.toString()}`)
   }
 
   const headerSubtitle = useMemo(() => `Add to ${categoryLabel}`, [categoryLabel])
@@ -2110,21 +2021,13 @@ export default function AddIngredientClient() {
               <UsageMeter inline={true} feature="foodAnalysis" />
             </div>
 
-            {photoPreviewUrl && (
-              <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photoPreviewUrl} alt="Selected food photo" className="w-full max-h-64 object-cover" />
-              </div>
-            )}
-
             <div>
               <button
                 type="button"
-                disabled={photoLoading}
                 onClick={() => photoInputRef.current?.click()}
                 className="min-h-11 w-full min-w-0 rounded-sm border border-gray-300 bg-white px-2 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
               >
-                {photoLoading ? 'Analyzing…' : 'Add by photo'}
+                Add by photo
               </button>
             </div>
 

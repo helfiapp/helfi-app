@@ -5211,6 +5211,7 @@ export default function MealBuilderClient() {
     if (!file) return
     setError(null)
     setPhotoLoading(true)
+    let added = false
     try {
       triggerHaptic(10)
       try {
@@ -5223,6 +5224,9 @@ export default function MealBuilderClient() {
       fd.append('image', file)
       // Use the existing Food image analyzer. This can return multiple ingredients.
       fd.append('analysisMode', 'meal')
+      fd.append('forceFresh', '1')
+      fd.append('returnItems', 'true')
+      fd.append('multi', 'true')
       const res = await requestFoodAnalysis('/api/analyze-food', { method: 'POST', body: fd })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -5240,7 +5244,11 @@ export default function MealBuilderClient() {
         setError('No ingredients were detected from that photo. Try a clearer photo or use search/barcode.')
         return
       }
+      const notices = [data.healthWarning, data.alternatives, data.dietWarning, data.dietAlternatives]
+        .filter(value => typeof value === 'string' && value.trim())
+      if (notices.length) window.alert(notices.join('\n\n'))
       addItemsFromAi(detected)
+      added = true
       setMealName((current) => suggestMealName(detected, current))
       try {
         window.dispatchEvent(new Event('credits:refresh'))
@@ -5248,6 +5256,7 @@ export default function MealBuilderClient() {
     } catch {
       setError('Photo estimate failed. Please try again.')
     } finally {
+      if (!added) setPhotoPreviewUrl(null)
       setPhotoLoading(false)
       try {
         if (photoInputRef.current) photoInputRef.current.value = ''
