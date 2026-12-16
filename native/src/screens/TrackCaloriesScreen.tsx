@@ -2,7 +2,7 @@ import { incompleteNutrition } from '../lib/incompleteNutrition'
 import { computeRecommendedTotals, recommendationNutritionError } from '../lib/recommendedNutrition'
 import { NutrientCards } from '../components/NutrientCards'
 import { requestFoodAnalysis } from '../lib/foodAnalysisRequest'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
@@ -1693,6 +1693,21 @@ function buildFavoriteShareText(item: FavoritesListItem, adjustItems?: FavoriteA
   return lines.join('\n').trim()
 }
 
+// Bind writes to the day and account where the action began. A delayed
+// favourite, exercise or water response must never populate a different day.
+function useDiaryDayValue<T>(scope: { current: number }, initial: T) {
+  const [state, setState] = useState({ scope, value: initial })
+  if (scope !== state.scope) setState({ scope, value: initial })
+  const update = useCallback((change: React.SetStateAction<T>) => {
+    setState(previous => {
+      if (previous.scope !== scope) return previous
+      const value = typeof change === 'function' ? (change as (old: T) => T)(previous.value) : change
+      return { scope, value }
+    })
+  }, [scope])
+  return [state.scope === scope ? state.value : initial, update] as const
+}
+
 export function TrackCaloriesScreen() {
   const healthSync = useAppleHealthSync()
   const navigation = useNavigation<any>()
@@ -1717,17 +1732,25 @@ export function TrackCaloriesScreen() {
   const summarySwipeStartRef = useRef<{ x: number; y: number } | null>(null)
   const entrySwipeMetaRef = useRef<Record<string, { startX: number; startY: number; swiping: boolean; hasMoved: boolean }>>({})
   const entrySwipeBlockPressRef = useRef<Record<string, boolean>>({})
-  const loadRequestIdRef = useRef(0)
+  const loadRequestIdRef = useMemo(() => ({ current: 0 }), [mode, session?.user?.id, selectedDate])
+  useLayoutEffect(() => {
+    if (loadRequestIdRef.current < 0) loadRequestIdRef.current = 0
+    return () => { loadRequestIdRef.current = -1 }
+  }, [loadRequestIdRef])
   const healthExerciseRevisionRef = useRef(0)
   const ingredientSearchRequestIdRef = useRef(0)
 
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useDiaryDayValue(loadRequestIdRef, true)
+  const [dayStatus, setDayStatus] = useDiaryDayValue<'loading' | 'ready' | 'failed' | 'stale'>(loadRequestIdRef, 'loading')
+  const onDayResult = useCallback((ok: boolean) => {
+    setDayStatus(previous => ok ? 'ready' : previous === 'ready' || previous === 'stale' ? 'stale' : 'failed')
+  }, [setDayStatus])
   const [saving, setSaving] = useState(false)
   const [analysingPhoto, setAnalysingPhoto] = useState<string | null>(null)
-  const [entries, setEntries] = useState<FoodEntry[]>([])
-  const [waterEntries, setWaterEntries] = useState<WaterEntry[]>([])
-  const [exerciseEntries, setExerciseEntries] = useState<ExerciseEntry[]>([])
-  const [exerciseCalories, setExerciseCalories] = useState(0)
+  const [entries, setEntries] = useDiaryDayValue<FoodEntry[]>(loadRequestIdRef, [])
+  const [waterEntries, setWaterEntries] = useDiaryDayValue<WaterEntry[]>(loadRequestIdRef, [])
+  const [exerciseEntries, setExerciseEntries] = useDiaryDayValue<ExerciseEntry[]>(loadRequestIdRef, [])
+  const [exerciseCalories, setExerciseCalories] = useDiaryDayValue(loadRequestIdRef, 0)
   const [creditsRemaining, setCreditsRemaining] = useState<number | null>(null)
   const [creditsPercentUsed, setCreditsPercentUsed] = useState(0)
   const creditReadGuardRef = useRef(createVoiceActionReadGuard())
@@ -1829,6 +1852,13 @@ export function TrackCaloriesScreen() {
   const favoriteEditScrollRef = useRef<ScrollView | null>(null)
   const favoriteEditSearchTopRef = useRef(0)
   const [favoriteEditSearchResults, setFavoriteEditSearchResults] = useState<SearchFoodItem[]>([])
+  const editorSearchId = useRef(0)
+  const resetEditorSearch = () => {
+    editorSearchId.current++
+    setFavoriteEditSearchLoading(false)
+    setFavoriteEditSearchResults([])
+    setFavoriteEditSearchError('')
+  }
   const [favoriteEditSearchLoading, setFavoriteEditSearchLoading] = useState(false)
   const [favoriteEditSearchError, setFavoriteEditSearchError] = useState('')
   const [favoriteEditPortionControlEnabled, setFavoriteEditPortionControlEnabled] = useState(false)
@@ -1848,6 +1878,7 @@ export function TrackCaloriesScreen() {
   const [favoriteEditMissingReportError, setFavoriteEditMissingReportError] = useState('')
   const [favoriteRenameItem, setFavoriteRenameItem] = useState<FavoritesListItem | null>(null)
   const [favoriteRenameValue, setFavoriteRenameValue] = useState('')
+  const [photoNotice, setPhotoNotice] = useState('')
   const [mealBuilderOpen, setMealBuilderOpen] = useState(false)
   const [mealRecipe, setMealRecipe] = useState<ImportedRecipe | null>(null)
   const [recipeServingsEaten, setRecipeServingsEaten] = useState('')
@@ -1897,6 +1928,7 @@ export function TrackCaloriesScreen() {
   const [barcodeLabelFiber, setBarcodeLabelFiber] = useState('')
   const [barcodeLabelSugar, setBarcodeLabelSugar] = useState('')
   const barcodeScanLockRef = useRef(false)
+  const barcodeRequestRef = useRef<{ cancelled: boolean } | null>(null)
 
   const [recommendedOpen, setRecommendedOpen] = useState(false)
   const [recommendedLoading, setRecommendedLoading] = useState(false)
@@ -2104,6 +2136,7 @@ export function TrackCaloriesScreen() {
   }, [totals.fat, totals.healthyFat, totals.satFat])
 
   const usedKcal = useMemo(() => {
+    if (dayStatus === 'failed' || dayStatus === 'loading') return null
     if (Number.isFinite(totals.calories) && totals.calories > 0) {
       return Math.max(0, Math.round(totals.calories))
     }
@@ -2113,14 +2146,14 @@ export function TrackCaloriesScreen() {
       return Math.max(0, Math.round(macroCalories))
     }
     return Math.max(0, Math.round(totals.calories))
-  }, [totals.calories, totals.carbs, totals.fat, totals.protein])
+  }, [dayStatus, totals.calories, totals.carbs, totals.fat, totals.protein])
 
   const dailyAllowanceKcal = useMemo(() => {
     return dailyTargets.calories == null ? null : Math.max(0, Math.round(dailyTargets.calories + Math.max(0, exerciseCalories)))
   }, [dailyTargets.calories, exerciseCalories])
 
   const remainingKcal = useMemo(() => {
-    return dailyAllowanceKcal == null ? null : Math.max(0, Math.round(dailyAllowanceKcal - usedKcal))
+    return dailyAllowanceKcal == null || usedKcal == null ? null : Math.max(0, Math.round(dailyAllowanceKcal - usedKcal))
   }, [dailyAllowanceKcal, usedKcal])
 
   const macroRows = useMemo(
@@ -2620,6 +2653,7 @@ export function TrackCaloriesScreen() {
     setFavoriteEditServingPickerItemId(null)
     setFavoriteEditServingLoadingId(null)
     setFavoriteEditSearchKind('packaged')
+    resetEditorSearch()
     setFavoriteEditSearchQuery('')
     setFavoriteEditSearchResults([])
     setFavoriteEditSearchLoading(false)
@@ -2749,7 +2783,8 @@ export function TrackCaloriesScreen() {
     } catch {}
   }, [authHeaders, exerciseCategoryFilter, exerciseTypeSearch])
 
-  const loadAll = useCallback(async (options?: { silent?: boolean }) => {
+  const loadAll = useCallback(async function loadDay(options?: { silent?: boolean; onDayResult?: (ok: boolean) => void }) {
+    if (loadRequestIdRef.current < 0) return
     if (!authHeaders || !session?.token) {
       if (!options?.silent) setLoading(false)
       return
@@ -2760,6 +2795,7 @@ export function TrackCaloriesScreen() {
     const exerciseRevision = healthExerciseRevisionRef.current
     const isCurrentRequest = () => requestId === loadRequestIdRef.current
 
+    let dayLoaded = false
     if (!silent) setLoading(true)
     try {
       const tzOffsetMin = new Date().getTimezoneOffset()
@@ -2783,41 +2819,34 @@ export function TrackCaloriesScreen() {
         headers: buildNativeAuthHeaders(session.token, { includeCookie: true }),
       })
 
+      // Attach handlers immediately so a slow or failed day request cannot
+      // leave a rejected supporting request unhandled.
+      const supporting = Promise.all([creditPromise, featureUsagePromise, userDataPromise]).catch(() => null)
       const [foodRes, waterRes, exerciseRes] = await Promise.all([foodPromise, waterPromise, exercisePromise])
-
-      const foodData: any = await foodRes.json().catch(() => ({}))
       if (!isCurrentRequest()) return
-      if (foodRes.ok) {
-        const logs = Array.isArray(foodData?.logs)
-          ? foodData.logs
-          : Array.isArray(foodData?.entries)
-            ? foodData.entries
-            : []
-        setEntries(logs.map((entry: any) => normalizeFoodApiEntry(entry)))
-      }
-
-      const waterData: any = await waterRes.json().catch(() => ({}))
-      if (!isCurrentRequest()) return
-      if (waterRes.ok) {
-        setWaterEntries(Array.isArray(waterData?.entries) ? waterData.entries : [])
-      }
-
-      const exerciseData: any = await exerciseRes.json().catch(() => ({}))
-      if (!isCurrentRequest()) return
-      if (exerciseRes.ok && exerciseRevision === healthExerciseRevisionRef.current) {
-        setExerciseEntries(Array.isArray(exerciseData?.entries) ? exerciseData.entries : [])
-        setExerciseCalories(Math.round(numberOrZero(exerciseData?.exerciseCalories)))
-      }
-
-      if (isCurrentRequest()) {
-        setLoading(false)
-      }
-
-      const [, featureUsageRes, userDataRes] = await Promise.all([
-        creditPromise,
-        featureUsagePromise,
-        userDataPromise,
+      if (!foodRes.ok || !waterRes.ok || !exerciseRes.ok) throw new Error('Diary request failed')
+      const [foodData, waterData, exerciseData] = await Promise.all([
+        foodRes.json(), waterRes.json(), exerciseRes.json(),
       ])
+      if (!isCurrentRequest()) return
+      const logs = foodData?.logs ?? foodData?.entries
+      if (!Array.isArray(logs) || !Array.isArray(waterData?.entries) || !Array.isArray(exerciseData?.entries) ||
+          (exerciseData?.date && exerciseData.date !== selectedDate)) {
+        throw new Error('Incomplete diary response')
+      }
+      // Validate the whole day before replacing any previously verified totals.
+      setEntries(logs.map((entry: any) => normalizeFoodApiEntry(entry)))
+      setWaterEntries(waterData.entries)
+      if (exerciseRevision === healthExerciseRevisionRef.current) {
+        setExerciseEntries(exerciseData.entries)
+        setExerciseCalories(Math.round(numberOrZero(exerciseData.exerciseCalories)))
+      }
+      dayLoaded = true
+      options?.onDayResult?.(true)
+      setLoading(false)
+      const extra = await supporting
+      if (!extra || !isCurrentRequest()) return
+      const [, featureUsageRes, userDataRes] = extra
 
       const featureUsageData: any = await featureUsageRes.json().catch(() => ({}))
       if (!isCurrentRequest()) return
@@ -2846,16 +2875,25 @@ export function TrackCaloriesScreen() {
       } else {
         setDailyTargets(DEFAULT_TARGETS)
       }
-    } catch (error: any) {
-      if (!silent) {
-        Alert.alert('Could not load Food Diary', error?.message || 'Please try again.')
+    } catch {
+      if (isCurrentRequest() && !dayLoaded) {
+        options?.onDayResult?.(false)
+        if (!silent || options?.onDayResult) {
+          Alert.alert('Could not refresh Food Diary', 'This day could not be checked. Any entries shown may be out of date.', [
+            { text: 'Close', style: 'cancel' },
+            { text: 'Try again', onPress: () => {
+              if (isCurrentRequest()) void loadDay({ onDayResult: options?.onDayResult })
+            } },
+          ])
+        }
       }
     } finally {
       if (requestId === loadRequestIdRef.current) {
         setLoading(false)
       }
     }
-  }, [authHeaders, selectedDate, session?.token, refreshCreditBalance])
+  }, [authHeaders, selectedDate, session?.token, refreshCreditBalance, loadRequestIdRef, setLoading,
+    setEntries, setWaterEntries, setExerciseEntries, setExerciseCalories])
 
   useEffect(() => {
     void loadFavorites()
@@ -2870,8 +2908,8 @@ export function TrackCaloriesScreen() {
 
   useFocusEffect(useCallback(() => {
     if (mode !== 'signedIn' || !session?.token) return
-    void loadAll()
-  }, [loadAll, mode, session?.token]))
+    void loadAll({ onDayResult })
+  }, [loadAll, mode, session?.token, onDayResult]))
 
   useEffect(() => {
     if (mode !== 'signedIn' || !session?.token) return
@@ -2881,10 +2919,10 @@ export function TrackCaloriesScreen() {
         setSelectedDate(changedDate)
         return
       }
-      void loadAll({ silent: true })
+      void loadAll({ silent: true, onDayResult })
     })
     return () => subscription.remove()
-  }, [loadAll, mode, selectedDate, session?.token])
+  }, [loadAll, mode, selectedDate, session?.token, onDayResult])
 
   useEffect(() => {
     if (mode !== 'signedIn' || !session?.token) return
@@ -2904,7 +2942,7 @@ export function TrackCaloriesScreen() {
       }).catch(() => {})
     })
     return () => { cancelled = true; subscription.remove() }
-  }, [mode, selectedDate, session?.token, session?.user.id])
+  }, [mode, selectedDate, session?.token, session?.user.id, setExerciseEntries, setExerciseCalories])
 
   useEffect(() => {
     if (!favoritesOpen) return
@@ -2948,6 +2986,7 @@ export function TrackCaloriesScreen() {
       imageUrl?: string | null
       createdAt?: string | null
       allowDuplicate?: boolean
+      pendingId?: string
     }) => {
       if (!authHeaders) return false
       const name = String(payload.name || '').trim()
@@ -2963,8 +3002,11 @@ export function TrackCaloriesScreen() {
       }
       const descriptionRaw = String(payload.description || '').trim()
       const description = descriptionRaw || name
-      const nutritionPayload = payload.nutrition ? { ...payload.nutrition } : totals
-      const totalPayload = payload.total ? { ...payload.total } : payload.nutrition ? { ...nutritionPayload } : totals
+      const identity = payload.allowDuplicate === true
+        ? { __allowDuplicate: true, __clientId: `copy-${Date.now()}-${Math.random().toString(36).slice(2)}` }
+        : {}
+      const nutritionPayload = { ...(payload.nutrition || totals), ...identity }
+      const totalPayload = { ...(payload.total || nutritionPayload), ...identity }
 
       const res = await fetch(`${API_BASE_URL}/api/food-log`, {
         method: 'POST',
@@ -2986,6 +3028,7 @@ export function TrackCaloriesScreen() {
       if (!res.ok) return false
       const data: any = await res.json().catch(() => ({}))
       const id = String(data?.id || '').trim()
+      if (!id || data?.success === false) return false
       const localDate = payload.localDate || selectedDate
       if (id && localDate === selectedDate) {
         const raw = {
@@ -3002,13 +3045,14 @@ export function TrackCaloriesScreen() {
           imageUrl: payload.imageUrl || null,
           createdAt: payload.createdAt || new Date().toISOString(),
         }
-        setEntries((prev) =>
-          prev.some((entry) => String(entry.id) === id) ? prev : [...prev, normalizeFoodApiEntry(raw)],
-        )
+        setEntries((prev) => {
+          const saved = payload.pendingId ? prev.filter(entry => entry.id !== payload.pendingId) : prev
+          return saved.some(entry => String(entry.id) === id) ? saved : [...saved, normalizeFoodApiEntry(raw)]
+        })
       }
       return true
     },
-    [authHeaders, selectedDate, session?.token],
+    [authHeaders, selectedDate, session?.token, setEntries],
   )
 
   const deleteFoodEntry = useCallback(
@@ -3067,7 +3111,7 @@ export function TrackCaloriesScreen() {
     setCopiedEntries((prev) => prev.filter((entry) => entry.id !== entryId))
     setMoveEntryTarget((prev) => (prev?.id === entryId ? null : prev))
     setEditTarget((prev) => (prev?.id === entryId ? null : prev))
-  }, [])
+  }, [setEntries])
 
   const restoreFoodEntryLocally = useCallback(
     (
@@ -3087,7 +3131,7 @@ export function TrackCaloriesScreen() {
       setMoveEntryTarget(snapshot.moveEntryTarget)
       setEditTarget(snapshot.editTarget)
     },
-    [],
+    [setEntries],
   )
 
   const handleEntryDelete = async (entry: FoodEntry) => {
@@ -3102,7 +3146,8 @@ export function TrackCaloriesScreen() {
       editTarget,
     }
     removeFoodEntryLocally(entry.id)
-    const ok = await deleteFoodEntry(entry)
+    const ok = await deleteFoodEntry(entry).catch(() => false)
+    if (loadRequestIdRef.current < 0) return
     if (!ok) {
       restoreFoodEntryLocally(snapshot)
       Alert.alert('Delete failed', 'Could not delete this entry.')
@@ -3635,6 +3680,8 @@ export function TrackCaloriesScreen() {
     closeFavoritesFlow()
 
     const ok = await createFoodEntry({
+      pendingId: optimisticEntry.id,
+      allowDuplicate: true,
       name: item.label,
       meal: favoritesTargetMeal,
       calories: Number(totals?.calories) || 0,
@@ -3649,18 +3696,16 @@ export function TrackCaloriesScreen() {
       total: { ...nutritionPayload },
       localDate: selectedDate,
       createdAt,
-    })
+    }).catch(() => false)
+    if (loadRequestIdRef.current < 0) return
     if (!ok) {
       setEntries((prev) => prev.filter((entry) => entry.id !== optimisticEntry.id))
-      Alert.alert('Failed', 'Could not add favorite to diary.')
+      Alert.alert('Save not confirmed', 'Check your diary before adding this favourite again.')
+      void loadAll({ silent: true, onDayResult })
       return
     }
-    if (item.favorite) {
-      void markFavoriteAsUsed(item)
-    }
-    setTimeout(() => {
-      void loadAll({ silent: true })
-    }, 600)
+    if (item.favorite) void markFavoriteAsUsed(item)
+    void loadAll({ silent: true, onDayResult })
   }
 
   const openFavoritePreview = (item: FavoritesListItem) => {
@@ -3683,6 +3728,7 @@ export function TrackCaloriesScreen() {
     setFavoriteAdjustItems([])
     setFavoriteRenameItem(null)
     setFavoriteRenameValue('')
+    setPhotoNotice('')
     setFavoriteEditItem(item)
     const recipeNutrition = item.entry?.raw?.nutrients || item.entry?.raw?.nutrition || item.favorite?.raw?.nutrients || item.favorite?.raw?.nutrition || {}
     const recipe = recipeNutrition.__importRecipe || (recipeNutrition.__aiRecipe ? {
@@ -3709,6 +3755,7 @@ export function TrackCaloriesScreen() {
     setFavoriteEditServingPickerItemId(null)
     setFavoriteEditServingLoadingId(null)
     setFavoriteEditSearchKind('packaged')
+    resetEditorSearch()
     setFavoriteEditSearchQuery('')
     setFavoriteEditReplaceItemId(null)
     setFavoriteEditSearchResults([])
@@ -3771,7 +3818,7 @@ export function TrackCaloriesScreen() {
 
   const openNativeMealBuilder = (
     meal: string,
-    prefill?: { recommendation?: RecommendedMeal; name?: string; ingredients?: string[]; items?: FavoriteAdjustItem[]; steps?: string[]; servings?: number | null },
+    prefill?: { photoNotice?: string; recommendation?: RecommendedMeal; name?: string; ingredients?: string[]; items?: FavoriteAdjustItem[]; steps?: string[]; servings?: number | null },
   ) => {
     if (prefill?.ingredients?.length && !prefill?.items?.length) {
       openNativeImportRecipe(meal)
@@ -3779,6 +3826,7 @@ export function TrackCaloriesScreen() {
       return
     }
     setSaveRecipeCopy(false)
+    setPhotoNotice(prefill?.photoNotice || '')
     const prefillItems = prefill?.items || []
     const suggestion = prefill?.recommendation
     const yieldCount = suggestion?.recipe?.servings || 1
@@ -3807,6 +3855,7 @@ export function TrackCaloriesScreen() {
     setFavoriteEditServingPickerItemId(null)
     setFavoriteEditServingLoadingId(null)
     setFavoriteEditSearchKind('packaged')
+    resetEditorSearch()
     setFavoriteEditSearchQuery('')
     setFavoriteEditReplaceItemId(null)
     setFavoriteEditSearchResults([])
@@ -3832,9 +3881,9 @@ export function TrackCaloriesScreen() {
       closeAllAddMenus()
       openNativeMealBuilder(meal, {
         name: suggestMealName(items),
+        photoNotice: `Review before saving\n${photoReviewNotice(payload)}`,
         items: items.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)),
       })
-      Alert.alert('Review before saving', photoReviewNotice(payload))
     })
     return () => subscription.remove()
   }, [mode, session?.token])
@@ -4348,6 +4397,7 @@ export function TrackCaloriesScreen() {
     } else {
       appendItemsToFavoriteEditor([buildFavoriteAdjustItemFromSearchFood(item)])
     }
+    resetEditorSearch()
     setFavoriteEditSearchQuery('')
     setFavoriteEditSearchResults([])
     setFavoriteEditSearchError('')
@@ -4376,10 +4426,12 @@ export function TrackCaloriesScreen() {
     kindOverride?: 'single' | 'packaged',
     queryOverride?: string,
   ) => {
+    const request = ++editorSearchId.current
     const kind = kindOverride || favoriteEditSearchKind
     const query = String(queryOverride ?? favoriteEditSearchQuery).trim()
+    setFavoriteEditSearchResults([])
+    setFavoriteEditSearchLoading(false)
     if (!query) {
-      setFavoriteEditSearchResults([])
       setFavoriteEditSearchError('Please enter a food name to search.')
       return
     }
@@ -4395,6 +4447,7 @@ export function TrackCaloriesScreen() {
         { headers: authHeaders },
       )
       const data: any = await res.json().catch(() => ({}))
+      if (request !== editorSearchId.current) return
       if (!res.ok) {
         setFavoriteEditSearchResults([])
         setFavoriteEditSearchError('Search failed. Please try again.')
@@ -4410,10 +4463,11 @@ export function TrackCaloriesScreen() {
         setFavoriteEditSearchError('No results yet. Try a different search.')
       }
     } catch {
+      if (request !== editorSearchId.current) return
       setFavoriteEditSearchResults([])
       setFavoriteEditSearchError('Search failed. Please try again.')
     } finally {
-      setFavoriteEditSearchLoading(false)
+      if (request === editorSearchId.current) setFavoriteEditSearchLoading(false)
     }
   }
 
@@ -4628,6 +4682,14 @@ export function TrackCaloriesScreen() {
     setBarcodeCode('')
   }
 
+  const showAddedPhotoNotice = (data: any) => {
+    const notice = photoReviewNotice(data)
+    setPhotoNotice(previous => previous.includes(notice) ? previous : [
+      previous || 'Review before saving', notice,
+    ].join('\n'))
+    favoriteEditScrollRef.current?.scrollTo({ y: 0, animated: true })
+  }
+
   const createFromImageForFavoriteEditor = async (modeValue: 'camera' | 'library') => {
     if (!session?.token) return
 
@@ -4683,11 +4745,11 @@ export function TrackCaloriesScreen() {
         return
       }
 
-      void loadAll({ silent: true })
+      void loadAll({ silent: true, onDayResult })
       const foundItems = Array.isArray(data?.items) ? data.items.filter(isUsableAnalyzedFood) : []
       if (foundItems.length > 0) {
         appendItemsToFavoriteEditor(foundItems.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)))
-        Alert.alert('Review photo estimate', photoReviewNotice(data))
+        showAddedPhotoNotice(data)
         return
       }
 
@@ -4709,6 +4771,7 @@ export function TrackCaloriesScreen() {
           sugar_g: readOptionalNutrient(summary, ['sugar', 'sugar_g']),
         }),
       ])
+      showAddedPhotoNotice(data)
     } catch {
       Alert.alert('Analysis failed', 'Could not analyze this image.')
     } finally {
@@ -4883,6 +4946,15 @@ export function TrackCaloriesScreen() {
     setSectionMenuMeal(null)
   }
 
+  const closeBarcode = () => {
+    if (barcodeRequestRef.current) barcodeRequestRef.current.cancelled = true
+    barcodeScanLockRef.current = true
+    setBarcodeOpen(false)
+    setBarcodeLabelOpen(false)
+    setBarcodeManualInputOpen(false)
+    setBarcodeFood(null)
+  }
+
   const openBarcodeFromFavoritesSearch = () => {
     const mode = favoritesUsageMode
     const meal = favoritesTargetMeal
@@ -4891,17 +4963,21 @@ export function TrackCaloriesScreen() {
   }
 
   const lookupBarcode = async (codeOverride?: string) => {
+    // Manual Search, keyboard submission and camera frames share one paid request.
+    if (barcodeRequestRef.current || barcodeFood) return
     const code = String(codeOverride ?? barcodeCode).trim().replace(/[^0-9A-Za-z]/g, '')
     if (!code) {
       Alert.alert('Missing barcode', 'Type a barcode first.')
-      barcodeScanLockRef.current = false
       return
     }
     if (!authHeaders) {
-      barcodeScanLockRef.current = false
+      closeBarcode()
+      Alert.alert('Sign in required', 'Please sign in to scan barcodes.')
       return
     }
-
+    const request = { cancelled: false }
+    barcodeRequestRef.current = request
+    barcodeScanLockRef.current = true
     try {
       setBarcodeLoading(true)
       setBarcodeCode(code)
@@ -4909,13 +4985,19 @@ export function TrackCaloriesScreen() {
         headers: authHeaders,
       })
       const data: any = await res.json().catch(() => ({}))
-      if (!res.ok || !data?.food) {
-        Alert.alert('Not found', String(data?.message || 'No product found for this barcode.'))
+      if (request.cancelled) return
+      if (res.status === 401 || res.status === 402) {
+        closeBarcode()
+        if (res.status === 401) Alert.alert('Sign in required', 'Please sign in to scan barcodes.')
+        else Alert.alert('Not enough credits', 'Barcode scanning requires 3 credits.')
+        return
+      }
+      if ((res.status === 404 && data?.found === false) || res.status === 422) {
         setBarcodeFood(null)
         setBarcodeLabelOpen(true)
-        setBarcodeLabelName('')
-        setBarcodeLabelBrand('')
-        setBarcodeLabelServing('')
+        setBarcodeLabelName(String(data?.product?.name || ''))
+        setBarcodeLabelBrand(String(data?.product?.brand || ''))
+        setBarcodeLabelServing(String(data?.product?.serving_size || ''))
         setBarcodeLabelCalories('')
         setBarcodeLabelProtein('')
         setBarcodeLabelCarbs('')
@@ -4925,66 +5007,85 @@ export function TrackCaloriesScreen() {
         return
       }
 
-      setBarcodeFood(data.food)
+      if (!res.ok || !data?.food) throw new Error('Unconfirmed barcode lookup')
+      setBarcodeManualInputOpen(false)
+      setBarcodeFood({ ...data.food, barcode: data.food.barcode || code, detectionMethod: 'barcode' })
     } catch {
-      setBarcodeFood(null)
-      Alert.alert('Lookup failed', 'Could not look up this barcode.')
+      if (request.cancelled) return
+      // Keep the camera paused. The first request may already have charged.
+      setBarcodeManualInputOpen(true)
+      Alert.alert('Could not confirm this scan', 'Check your credits before scanning again.')
     } finally {
+      barcodeRequestRef.current = null
       setBarcodeLoading(false)
-      barcodeScanLockRef.current = false
+      void refreshCreditBalance()
     }
   }
 
   const handleBarcodeScanned = (result: BarcodeScanningResult) => {
     const code = String(result?.data || '').replace(/[^0-9A-Za-z]/g, '')
-    if (!code || barcodeLoading || barcodeScanLockRef.current) return
-    barcodeScanLockRef.current = true
-    setBarcodeManualInputOpen(false)
+    if (!code || barcodeLoading || barcodeScanLockRef.current || barcodeManualInputOpen) return
     void lookupBarcode(code)
   }
 
+  const changeBarcodePortion = () => {
+    if (!barcodeFood || barcodeRequestRef.current) return
+    const item = buildFavoriteAdjustItemFromSearchFood(barcodeFood)
+    closeBarcode()
+    openNativeMealBuilder(barcodeTargetMeal, { name: item.name, items: [item] })
+    setFavoriteEditExpandedItemId(item.id)
+  }
+
   const addBarcodeFood = async () => {
-    if (!barcodeFood) return
+    if (!barcodeFood || barcodeRequestRef.current) return
+    const request = { cancelled: false }
+    barcodeRequestRef.current = request
+    try {
+      if (barcodeUsageMode === 'editor') {
+        await addBarcodeFoodToFavoriteEditor()
+        return
+      }
 
-    if (barcodeUsageMode === 'editor') {
-      await addBarcodeFoodToFavoriteEditor()
-      return
-    }
-
-    const ok = await createFoodEntry({
-      name: String(barcodeFood.name || 'Scanned item'),
-      meal: barcodeTargetMeal,
-      calories: numberOrZero(barcodeFood.calories ?? barcodeFood.calories_kcal),
-      protein: numberOrZero(barcodeFood.protein_g),
-      carbs: numberOrZero(barcodeFood.carbs_g),
-      fat: numberOrZero(barcodeFood.fat_g),
-      fiber: optionalNutrient(barcodeFood.fiber_g),
-      sugar: optionalNutrient(barcodeFood.sugar_g),
-      description: `${barcodeFood.serving_size || '1 serving'}${barcodeFood.brand ? ` • ${barcodeFood.brand}` : ''}`,
-      items: [{ ...barcodeFood }],
-      nutrition: {
+      const ok = await createFoodEntry({
+        name: String(barcodeFood.name || 'Scanned item'),
+        meal: barcodeTargetMeal,
         calories: numberOrZero(barcodeFood.calories ?? barcodeFood.calories_kcal),
-        calories_kcal: numberOrZero(barcodeFood.calories ?? barcodeFood.calories_kcal),
         protein: numberOrZero(barcodeFood.protein_g),
-        protein_g: numberOrZero(barcodeFood.protein_g),
         carbs: numberOrZero(barcodeFood.carbs_g),
-        carbs_g: numberOrZero(barcodeFood.carbs_g),
         fat: numberOrZero(barcodeFood.fat_g),
-        fat_g: numberOrZero(barcodeFood.fat_g),
         fiber: optionalNutrient(barcodeFood.fiber_g),
-        fiber_g: optionalNutrient(barcodeFood.fiber_g),
         sugar: optionalNutrient(barcodeFood.sugar_g),
-        sugar_g: optionalNutrient(barcodeFood.sugar_g),
-        __barcode: String(barcodeFood.barcode || barcodeCode || '').trim() || undefined,
-      },
-    })
+        description: `${barcodeFood.serving_size || '1 serving'}${barcodeFood.brand ? ` • ${barcodeFood.brand}` : ''}`,
+        items: [{ ...barcodeFood }],
+        nutrition: {
+          calories: numberOrZero(barcodeFood.calories ?? barcodeFood.calories_kcal),
+          calories_kcal: numberOrZero(barcodeFood.calories ?? barcodeFood.calories_kcal),
+          protein: numberOrZero(barcodeFood.protein_g),
+          protein_g: numberOrZero(barcodeFood.protein_g),
+          carbs: numberOrZero(barcodeFood.carbs_g),
+          carbs_g: numberOrZero(barcodeFood.carbs_g),
+          fat: numberOrZero(barcodeFood.fat_g),
+          fat_g: numberOrZero(barcodeFood.fat_g),
+          fiber: optionalNutrient(barcodeFood.fiber_g),
+          fiber_g: optionalNutrient(barcodeFood.fiber_g),
+          sugar: optionalNutrient(barcodeFood.sugar_g),
+          sugar_g: optionalNutrient(barcodeFood.sugar_g),
+          __barcode: String(barcodeFood.barcode || barcodeCode || '').trim() || undefined,
+        },
+      })
 
-    if (!ok) {
-      Alert.alert('Add failed', 'Could not add scanned product.')
-      return
+      if (request.cancelled) return
+      if (!ok) {
+        Alert.alert('Add failed', 'Could not add scanned product.')
+        return
+      }
+
+      setBarcodeOpen(false)
+    } catch {
+      if (!request.cancelled) Alert.alert('Could not confirm the save', 'Refresh your diary before adding this product again.')
+    } finally {
+      barcodeRequestRef.current = null
     }
-
-    setBarcodeOpen(false)
   }
 
   const captureBarcodePhoto = async () => {
@@ -5006,7 +5107,7 @@ export function TrackCaloriesScreen() {
   }
 
   const saveBarcodeLabel = async () => {
-    if (!session?.token) return
+    if (!session?.token || barcodeRequestRef.current) return
     const code = barcodeCode.trim().replace(/[^0-9A-Za-z]/g, '')
     if (!code) {
       Alert.alert('Missing barcode', 'Please type the barcode number first.')
@@ -5019,32 +5120,50 @@ export function TrackCaloriesScreen() {
         name: barcodeLabelName.trim() || 'Packaged item',
         brand: barcodeLabelBrand.trim() || undefined,
         serving_size: barcodeLabelServing.trim() || undefined,
-        calories: numberOrZero(barcodeLabelCalories) || undefined,
-        protein_g: numberOrZero(barcodeLabelProtein) || undefined,
-        carbs_g: numberOrZero(barcodeLabelCarbs) || undefined,
-        fat_g: numberOrZero(barcodeLabelFat) || undefined,
+        calories: optionalNutrient(barcodeLabelCalories),
+        protein_g: optionalNutrient(barcodeLabelProtein),
+        carbs_g: optionalNutrient(barcodeLabelCarbs),
+        fat_g: optionalNutrient(barcodeLabelFat),
         fiber_g: optionalNutrient(barcodeLabelFiber),
         sugar_g: optionalNutrient(barcodeLabelSugar),
       },
       report: true,
     }
 
+    if ([payload.item.calories, payload.item.protein_g, payload.item.carbs_g, payload.item.fat_g].some(value => value == null)) {
+      Alert.alert('Check the label', 'Enter calories, protein, carbs and fat. Use 0 for a recorded zero.')
+      return
+    }
+    const request = { cancelled: false }
+    barcodeRequestRef.current = request
     try {
+      setBarcodeLoading(true)
       const res = await fetch(`${API_BASE_URL}/api/barcode/label`, {
         method: 'POST',
         headers: buildNativeAuthHeaders(session.token, { json: true, includeCookie: true }),
         body: JSON.stringify(payload),
       })
       const data: any = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        Alert.alert('Save failed', String(data?.message || data?.error || 'Could not save this barcode label.'))
+      if (request.cancelled) return
+      if (!res.ok || data?.success !== true) {
+        Alert.alert('Save failed', res.status === 401 ? 'Please sign in to save this label.' : String(data?.message || 'Could not confirm the saved label.'))
         return
       }
-      Alert.alert('Saved', 'Barcode label details were captured.')
+      // Show the confirmed private label directly. A second lookup would charge again.
       setBarcodeLabelOpen(false)
-      await lookupBarcode()
+      setBarcodeManualInputOpen(false)
+      setBarcodeFood({
+        ...payload.item, id: `barcode-${code}`, barcode: data.product?.barcode || code,
+        name: data.product?.name || payload.item.name,
+        serving_size: data.product?.servingSize || payload.item.serving_size || '1 serving',
+      })
+      Alert.alert('Barcode saved', `Saved ${code} for your future scans.`)
     } catch {
-      Alert.alert('Save failed', 'Could not save this barcode label.')
+      if (!request.cancelled) Alert.alert('Save failed', 'Could not save this barcode label.')
+      return
+    } finally {
+      barcodeRequestRef.current = null
+      setBarcodeLoading(false)
     }
   }
 
@@ -5101,7 +5220,7 @@ export function TrackCaloriesScreen() {
         return
       }
 
-      void loadAll({ silent: true })
+      void loadAll({ silent: true, onDayResult })
       const items = Array.isArray(data?.items) ? data.items.filter(isUsableAnalyzedFood) : []
       const summary = data?.food || data || {}
       const reviewItems = items.length ? items : isUsableAnalyzedFood(summary) ? [{
@@ -5122,9 +5241,9 @@ export function TrackCaloriesScreen() {
       }
       openNativeMealBuilder(meal, {
         name: suggestMealName(reviewItems),
+        photoNotice: `Review before saving\n${photoReviewNotice(data)}`,
         items: reviewItems.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)),
       })
-      Alert.alert('Review before saving', photoReviewNotice(data))
 
     } catch {
       setAnalysingPhoto(null)
@@ -7776,6 +7895,11 @@ export function TrackCaloriesScreen() {
           </View>
 
           <ScrollView ref={favoriteEditScrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 16 }}>
+              {photoNotice ? (
+                <View style={{ backgroundColor: '#edf8f0', padding: 14, borderRadius: 12 }}>
+                  <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.text, lineHeight: 21 }}>{photoNotice}</Text>
+                </View>
+              ) : null}
               {mealRecipe && (
                 <View style={{ backgroundColor: '#edf8f0', padding: 16, borderRadius: 12, gap: 8 }}>
                   <Text style={modalTitle}>{mealRecipe.title}</Text>
@@ -7906,8 +8030,8 @@ export function TrackCaloriesScreen() {
                 <TextInput
                   value={favoriteEditSearchQuery}
                   onChangeText={(text) => {
+                    resetEditorSearch()
                     setFavoriteEditSearchQuery(text)
-                    setFavoriteEditSearchError('')
                   }}
                   onSubmitEditing={() => void runFavoriteEditSearch()}
                   returnKeyType="search"
@@ -8793,13 +8917,7 @@ export function TrackCaloriesScreen() {
         transparent={barcodeLabelOpen}
         visible={barcodeOpen || barcodeLabelOpen}
         animationType="fade"
-        onRequestClose={() => {
-          setBarcodeOpen(false)
-          setBarcodeLabelOpen(false)
-          setBarcodeManualInputOpen(false)
-          setBarcodeFood(null)
-          barcodeScanLockRef.current = false
-        }}
+        onRequestClose={closeBarcode}
       >
         {barcodeLabelOpen ? (
           <View style={modalBackdrop}>
@@ -8840,10 +8958,10 @@ export function TrackCaloriesScreen() {
               </View>
 
               <View style={{ marginTop: 12, flexDirection: 'row', gap: 8 }}>
-                <Pressable onPress={() => void saveBarcodeLabel()} style={[primaryButton, barcodeModalRowActionButton]}>
+                <Pressable disabled={barcodeLoading} onPress={() => void saveBarcodeLabel()} style={[primaryButton, barcodeModalRowActionButton]}>
                   <Text style={primaryButtonText}>Save label</Text>
                 </Pressable>
-                <Pressable onPress={() => setBarcodeLabelOpen(false)} style={[secondaryButton, barcodeModalRowActionButton]}>
+                <Pressable onPress={closeBarcode} style={[secondaryButton, barcodeModalRowActionButton]}>
                   <Text style={secondaryButtonText}>Cancel</Text>
                 </Pressable>
               </View>
@@ -8853,13 +8971,7 @@ export function TrackCaloriesScreen() {
           <View style={barcodeScannerScreen}>
             <View style={[barcodeScannerHeader, { paddingTop: Math.max(insets.top, 10) }]}>
               <Pressable
-                onPress={() => {
-                  setBarcodeOpen(false)
-                  setBarcodeLabelOpen(false)
-                  setBarcodeManualInputOpen(false)
-                  setBarcodeFood(null)
-                  barcodeScanLockRef.current = false
-                }}
+                onPress={closeBarcode}
                 style={barcodeScannerHeaderButton}
                 accessibilityRole="button"
                 accessibilityLabel="Close scanner"
@@ -8877,7 +8989,7 @@ export function TrackCaloriesScreen() {
                   facing="back"
                   enableTorch={barcodeFlashOn}
                   barcodeScannerSettings={{ barcodeTypes: BARCODE_TYPES }}
-                  onBarcodeScanned={barcodeLoading || barcodeFood ? undefined : handleBarcodeScanned}
+                  onBarcodeScanned={barcodeLoading || barcodeFood || barcodeManualInputOpen ? undefined : handleBarcodeScanned}
                   onMountError={(event) => setBarcodeCameraError(event?.message || 'Camera unavailable')}
                 />
               ) : null}
@@ -8897,18 +9009,20 @@ export function TrackCaloriesScreen() {
                 </View>
               ) : null}
 
-              <View pointerEvents="none" style={barcodeFrameOverlay}>
-                <View style={barcodeFrameTextBlock}>
-                  <Text style={barcodeOverlayTitle}>Scan Barcode</Text>
-                  <Text style={barcodeOverlaySubtitle}>Place barcode in the frame to scan</Text>
+              {cameraPermission?.granted ? (
+                <View pointerEvents="none" style={barcodeFrameOverlay}>
+                  <View style={barcodeFrameTextBlock}>
+                    <Text style={barcodeOverlayTitle}>Scan Barcode</Text>
+                    <Text style={barcodeOverlaySubtitle}>Place barcode in the frame to scan</Text>
+                  </View>
+                  <View style={barcodeScanFrame} />
+                  <View style={barcodeStatusPill}>
+                    <Text style={barcodeStatusText}>
+                      {barcodeLoading ? 'Looking up barcode...' : barcodeManualInputOpen || barcodeFood ? 'Scan paused' : barcodeCameraError ? 'Camera unavailable' : 'Scanning...'}
+                    </Text>
+                  </View>
                 </View>
-                <View style={barcodeScanFrame} />
-                <View style={barcodeStatusPill}>
-                  <Text style={barcodeStatusText}>
-                    {barcodeLoading ? 'Looking up barcode...' : barcodeCameraError ? 'Camera unavailable' : 'Scanning...'}
-                  </Text>
-                </View>
-              </View>
+              ) : null}
 
               {barcodeManualInputOpen ? (
                 <View style={barcodeManualPanel}>
@@ -8916,6 +9030,7 @@ export function TrackCaloriesScreen() {
                   <View style={barcodeManualRow}>
                     <TextInput
                       value={barcodeCode}
+                      editable={!barcodeLoading}
                       onChangeText={setBarcodeCode}
                       placeholder="Enter barcode number"
                       placeholderTextColor="#6B7280"
@@ -8925,6 +9040,7 @@ export function TrackCaloriesScreen() {
                       style={barcodeManualInput}
                     />
                     <Pressable
+                      disabled={barcodeLoading}
                       onPress={() => void lookupBarcode()}
                       style={barcodeManualSearchButton}
                       accessibilityRole="button"
@@ -8935,10 +9051,12 @@ export function TrackCaloriesScreen() {
                   </View>
                   <Pressable
                     onPress={() => {
+                      barcodeScanLockRef.current = false
                       setBarcodeManualInputOpen(false)
                       setBarcodeCode('')
                     }}
                     accessibilityRole="button"
+                    disabled={barcodeLoading}
                     accessibilityLabel="Cancel barcode typing"
                   >
                     <Text style={barcodeManualCancelText}>Cancel</Text>
@@ -8949,6 +9067,7 @@ export function TrackCaloriesScreen() {
               {barcodeFood ? (
                 <View style={barcodeProductPanel}>
                   <Text style={barcodeProductTitle}>{barcodeFood.name}</Text>
+                  <Text style={barcodeProductMeta}>{barcodeFood.serving_size || '1 serving'}</Text>
                   <ScrollView style={{ maxHeight: 320, marginTop: 10 }}>
                     <NutrientCards diary cornerRadius={16} energyUnit={energyUnit} values={{
                       calories: nullableNumber(barcodeFood.calories ?? barcodeFood.calories_kcal),
@@ -8959,6 +9078,11 @@ export function TrackCaloriesScreen() {
                       sugar: nullableNumber(barcodeFood.sugar_g),
                     }} />
                   </ScrollView>
+                  {barcodeUsageMode === 'diary' ? (
+                    <Pressable onPress={changeBarcodePortion} style={[foodChoiceButton, { flex: 0, marginTop: 10 }]} accessibilityRole="button">
+                      <Text style={foodChoiceText}>Change portion</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     onPress={() => void addBarcodeFood()}
                     style={barcodeProductButton}
@@ -8973,6 +9097,7 @@ export function TrackCaloriesScreen() {
 
             <View style={[barcodeBottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
               <Pressable
+                disabled={!cameraPermission?.granted}
                 onPress={() => setBarcodeFlashOn((prev) => !prev)}
                 style={barcodeBottomAction}
                 accessibilityRole="button"
@@ -8983,7 +9108,11 @@ export function TrackCaloriesScreen() {
               </Pressable>
 
               <Pressable
-                onPress={() => setBarcodeManualInputOpen((prev) => !prev)}
+                disabled={barcodeLoading || !!barcodeFood}
+                onPress={() => {
+                  barcodeScanLockRef.current = !barcodeManualInputOpen
+                  setBarcodeManualInputOpen(!barcodeManualInputOpen)
+                }}
                 style={barcodeBottomAction}
                 accessibilityRole="button"
                 accessibilityLabel={barcodeManualInputOpen ? 'Hide barcode typing' : 'Type barcode'}

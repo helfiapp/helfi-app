@@ -29,7 +29,7 @@ function load(file) {
   cache.set(file, module.exports)
   return module.exports
 }
-const h = load(screenPath).__test
+const h = { ...load(screenPath).__test, resetEditorSearch: () => {} }
 const { mealPortionScale, portionMealItems } = load(path.join(root, 'native/src/lib/mealPortionEditor.ts'))
 const { materializeMealPortion } = load(path.join(root, 'native/src/lib/mealPortions.ts'))
 const ast = ts.createSourceFile(screenPath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -344,7 +344,7 @@ async function save(scale, kind = 'builder', editItems = editorItems, recipe = n
       optionalNutrient: load(path.join(root, 'native/src/lib/nutrientValues.ts')).optionalNutrient,
       roundOptionalNutrient: load(path.join(root, 'native/src/lib/nutrientValues.ts')).roundOptionalNutrient,
       round1: (value) => Math.round(value * 10) / 10,
-      setEntries: () => {}, setExpandedMeals: () => {}, closeFavoritesFlow: () => {}, markFavoriteAsUsed: () => {}, loadAll: () => {},
+      loadRequestIdRef: { current: 1 }, onDayResult: () => {}, setEntries: () => {}, setExpandedMeals: () => {}, closeFavoritesFlow: () => {}, markFavoriteAsUsed: () => {}, loadAll: () => {},
       createFoodEntry: async (payload) => { created = payload; return true },
       Alert: { alert: () => { throw new Error('Unexpected failed favorite addition') } }, setTimeout: () => {},
       module: { exports: {} }, Date, Number, String, JSON, Math,

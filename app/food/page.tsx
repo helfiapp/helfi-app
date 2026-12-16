@@ -3655,7 +3655,8 @@ export default function FoodDiary() {
   const [showManualBarcodeInput, setShowManualBarcodeInput] = useState(false)
   const barcodeScannerRef = useRef<any>(null)
   const barcodeLookupInFlightRef = useRef(false)
-  const barcodeLookupFailureRef = useRef<{ code: string; fails: number; at: number } | null>(null)
+  const barcodeScanArmedRef = useRef(false)
+  const barcodeRequestRef = useRef<{ cancelled: boolean } | null>(null)
   const barcodeTorchTrackRef = useRef<MediaStreamTrack | null>(null)
   const nativeBarcodeStreamRef = useRef<MediaStream | null>(null)
   const nativeBarcodeVideoRef = useRef<HTMLVideoElement | null>(null)
@@ -6712,7 +6713,16 @@ export default function FoodDiary() {
     const dateKey = dateKeyForEntry(entry) || targetDate || ''
     // Identical drinks from separate water entries are intentional, even seconds apart.
     const waterId = String(entry?.nutrition?.__waterLogId || entry?.total?.__waterLogId || '').trim()
-    return [dateKey, cat, desc, base, waterId].join('|')
+    const nutrition = entry?.nutrition || entry?.total
+    const clientId = String(nutrition?.__clientId || '').trim()
+    const barcode = String(nutrition?.__barcode || entry?.items?.[0]?.barcode || '').trim()
+    // A manual refresh can delete rows. Without a shared delivery identifier,
+    // only group identical legacy records with the exact same creation time.
+    const legacy = waterId || clientId ? '' : JSON.stringify([
+      entry?.createdAt, entry?.name, entry?.items, nutrition, entry?.imageUrl,
+    ])
+    if (!waterId && !clientId && !entry?.createdAt) return ''
+    return JSON.stringify([dateKey, cat, desc, base, waterId, clientId, barcode, legacy])
   }
 
   const collapseNearDuplicates = (entries: any[], targetDate: string) => {
@@ -15935,7 +15945,6 @@ Please add nutritional information manually if needed.`);
     setBarcodeError(null)
     setBarcodeValue('')
     setShowManualBarcodeInput(false)
-    barcodeLookupFailureRef.current = null
     barcodeReplaceTargetRef.current = null
     barcodeActionRef.current = null
     resetTorchState()
@@ -16367,21 +16376,10 @@ Please add nutritional information manually if needed.`);
       setBarcodeStatusHint('Scanning…')
       return
     }
-    if (barcodeLookupInFlightRef.current) return
-    const resumeScannerAfterLookup = () => {
-      if (!showBarcodeScanner) return
-      if (showManualBarcodeInput) {
-        setBarcodeStatus('idle')
-        setBarcodeStatusHint('')
-        return
-      }
-      if ((barcodeScannerRef.current as any)?.videoEl) {
-        setBarcodeStatus('scanning')
-        setBarcodeStatusHint('Scanning…')
-        return
-      }
-      startBarcodeScanner()
-    }
+    if (barcodeRequestRef.current) return
+    const request = { cancelled: false }
+    barcodeRequestRef.current = request
+    barcodeScanArmedRef.current = false
     const replaceIndex = barcodeReplaceTargetRef.current
     const actionMode = barcodeActionRef.current
     const openBarcodeActionPrompt = (food: any, resolvedCode: string) => {
@@ -16417,89 +16415,30 @@ Please add nutritional information manually if needed.`);
       })
       setShowBarcodeLabelPrompt(true)
     }
-    const shouldSurfaceLookupError = (value: string) => {
-      if (!showBarcodeScanner) return true
-      const now = Date.now()
-      const previous = barcodeLookupFailureRef.current
-      if (!previous || previous.code !== value || now - previous.at > 3500) {
-        barcodeLookupFailureRef.current = { code: value, fails: 1, at: now }
-        return false
-      }
-      const nextFails = previous.fails + 1
-      barcodeLookupFailureRef.current = { code: value, fails: nextFails, at: now }
-      return nextFails >= 2
-    }
-    const fetchLookupWithRetry = async () => {
-      let lastError: unknown = null
-      const retryDelaysMs = [0, 220, 500]
-      for (let attempt = 0; attempt < retryDelaysMs.length; attempt += 1) {
-        const delay = retryDelaysMs[attempt]
-        if (delay > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delay))
-        }
-        try {
-          const response = await fetch(`/api/barcode/lookup?code=${encodeURIComponent(normalized)}`)
-          if (response.status >= 500 || response.status === 429 || response.status === 425 || response.status === 408) {
-            const text = await response.text().catch(() => '')
-            throw new Error(`Barcode lookup failed with status ${response.status}${text ? `: ${text.slice(0, 120)}` : ''}`)
-          }
-          return response
-        } catch (err) {
-          lastError = err
-          if (attempt < retryDelaysMs.length - 1) continue
-          throw err
-        }
-      }
-      throw lastError || new Error('Lookup failed')
+    const pauseLookup = (message: string) => {
+      stopBarcodeScanner()
+      setBarcodeStatus('idle')
+      setBarcodeStatusHint('Scan paused')
+      setBarcodeError(message)
     }
     barcodeLookupInFlightRef.current = true
     setBarcodeStatus('loading')
     setBarcodeStatusHint('Looking up barcode…')
     setBarcodeError(null)
     try {
-      const res = await fetchLookupWithRetry()
-      if (res.status === 404) {
-        barcodeLookupFailureRef.current = null
-        const data = await res.json().catch(() => null)
+      // A successful lookup charges credits even if the response is lost.
+      // Never queue a retry or let another camera frame resubmit the scan.
+      const res = await fetch(`/api/barcode/lookup?code=${encodeURIComponent(normalized)}`)
+      const data = await res.json().catch(() => null)
+      if (request.cancelled) return
+      if (res.status === 401) return pauseLookup('Please sign in to scan barcodes.')
+      if (res.status === 402) return pauseLookup('Not enough credits. Barcode scanning requires 3 credits.')
+      if ((res.status === 404 && data?.found === false) || res.status === 422) {
         openBarcodeLabelPrompt(normalized, data)
         return
       }
-      if (res.status === 402) {
-        barcodeLookupFailureRef.current = null
-        const data = await res.json().catch(() => null)
-        const msg =
-          data?.message ||
-          data?.error ||
-          'Not enough credits to scan. Each barcode scan costs 3 credits.'
-        setBarcodeError(msg)
-        setBarcodeStatus('idle')
-        return
-      }
-      if (res.status === 422) {
-        barcodeLookupFailureRef.current = null
-        const data = await res.json().catch(() => null)
-        openBarcodeLabelPrompt(normalized, data)
-        return
-      }
-      if (res.status === 401) {
-        barcodeLookupFailureRef.current = null
-        setBarcodeError('Please sign in to scan barcodes.')
-        setBarcodeStatus('idle')
-        return
-      }
-      if (!res.ok) {
-        const txt = await res.text()
-        throw new Error(txt || 'Lookup failed')
-      }
-      const data = await res.json()
-      if (!data?.food) {
-        barcodeLookupFailureRef.current = null
-        openBarcodeLabelPrompt(normalized, data)
-        return
-      }
+      if (!res.ok || !data?.food) throw new Error('Unconfirmed barcode lookup')
       const resolvedBarcode = String((data?.food as any)?.barcode || normalized).replace(/[^0-9A-Za-z]/g, '')
-      barcodeLookupFailureRef.current = null
-
       // Close scanner immediately once a product is confirmed so the user is not forced into a second scan.
       setShowBarcodeScanner(false)
       setBarcodeStatus('idle')
@@ -16518,36 +16457,18 @@ Please add nutritional information manually if needed.`);
       setBarcodeValue('')
       setShowManualBarcodeInput(false)
       barcodeActionRef.current = null
-    } catch (err) {
-      console.error('Barcode lookup failed', err)
-      const showHardError = shouldSurfaceLookupError(normalized)
-      if (showHardError) {
-        setBarcodeError('Could not find a match. Please rescan or type the code.')
-        resumeScannerAfterLookup()
-      } else {
-        resumeScannerAfterLookup()
-        setBarcodeError(null)
-        setBarcodeStatus('scanning')
-        setBarcodeStatusHint('Hold steady…')
-      }
+    } catch {
+      if (!request.cancelled) pauseLookup('Could not confirm this scan. Check your credits before scanning again.')
     } finally {
+      barcodeRequestRef.current = null
       barcodeLookupInFlightRef.current = false
+      try { window.dispatchEvent(new Event('credits:refresh')) } catch {}
     }
   }
   // PROTECTED: FOOD_BARCODE_LOOKUP_FLOW END
 
   const submitManualBarcode = async () => {
-    stopBarcodeScanner()
-    setBarcodeStatus('idle')
-    setBarcodeStatusHint('')
-    const deadline = Date.now() + 1500
-    while (barcodeLookupInFlightRef.current && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    if (barcodeLookupInFlightRef.current) {
-      setBarcodeError('Please wait a moment, then tap Search again.')
-      return
-    }
+    if (barcodeRequestRef.current) return
     await lookupBarcodeAndAdd(barcodeValue)
   }
 
@@ -16702,7 +16623,7 @@ Please add nutritional information manually if needed.`);
   }
 
   const handleBarcodeDetected = (rawCode: string) => {
-    if (!rawCode || barcodeLookupInFlightRef.current || barcodeDetectLockRef.current) return
+    if (!barcodeScanArmedRef.current || !rawCode || barcodeLookupInFlightRef.current || barcodeDetectLockRef.current) return
     const lookupCode = extractLookupCodeFromScan(rawCode)
     if (!lookupCode) {
       const key = rawCode.replace(/[^0-9A-Za-z]/g, '').slice(0, 64)
@@ -16982,12 +16903,15 @@ Please add nutritional information manually if needed.`);
 
   useEffect(() => {
     if (showBarcodeScanner) {
+      barcodeScanArmedRef.current = true
       startBarcodeScanner()
     } else {
       stopBarcodeScanner()
       resetBarcodeState()
     }
     return () => {
+      barcodeScanArmedRef.current = false
+      if (barcodeRequestRef.current) barcodeRequestRef.current.cancelled = true
       stopBarcodeScanner()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -30198,6 +30122,7 @@ Please add nutritional information manually if needed.`);
                   onClick={() => {
                     setShowManualBarcodeInput(false)
                     setBarcodeValue('')
+                    barcodeScanArmedRef.current = true
                     void startBarcodeScanner()
                   }}
                   className="text-xs text-gray-500 underline font-medium"
@@ -30215,7 +30140,7 @@ Please add nutritional information manually if needed.`);
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
-                  <span className="text-white text-sm font-medium">Starting camera...</span>
+                  <span className="text-white text-sm font-medium">{barcodeStatusHint || 'Starting camera...'}</span>
                 </div>
               </div>
             )}
@@ -30247,10 +30172,13 @@ Please add nutritional information manually if needed.`);
               <button
                 type="button"
                 onClick={() => {
+                  if (barcodeRequestRef.current) return
                   if (showManualBarcodeInput) {
                     setShowManualBarcodeInput(false)
+                    barcodeScanArmedRef.current = true
                     void startBarcodeScanner()
                   } else {
+                    barcodeScanArmedRef.current = false
                     stopBarcodeScanner()
                     setBarcodeStatus('idle')
                     setBarcodeStatusHint('')

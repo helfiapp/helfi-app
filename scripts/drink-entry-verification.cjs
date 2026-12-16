@@ -30,7 +30,7 @@ for (const route of ['app/api/water-log/route.ts', 'app/api/water-log/[id]/route
   assert.match(src, /amountMl <= 0 \|\| amountMl > 10000/)
 }
 const food = read('app/api/food-log/route.ts')
-const match = run(['safeNutrition','bodyName','existing','normalizedMeal','normalizeMealCategory'],
+const match = run(['safeNutrition','bodyName','existing','normalizedMeal','normalizeMealCategory','safeItems','isDeepStrictEqual'],
   'const description = bodyName, normalizedDesc = description.toLowerCase();\n' +
   block(food, 'function foodLogTitle', 'const normalizeDrinkTypeLabel') +
   block(food, 'const drinkLink =', "console.log('💾 POST") +
@@ -45,7 +45,16 @@ assert.equal(save('two').name,title)
 assert.equal(save('two').duplicate,undefined)
 assert.equal(save('one').duplicate,old)
 assert.equal(save('one','dinner').duplicate,undefined)
-assert.equal(save(undefined).duplicate,old)
+assert.equal(save(undefined).duplicate,undefined)
+const product = {name:'Beans', description:'100 g • Brand', meal:'dinner', nutrients:{__barcode:'123',calories:100}, items:[{name:'Beans',servings:1}]}
+const matchProduct = run(['safeNutrition','bodyName','existing','normalizedMeal','normalizeMealCategory','safeItems','isDeepStrictEqual'],
+  "const description='100 g • Brand', normalizedDesc=description.toLowerCase();\n" +
+  block(food,'function foodLogTitle','const normalizeDrinkTypeLabel') +
+  block(food,'const drinkLink =', "console.log('💾 POST") +
+  block(food,'const duplicate = existing.find','if (duplicate)') + 'return duplicate')
+const repeat = changed => matchProduct(product.nutrients,product.name,[{...product,...changed}],'dinner',v=>v,product.items,require('node:util').isDeepStrictEqual)
+assert.equal(repeat({}).name,product.name)
+for (const changed of [{name:'Corn'},{nutrients:{__barcode:'456',calories:100}},{nutrients:{...product.nutrients,calories:200}},{items:[{name:'Beans',servings:2}]}]) assert.equal(repeat(changed),undefined)
 console.log('PASS distinct drink IDs, repeat delivery, normal guard, decimal name and volume conversions')
 
 // Run the real web refresh grouping with equal descriptions, calories and times.
@@ -66,6 +75,11 @@ const a=tea('a','1'), b=tea('b','2'), c=tea('c','1')
 assert.deepEqual(collapse([a,b]).filtered,[a,b])
 assert.deepEqual(collapse([a,b,c]).duplicates,[c])
 assert.equal(collapse([tea('a'),tea('b')]).duplicates.length,1)
+assert.equal(collapse([tea('a'),{...tea('b'),createdAt:10001}]).duplicates.length,0)
+for (const key of ['__barcode','__clientId']) {
+  const rows = ['a','b'].map(id => ({...tea(id), nutrition:{calories:32,[key]:id}}))
+  assert.equal(collapse(rows).duplicates.length,0)
+}
 assert.equal(collapse([a,tea('b')]).duplicates.length,0)
 assert.equal(collapse([a,{...b,total:b.nutrition,nutrition:null}]).duplicates.length,0)
 assert.match(block(page,"if (options?.mode === 'manual' && duplicateCandidates", 'const merged = mergeServerEntries'), /JSON.stringify\(\{ id, exactIdOnly: true \}\)/)

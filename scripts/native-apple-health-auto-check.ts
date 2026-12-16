@@ -260,10 +260,17 @@ async function main() {
   displayContext.selectedDate = '2026-10-14'; assert.equal(displayContext.exports.button(), false)
   displayContext.selectedDate = '2026-10-12'; displayContext.isAppleHealthSupportedDevice = () => false; assert.equal(displayContext.exports.button(), false, 'Android has no Apple import action')
   const budgetContext: any = { exports: {}, dailyTargets: { calories: 2200 }, exerciseCalories: 180, totals: { calories: 1400, protein: 0, carbs: 0, fat: 0 }, Math }
+  budgetContext.dayStatus = 'ready'
   vm.createContext(budgetContext)
   vm.runInContext(ts.transpileModule(`exports.budget=()=>{const usedKcal=(${budgetCallbacks.usedKcal})(); const dailyAllowanceKcal=(${budgetCallbacks.dailyAllowanceKcal})(); const remainingKcal=(${budgetCallbacks.remainingKcal})(); return {usedKcal,dailyAllowanceKcal,remainingKcal}}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, budgetContext)
   assert.deepEqual(JSON.parse(JSON.stringify(budgetContext.exports.budget())), { usedKcal: 1400, dailyAllowanceKcal: 2380, remainingKcal: 980 })
   assert.equal(budgetContext.exports.budget().remainingKcal, 980, 'repeated daily total does not add calories again')
+  for (const status of ['loading','failed']) {
+    budgetContext.dayStatus = status
+    assert.equal(budgetContext.exports.budget().usedKcal, null)
+    assert.equal(budgetContext.exports.budget().remainingKcal, null)
+  }
+  budgetContext.dayStatus = 'ready'
   budgetContext.exerciseCalories = 0; assert.equal(budgetContext.exports.budget().remainingKcal, 800)
   displayContext.dailyTargets.calories = 0; assert.equal(displayContext.exports.base(), 0, 'a known-zero base target remains zero')
   displayContext.dailyTargets.calories = null; assert.equal(displayContext.exports.base(), '—', 'an unknown base target displays a dash')

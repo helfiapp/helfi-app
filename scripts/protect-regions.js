@@ -453,7 +453,7 @@ function main() {
     filePath: path.join(__dirname, '..', 'app', 'food', 'page.tsx'),
     startMarker: 'PROTECTED: FOOD_BARCODE_LOOKUP_FLOW START',
     endMarker: 'PROTECTED: FOOD_BARCODE_LOOKUP_FLOW END',
-    expectedHash: 'ce4728abff357dba95344c2b0ea21eb60de24c5342780e4b6946933401cb6539',
+    expectedHash: 'a682755207b8ee4df5670831a81b87f011c82189f37ac516d8f40bee6598f69a',
     allowEnvVar: 'ALLOW_FOOD_BARCODE_LOOKUP_FLOW_EDIT',
     description: 'Food Diary barcode lookup + action routing flow',
   });
