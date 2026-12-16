@@ -33,6 +33,8 @@ async function run(overrides: Record<string, any> = {}, handler = 'addAdjustedIt
   }
   vm.createContext(context)
   vm.runInContext(ts.transpileModule(`${helpers}\n${handlers.join('\n')}`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText, context)
+  const transport = fs.readFileSync('native/src/lib/foodAnalysisRequest.ts', 'utf8').replace(/^export /gm, '')
+  vm.runInContext(ts.transpileModule(transport, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
   await context[handler]()
   return calls
 }

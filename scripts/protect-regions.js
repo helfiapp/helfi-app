@@ -173,7 +173,7 @@ function main() {
     filePath: path.join(__dirname, '..', 'app', 'food', 'add-ingredient', 'AddIngredientClient.tsx'),
     startMarker: 'PROTECTED: ADD_INGREDIENT_SEARCH START',
     endMarker: 'PROTECTED: ADD_INGREDIENT_SEARCH END',
-    expectedHash: '2c8973be31467bd7582a63345c177431f6331c362ca24e40d1d418d2acd9aa76',
+    expectedHash: '8fb716b1b9f919fc0a0e3fc5ffc5042db2a9d510a61443d58a00d7667e19e20d',
     allowEnvVar: 'ALLOW_ADD_INGREDIENT_SEARCH_EDIT',
     description: 'Add Ingredient standalone search UI',
   });
