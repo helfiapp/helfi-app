@@ -25,6 +25,9 @@ const envNumber = (key: string, fallback: number): number => {
 };
 
 const DEFAULT_PRICES: Record<string, ModelPrices> = {
+  // Astra 6.3 Standard, short context. Admin food comparison only.
+  // https://developers.openai.com/api/docs/pricing (17 December 2026)
+  'gpt-6.3-astra': { inputCentsPer1k: 0.8, outputCentsPer1k: 4 },
   // GPT-6.1 Sol standard short-context pricing, verified 4 October 2026.
   // https://developers.openai.com/api/docs/models/gpt-6.1-sol
   'gpt-6.1-sol': {
@@ -97,6 +100,7 @@ export type TokenUsage = {
 
 function normalizeModelKey(model: string): string {
   const m = (model || '').toLowerCase();
+  if (m.includes('gpt-6.3-astra')) return 'gpt-6.3-astra';
   if (m.includes('gpt-6.1-sol')) return 'gpt-6.1-sol';
   if (m.includes('gpt-5.6-sol') || m === 'gpt-5.6') return 'gpt-5.6-sol';
   if (m.includes('gpt-5.5') && m.includes('pro')) return 'gpt-5.5-pro';

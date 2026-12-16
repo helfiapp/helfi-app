@@ -180,8 +180,10 @@ export default function AdminPanel() {
   const [foodBenchmarkModels, setFoodBenchmarkModels] = useState<Record<string, boolean>>({
     'gpt-5.6-sol': true,
     'gpt-6.1-sol': true,
+    'gpt-6.3-astra': false,
     'gpt-4o': false,
   })
+  const benchmarkPending = useRef(false)
   const [foodBenchmarkResult, setFoodBenchmarkResult] = useState<any>(null)
   const [foodBenchmarkLoading, setFoodBenchmarkLoading] = useState(false)
   const [foodBenchmarkError, setFoodBenchmarkError] = useState('')
@@ -884,6 +886,8 @@ export default function AdminPanel() {
   }
 
   const runFoodBenchmark = async () => {
+    if (benchmarkPending.current) return
+    benchmarkPending.current = true
     setFoodBenchmarkLoading(true)
     setFoodBenchmarkError('')
     setFoodBenchmarkResult(null)
@@ -910,6 +914,7 @@ export default function AdminPanel() {
     } catch (err: any) {
       setFoodBenchmarkError(err?.message || 'Benchmark failed')
     } finally {
+      benchmarkPending.current = false
       setFoodBenchmarkLoading(false)
     }
   }
@@ -4693,7 +4698,7 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">Food Model Benchmark (Image URL)</h3>
                 <p className="text-sm text-gray-600">
-                  Runs a simplified image-analysis prompt on selected models and returns token usage + a short output preview.
+                  Public test photos only. Each selected model makes a paid request. This comparison uses 0 Helfi credits and does not change the customer price.
                 </p>
               </div>
 
@@ -4720,7 +4725,7 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
                           onChange={(e) => setFoodBenchmarkModels((prev) => ({ ...prev, [m]: e.target.checked }))}
                           className="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 rounded"
                         />
-                        <span className="text-gray-700">{m}</span>
+                        <span className="text-gray-700">{m === 'gpt-6.3-astra' ? 'gpt-6.3-astra (Low)' : m}</span>
                       </label>
                     ))}
                   </div>
@@ -4730,7 +4735,7 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
               <div className="flex items-center gap-2">
                 <button
                   onClick={runFoodBenchmark}
-                  disabled={foodBenchmarkLoading || !foodBenchmarkImageUrl.trim()}
+                  disabled={foodBenchmarkLoading || !foodBenchmarkImageUrl.trim() || !Object.values(foodBenchmarkModels).some(Boolean)}
                   className="px-3 py-2 bg-emerald-600 text-white rounded-md text-sm hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {foodBenchmarkLoading ? 'Running…' : 'Run Benchmark'}
@@ -4761,8 +4766,8 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
                           <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Model</th>
                           <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Prompt</th>
                           <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Completion</th>
-                          <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Estimated vendor $</th>
-                          <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Configured charge ¢</th>
+                          <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Estimated US$</th>
+                          <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Estimated credits</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-200 text-sm">
@@ -4772,9 +4777,9 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
                             <td className="px-4 py-3 text-gray-700">{Number(r.promptTokens || 0)}</td>
                             <td className="px-4 py-3 text-gray-700">{Number(r.completionTokens || 0)}</td>
                             <td className="px-4 py-3 text-gray-700">
-                              ${((Number(r.vendorCostCents || 0) || 0) / 100).toFixed(4)}
+                              {r.vendorCostCents == null ? 'Unknown' : `$${(r.vendorCostCents / 100).toFixed(7)}`}
                             </td>
-                            <td className="px-4 py-3 text-gray-700">{Number(r.billedCostCents || 0)}</td>
+                            <td className="px-4 py-3 text-gray-700">{r.billedCostCents ?? "Unknown"}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -4784,6 +4789,7 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
                   {(foodBenchmarkResult.results || []).map((r: any) => (
                     <div key={`${r.model}-preview`} className="bg-gray-50 border border-gray-200 rounded-lg p-3">
                       <div className="text-xs font-semibold text-gray-700 mb-2">{r.model}: {r.ingredientCardsReady ? 'Complete ingredient cards' : 'Incomplete result'} ({Math.round(Number(r.elapsedMs || 0) / 1000)}s)</div>
+                      {r.markup != null && <div className="text-xs text-gray-700 mb-2">{r.returnedModel} · {r.cachedInput} cached input tokens · {r.markup}× cost for estimated credits</div>}
                       <pre className="whitespace-pre-wrap text-xs text-gray-800">{r.outputPreview}</pre>
                     </div>
                   ))}

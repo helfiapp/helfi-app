@@ -1,4 +1,4 @@
-export const FOOD_BENCHMARK_MODELS = ['gpt-5.6-sol', 'gpt-6.1-sol', 'gpt-4o'] as const
+export const FOOD_BENCHMARK_MODELS = ['gpt-5.6-sol', 'gpt-6.1-sol', 'gpt-4o', 'gpt-6.3-astra'] as const
 
 export function isFoodBenchmarkImageUrl(value: string) {
   try {
@@ -27,9 +27,14 @@ export function inspectFoodBenchmarkOutput(content: string, finishReason: string
   return { parsed: result, ingredientCardsReady: Boolean(complete && totalsMatch), itemCount: items.length, totalsMatch: Boolean(totalsMatch) }
 }
 
-// Uncached standard short-context estimate only; does not alter wallet charging.
+// Standard short-context estimate only. Astra uses the reported cache reads.
 // Official prices verified 4 October 2026: OpenAI model pages and API pricing.
-export function estimateFoodBenchmarkVendorCents(model: string, promptTokens: number, completionTokens: number) {
+export function estimateFoodBenchmarkVendorCents(model: string, promptTokens: number, completionTokens: number, cachedInput = 0) {
+  if (model === 'gpt-6.3-astra') {
+    // USD per million tokens. Count a cached input token only once.
+    if (!Number.isInteger(cachedInput) || cachedInput < 0 || cachedInput > promptTokens) throw new Error('Invalid cached usage')
+    return ((promptTokens - cachedInput) * 8 + cachedInput * 0.4 + completionTokens * 40) / 10000
+  }
   const rates: Record<string, [number, number]> = {
     'gpt-5.6-sol': [0.4, 2],
     'gpt-6.1-sol': [0.2, 1],

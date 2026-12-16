@@ -46,7 +46,7 @@ async function main() {
     process: { env: { OPENAI_API_KEY: 'synthetic-fixture-only' } }, OpenAI: class {},
     NextResponse: { json: (body: any, options: any = {}) => ({ body, status: options.status || 200 }) },
     extractAdminFromHeaders: () => admin ? { id: 'fixture-admin' } : null,
-    FOOD_BENCHMARK_MODELS, isFoodBenchmarkImageUrl, inspectFoodBenchmarkOutput, estimateFoodBenchmarkVendorCents, costCentsForTokens,
+    getBillingMarkupMultiplier: () => 2, FOOD_BENCHMARK_MODELS, isFoodBenchmarkImageUrl, inspectFoodBenchmarkOutput, estimateFoodBenchmarkVendorCents, costCentsForTokens,
     chatCompletionWithCost: async (_provider: any, params: any) => {
       if (params.model === 'gpt-4o') throw { code: 'fixture_failure' }
       return wrapper.chatCompletionWithCost(fakeProvider, params, { feature: 'admin:food-benchmark' })
@@ -62,6 +62,29 @@ async function main() {
   assert.equal(result.body.results[1].outputPreview, output, 'full output retained for complete ingredient review')
   assert.equal(result.body.results[1].vendorCostCents, 1.2)
   assert.equal(safetyChecks, 3)
+  assert.equal((await route.POST(request({ imageUrl, models: [] }))).status, 400)
+  const astra = await route.POST(request({ imageUrl, models: ['gpt-6.3-astra','gpt-6.3-astra'] }))
+  assert.equal(astra.body.results.length, 1)
+  assert.equal(safetyChecks, 4)
+  assert.equal(astra.body.results[0].vendorCostCents, 4.8)
+  assert.equal(astra.body.results[0].billedCostCents, 10)
+  assert.equal(astra.body.results[0].ingredientCardsReady, true)
+  const submitted = calls[calls.length-1]
+  assert.equal(submitted.model, 'gpt-6.3-astra')
+  assert.equal(submitted.reasoning_effort, 'low')
+  assert.equal(submitted.service_tier, 'default')
+  assert.equal(submitted.max_completion_tokens, 4096)
+  assert.ok(!('temperature' in submitted))
+  assert.deepEqual(getModelPrices('gpt-6.3-astra-2026'), {inputCentsPer1k:0.8,outputCentsPer1k:4})
+  assert.equal(estimateFoodBenchmarkVendorCents('gpt-6.3-astra', 1000, 1000, 500), 4.42)
+  assert.throws(() => estimateFoodBenchmarkVendorCents('gpt-6.3-astra', 1000, 1000, 1100))
+  const withoutUsage = { ...fakeProvider.chat.completions }
+  fakeProvider.chat.completions.create = async (params: any) => ({ ...await withoutUsage.create(params), usage: undefined as any })
+  const unknown = await route.POST(request({ imageUrl, models: ['gpt-6.3-astra'] }))
+  assert.equal(unknown.body.results[0].vendorCostCents, null)
+  assert.equal(unknown.body.results[0].billedCostCents, null)
+  await wrapper.chatCompletionWithCost(fakeProvider, { model: 'gpt-6.3-astra', messages: [] }, { feature: 'ordinary' })
+  assert.equal(calls[calls.length-1].model, 'gpt-5.6-sol')
   console.log('PASS: actual model wrapper and admin route; supported candidate parameters, no ordinary-model change, public fixtures only, full ingredient totals and isolated errors.')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })
