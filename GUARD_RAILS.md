@@ -1,3 +1,7 @@
+## Admin food comparison · HEL-577 · 17 December 2026
+
+GPT-6.3 Astra Low is an optional admin comparison only. Never silently enable it for customer photos. Keep standard service, no automatic paid retries and public test plates only. Report missing usage as unknown. Estimate US dollars from reported usage and show the configured credit equivalent separately from any actual wallet debit. Normal photos remain on Sol at 10 credits. Before any higher price, show the exact charge before submission on web, iPhone and Android and update the billing list together. Previous stable release aea86835, 17 December 2026.
+
 ## Food Diary entry reliability · HEL-576 · 17 December 2026
 
 One scan action permits one paid request even if another frame arrives or the response is lost. A saved private label goes straight to review. Keep distinct barcodes, servings, intentional copies and water links separate on save and refresh. A pending favourite may count only once. Discard delayed results after changing day or food category. Run scripts/food-barcode-reliability-check.cjs, scripts/food-native-day-check.cjs and scripts/drink-entry-verification.cjs with Node. Owner approved the lookup repair. Camera engine unchanged. Last verified web release c61d35ec on 17 December 2026.
