@@ -1,3 +1,7 @@
+## Food Diary entry reliability · HEL-576 · 17 December 2026
+
+One scan action permits one paid request even if another frame arrives or the response is lost. A saved private label goes straight to review. Keep distinct barcodes, servings, intentional copies and water links separate on save and refresh. A pending favourite may count only once. Discard delayed results after changing day or food category. Run scripts/food-barcode-reliability-check.cjs, scripts/food-native-day-check.cjs and scripts/drink-entry-verification.cjs with Node. Owner approved the lookup repair. Camera engine unchanged. Last verified web release c61d35ec on 17 December 2026.
+
 ## Food photo completion · HEL-576 · 17 December 2026
 
 A component-bound repair uses one exact model-supplied label per item. Do not compare a shortened second name plus portion against that label. Require distinct, complete cards before settlement. The standalone Add by photo picker must use the diary review, never save on a direct response or treat a pending request as an empty plate. Preserve small foods, genuine zeroes and warnings on both phone platforms. Check node scripts/food-photo-entry-check.cjs and the photo model, request, job, provenance and native save tests. Previous web baseline 7176b5ae on 16 December 2026.
