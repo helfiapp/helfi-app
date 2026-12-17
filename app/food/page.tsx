@@ -11163,6 +11163,7 @@ const applyStructuredItems = (
         method: 'POST',
         body: formData,
       })
+      if (response.status === 204 && response.headers.get('X-Helfi-Photo-Cancelled') === '1') return
       if (response.status === 402) {
         const errorData = await response.json().catch(() => null)
         const msg = errorData?.message || errorData?.error || 'Not enough credits to analyze that photo.'
@@ -11949,6 +11950,10 @@ function sanitizeNutritionTotals(raw: any): NutritionTotals | null {
         method: 'POST',
         body: formData,
       });
+      if (response.status === 204 && response.headers.get('X-Helfi-Photo-Cancelled') === '1') {
+        setShowAnalysisModeModal(!isAnalysisRoute)
+        return
+      }
 
       console.log('📥 API Response received:', {
         status: response.status,
