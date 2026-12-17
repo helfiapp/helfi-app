@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma'
 import { CreditManager } from '@/lib/credit-system'
 import { chatCompletionWithCost } from '@/lib/metered-openai'
 import { logAIUsage } from '@/lib/ai-usage-logger'
+import { tryGoogleFoodPhoto } from '@/lib/google-food-photo'
 import { buildFoodDiarySnapshot } from '@/lib/food-diary-context'
 import { lookupFoodNutrition } from '@/lib/food-data'
 import {
@@ -118,6 +119,31 @@ const extractAssistantContent = (message: any) => {
   return ''
 }
 
+// Only fixed food-reading instructions are eligible. Suggestions, diary,
+// notes and chat history remain on the existing authenticated path.
+const foodPhotoInstructions = {
+  menu: 'Read this food menu. Return JSON {"type":"menu","items":[{"name":"food name"}]} for up to 20 foods. Return an empty list if none are visible.',
+  meal: 'Identify visible foods on this plate. Return JSON {"type":"meal","items":[{"name":"food name"}]} for up to 20 foods. Return an empty list if none are visible.',
+  inventory: 'Identify visible foods in this fridge or pantry. Return JSON {"type":"inventory","items":[{"name":"food name"}]} for up to 20 foods. Return an empty list if none are visible.',
+  label: 'Read only the per-serving nutrition column. Return JSON {"status":"ok","name":"food name","brand":null,"serving_size":"portion with unit","per_serving":{"calories":0,"protein_g":0,"carbs_g":0,"fat_g":0,"fiber_g":null,"sugar_g":null}}. Replace examples with visible values. Use kcal, grams, and null for missing values. Never infer hidden numbers. If unreadable return {"status":"unclear"}.',
+} as const
+
+function validFoodPhotoReading(parsed: any, mode: string) {
+  if (mode !== 'label') {
+    return parsed?.type === mode && Array.isArray(parsed.items) && parsed.items.length <= MAX_DETECTED_ITEMS &&
+      parsed.items.every((item: any) => typeof item?.name === 'string' && item.name.trim().length > 0 && item.name.length <= 160)
+  }
+  if (parsed?.status === 'unclear') return true
+  const perServing = parsed?.per_serving
+  if (parsed?.status !== 'ok' || typeof parsed.name !== 'string' || !parsed.name.trim() ||
+      typeof parsed.serving_size !== 'string' || !parsed.serving_size.trim() ||
+      !(parsed.brand === null || typeof parsed.brand === 'string') || !perServing) return false
+  return ['calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'sugar_g'].every(key => {
+    const value = perServing[key]
+    return (value === null && (key === 'fiber_g' || key === 'sugar_g')) || (Number.isFinite(value) && value >= 0)
+  })
+}
+
 export async function POST(req: NextRequest) {
   const consentResponse = await aiConsentRequiredResponse(req)
   if (consentResponse) return consentResponse
@@ -225,6 +251,38 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    const imageBase64List = await Promise.all(
+      imageFiles.map(async (file) => Buffer.from(await file.arrayBuffer()).toString('base64'))
+    )
+    const imageParts = imageFiles.map((file, idx) => ({
+      type: 'image_url',
+      image_url: { url: `data:${file.type};base64,${imageBase64List[idx]}`, detail: 'high' },
+    }))
+
+    // Check consent, account, thread ownership and credit availability before
+    // sending a single image. A safety refusal must precede any wallet debit.
+    const consent = form.get('googleFoodPhotoConsent')
+    let googleVision = null
+    if (consent === '2026-12-17' && imageParts.length === 1 && !labelBarcode) {
+      const label = photoMode === 'label'
+      const attempt = await tryGoogleFoodPhoto({
+        userId: user.id, consent, imageDataUrl: imageParts[0].image_url.url,
+        scope: label ? 'label' : 'fridge', json: true, maxTokens: label ? 500 : 400,
+        instruction: foodPhotoInstructions[photoMode as keyof typeof foodPhotoInstructions],
+      })
+      if (attempt) {
+        const content = attempt.completion?.choices?.[0]?.message?.content
+        const valid = typeof content === 'string' && validFoodPhotoReading(parseJsonRelaxed(content), photoMode)
+        await logAIUsage({
+          context: { feature: label ? 'voice:label-photo:vision' : 'voice:fridge-photo:vision', userId: user.id },
+          model: attempt.completion.model, promptTokens: attempt.promptTokens,
+          completionTokens: attempt.completionTokens, costCents: attempt.costCents, success: valid,
+          errorMessage: valid ? null : 'invalid_food_photo_result',
+        }).catch(() => {})
+        if (valid) googleVision = attempt
+      }
+    }
+
     if (totalChargeCents > 0) {
       const ok = await cm.chargeCents(totalChargeCents)
       if (!ok) {
@@ -252,16 +310,8 @@ export async function POST(req: NextRequest) {
       tzOffsetMin: resolvedTzOffset,
     })
 
-    const imageBase64List = await Promise.all(
-      imageFiles.map(async (file) => Buffer.from(await file.arrayBuffer()).toString('base64'))
-    )
-    const imageParts = imageFiles.map((file, idx) => ({
-      type: 'image_url',
-      image_url: { url: `data:${file.type};base64,${imageBase64List[idx]}`, detail: 'high' },
-    }))
-
     if (photoMode === 'label') {
-      const labelVision = await chatCompletionWithCost(openai, {
+      const labelVision = googleVision ?? await chatCompletionWithCost(openai, {
         model: 'gpt-5.6-sol',
         messages: [
           {
@@ -345,7 +395,7 @@ export async function POST(req: NextRequest) {
         }
 
         try {
-          await logAIUsage({
+          if (!googleVision) await logAIUsage({
             context: { feature: 'voice:label-photo:vision', userId: user.id },
             model: 'gpt-5.6-sol',
             promptTokens: labelVision.promptTokens,
@@ -526,7 +576,7 @@ export async function POST(req: NextRequest) {
       }
 
       try {
-        await logAIUsage({
+        if (!googleVision) await logAIUsage({
           context: { feature: 'voice:label-photo:vision', userId: user.id },
           model: 'gpt-5.6-sol',
           promptTokens: labelVision.promptTokens,
@@ -555,7 +605,7 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    const vision = await chatCompletionWithCost(openai, {
+    const vision = googleVision ?? await chatCompletionWithCost(openai, {
       model: 'gpt-5.6-sol',
       messages: [
         {
@@ -725,7 +775,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      await logAIUsage({
+      if (!googleVision) await logAIUsage({
         context: { feature: 'voice:fridge-photo:vision', userId: user.id },
         model: 'gpt-5.6-sol',
         promptTokens: vision.promptTokens,
@@ -752,7 +802,10 @@ export async function POST(req: NextRequest) {
       chargedPhoto: FRIDGE_PHOTO_COST_CENTS * imageFiles.length,
     })
   } catch (error: any) {
-    console.error('[chat-fridge.POST] error', error)
+    if (error?.code === 'google_food_safety') {
+      return NextResponse.json({ error: 'This photo could not be processed safely.' }, { status: 422 })
+    }
+    console.error('[chat-fridge.POST] food photo processing failed')
     return NextResponse.json({ error: 'server_error' }, { status: 500 })
   }
 }

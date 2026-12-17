@@ -187,7 +187,7 @@ export const termsOfUse: LegalDoc = {
 
 export const privacyPolicy: LegalDoc = {
   title: 'Helfi Privacy Policy',
-  lastUpdated: 'June 22, 2026',
+  lastUpdated: 'December 17, 2026',
   companyLine: 'Global 22 Pty Ltd trading as Helfi (ACN 620 610 120 · ABN 46 620 610 120 · DUNS 744832520)',
   intro: [
     'This Privacy Policy explains how Helfi ("we," "us," or "our") collects, uses, discloses, and protects your information when you use our mobile application and associated services (collectively, the "App").',
@@ -255,10 +255,11 @@ export const privacyPolicy: LegalDoc = {
       ],
     },
     {
-      title: '2a. AI Features and OpenAI Permission',
+      title: '2a. AI Features and Permission',
       paragraphs: [
-        'Before Helfi sends your information to an AI provider, the App asks for your in-app permission. The AI provider is OpenAI, LLC.',
+        'Before Helfi sends your information to an AI provider, the App asks for your in-app permission.',
         'If you agree, Helfi may send the content you choose to use with AI features, such as typed text, voice audio or transcripts, uploaded photos, notes, food logs, health profile details, and lab report text, to OpenAI, LLC. This is used to create your AI response, report, summary, or analysis inside Helfi.',
+        'For a single food photo, menu, nutrition label or recipe photo, Helfi may separately ask whether Google Gemini can read food details from it. If you agree, Helfi sends Google only that photo. Anything visible in it may be read. OpenAI Sol can take over if needed. You can choose OpenAI only. This permission applies to one upload.',
         'You can decline AI data sharing and still use non-AI tracking features such as food, water, mood, device logs, and account tools. OpenAI, LLC is required to protect the data it processes for Helfi to a level at least equivalent to this Privacy Policy and applicable privacy requirements.',
       ],
     },
@@ -266,7 +267,7 @@ export const privacyPolicy: LegalDoc = {
       title: '3. How We Share Your Data',
       paragraphs: ['We do not sell your personal data. We only share it as follows:'],
       bullets: [
-        'Service Providers: For hosting, analytics, payment processing, email delivery, file storage, technical support, and AI processing with OpenAI, LLC after you give in-app permission',
+        'Service Providers: For hosting, analytics, payment processing, email delivery, file storage, technical support, and AI processing with OpenAI, LLC after you give in-app permission. Google Gemini may process an individual food photo only with your separate permission for that upload.',
         'No health-data advertising sale: We do not sell your personal health data or share it for targeted advertising.',
         'Legal Requirements: If required by law, court order, or regulatory request',
         'Business Transfers: If Helfi is involved in a merger, acquisition, or sale of assets, your data may be transferred',

@@ -1,3 +1,9 @@
+## Food photo totals and optional Google Gemini · HEL-579 · 17 December 2026
+
+Previous live baseline 82c1a707 (17 December 2026). Sum validated meal cards once inside Helfi before charging. Keep label serving rules separate. Never charge again for backup or for resuming a photo. Keep the independent missing-component checks.
+Google Gemini 3.8 Flash Low requires a verified paid project, an eligible account, existing AI permission and a separate choice on this upload. Never reuse consent across photos or forward health context. No Google for medical advice. Leave the option off until setup and use a restricted test account before rollout. Keep Sol for other requests and technical failures. Never retry a safety refusal on a different provider.
+Run scripts/food-item-totals-check.ts, google-food-photo-check.ts, google-food-extra-check.ts, food-analysis-jobs-check.ts, web-google-food-check.cjs and native-google-food-check.cjs alongside the existing checks. Offline tests cannot establish live model accuracy, price or timing.
+
 ## Admin food comparison · HEL-577 · 17 December 2026
 
 GPT-6.3 Astra Low is an optional admin comparison only. Never silently enable it for customer photos. Keep standard service, no automatic paid retries and public test plates only. Report missing usage as unknown. Estimate US dollars from reported usage and show the configured credit equivalent separately from any actual wallet debit. Normal photos remain on Sol at 10 credits. Before any higher price, show the exact charge before submission on web, iPhone and Android and update the billing list together. Previous stable release aea86835, 17 December 2026.

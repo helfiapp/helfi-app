@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { googleFoodPhotosEnabled } from '@/lib/google-food-availability'
 import { prisma } from '@/lib/prisma'
 import { getAiConsentRequestUserId, hasAiSharingConsent } from '@/lib/ai-consent'
 import { AI_SHARING_CONSENT_VERSION, AI_SHARING_DISCLOSURE } from '@/lib/ai-consent-text'
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(request: NextRequest) {
   const userId = await getAiConsentRequestUserId(request)
   if (!userId) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 })
-  return NextResponse.json({ granted: await hasAiSharingConsent(userId), version: AI_SHARING_CONSENT_VERSION }, { headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json({ granted: await hasAiSharingConsent(userId), googleFoodPhotos: googleFoodPhotosEnabled(userId), version: AI_SHARING_CONSENT_VERSION }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
 export async function POST(request: NextRequest) {

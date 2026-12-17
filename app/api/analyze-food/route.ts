@@ -39,6 +39,10 @@ const STRICT_AI_ONLY_ITEMS = true;
 // asks to pause billing. Do not toggle it off as a "quick fix" for other bugs.
 import OpenAI from 'openai';
 import { chatCompletionWithCost } from '@/lib/metered-openai';
+import { calculateFoodItemTotals } from '@/lib/food-item-totals';
+import { googleFoodPhotosEnabled, GOOGLE_FOOD_CONSENT } from '@/lib/google-food-availability';
+import { GoogleFoodSafetyError } from '@/lib/google-food-photo';
+import { readGoogleMeal } from '@/lib/google-meal-photo';
 import { FOOD_PHOTO_COMPLETION_TOKENS, buildFoodPhotoPrompt, isMealPhotoAnalysis, mapFoodNutritionChecks, prepareFoodPhotoCompletion, selectFoodAnalysisModel } from '@/lib/food-photo-model';
 import { capMaxTokensToBudget } from '@/lib/cost-meter';
 import { logAiUsageEvent as persistAiUsageEvent, type UsageLogInput } from '@/lib/ai-usage-logger';
@@ -2466,6 +2470,7 @@ async function analyzeFood(req: NextRequest, foodJob?: FoodJobExecution) {
     let analysisMode: 'auto' | 'packaged' | 'meal' = 'auto';
     let packagedMode = false;
     let labelScan = false;
+    let googleConsent: unknown = null;
     let barcode = '';
     let barcodeName = '';
     let barcodeBrand = '';
@@ -2653,6 +2658,7 @@ CRITICAL REQUIREMENTS:
       // Cast to `any` here to preserve runtime behavior without changing logic.
       const formData: any = await req.formData();
       const imageFile = formData.get('image') as File;
+      googleConsent = formData.get('googleFoodPhotoConsent');
       setAnalysisMode(formData.get('analysisMode'));
       labelScan = String(formData.get('labelScan') || '') === '1';
       const barcodeRaw = String(formData.get('barcode') || '').trim();
@@ -2703,7 +2709,6 @@ CRITICAL REQUIREMENTS:
         aiConverted: normalizedImage.converted,
         bufferSize: normalizedImage.buffer.byteLength,
         base64Length: imageBase64.length,
-        dataUrlPrefix: imageDataUrl.substring(0, 50) + '...',
         imageHash
       });
 
@@ -3049,8 +3054,7 @@ CRITICAL REQUIREMENTS:
     // Charge only after analysis succeeds. Failed provider calls must not use credits.
 
     console.log('🤖 Calling food analysis model:', {
-      provider: 'OpenAI',
-      model,
+      fallbackModel: model,
       messageCount: messages.length,
       hasImageContent: messages[0]?.content && Array.isArray(messages[0].content)
     });
@@ -3092,10 +3096,27 @@ CRITICAL REQUIREMENTS:
     let primaryUsageEvent: any = null;
 
     let primary;
+    const googlePhoto = imageDataUrl && googleConsent === GOOGLE_FOOD_CONSENT &&
+      !isReanalysis && !analysisHint.trim() && !feedbackDown && !feedbackMissing && !feedbackItems.length &&
+      !barcode && !barcodeName && !barcodeBrand && googleFoodPhotosEnabled(currentUser.id)
+      ? (runId?: string, timeoutMs?: number) => readGoogleMeal({
+          userId: currentUser.id, consent: googleConsent, imageDataUrl: imageDataUrl!, label: labelScan || packagedMode,
+          maxTokens: Math.min(maxTokens, 4096), runId, timeoutMs,
+        })
+      : null;
     try {
-      primary = await runCompletion(model);
+      if (foodJob && useFoodPhotoModel && googlePhoto) {
+        const prepared = prepareFoodPhotoCompletion({ model, messages, max_completion_tokens: maxTokens }, true)
+        primary = await foodJob.completion(openai, prepared.params, prepared.feature, googlePhoto)
+      } else if (!foodJob && googlePhoto && (labelScan || packagedMode)) {
+        primary = await googlePhoto() ?? await runCompletion(model)
+      } else {
+        primary = await runCompletion(model);
+      }
     } catch (primaryErr: any) {
       rethrowFoodJobControl(primaryErr)
+      if (primaryErr instanceof GoogleFoodSafetyError || primaryErr?.code === 'ai_consent_required' ||
+          primaryErr?.code === 'ai_safety_blocked' || googlePhoto) throw primaryErr
       // A valid food photo can occasionally fail during the provider's
       // high-detail image pass. Retry once with the same approved model and
       // automatic image detail before showing an error to the user.
@@ -3133,7 +3154,8 @@ CRITICAL REQUIREMENTS:
         userId: currentUser.id || null,
         userLabel: currentUser.email || null,
         scanId: imageHash ? `food-${imageHash.slice(0, 8)}` : `food-${Date.now()}`,
-        model,
+        model: response.model || model,
+        callDetail: response.foodMeasurement ? JSON.stringify(response.foodMeasurement) : undefined,
         promptTokens: primary.promptTokens,
         completionTokens: primary.completionTokens,
         costCents: primary.costCents,
@@ -4056,7 +4078,7 @@ CRITICAL REQUIREMENTS:
       }
     }
 
-    if (labelScan && imageDataUrl) {
+    if (labelScan && imageDataUrl && primary.completion.model !== 'gemini-3.8-flash') {
       try {
         const labelModel = model === 'gpt-5.6-sol' ? model : 'gpt-5.6-sol'
         const labelResult = await extractLabelPerServingFromImage(openai, imageDataUrl, labelModel)
@@ -4321,8 +4343,10 @@ CRITICAL REQUIREMENTS:
       }
     }
 
-    // Stabilize totals: prefer plausible incoming total when it roughly matches per-item sums; otherwise recompute from items.
-    if (labelScan) {
+    // Never use the model's arithmetic to trigger another paid photo pass.
+    if (useFoodPhotoModel) {
+      resp.total = calculateFoodItemTotals(resp.items);
+    } else if (labelScan) {
       resp.total = computeTotalsFromItems(resp.items) || resp.total;
     } else {
       resp.total = chooseCanonicalTotal(resp.items, resp.total);
@@ -4539,6 +4563,18 @@ CRITICAL REQUIREMENTS:
         },
         { status: 422 },
       );
+    }
+
+    if (!packagedMode && !labelScan && Array.isArray(resp.items) && resp.items.length > 0) {
+      resp.items = sanitizeStructuredItems(resp.items, useFoodPhotoModel);
+      if (useFoodPhotoModel) {
+        const totals = calculateFoodItemTotals(resp.items);
+        if (!totals) return NextResponse.json({ error: 'Nutrition details were incomplete. No credits were used.', code: 'FOOD_TOTALS_MISSING' }, { status: 502 });
+        resp.total = totals;
+        if (foodJob) resp.items = resp.items.map((item: any) => ({ ...item, servings: 1, nutritionCoversServing: true }));
+      } else {
+        resp.total = computeTotalsFromItems(resp.items, useFoodPhotoModel) || resp.total;
+      }
     }
 
     if (Array.isArray(resp.items)) {
@@ -4780,12 +4816,6 @@ CRITICAL REQUIREMENTS:
       }
     }
 
-    if (!packagedMode && !labelScan && Array.isArray(resp.items) && resp.items.length > 0) {
-      resp.items = sanitizeStructuredItems(resp.items, useFoodPhotoModel);
-      resp.total = computeTotalsFromItems(resp.items, useFoodPhotoModel) || resp.total;
-      if (foodJob) resp.items = resp.items.map((item: any) => ({ ...item, nutritionCoversServing: true }));
-    }
-
     resp.analysis = synchronizeAnalysisNutritionSummary(resp.analysis, resp.total);
 
     const finalSummary = {
@@ -4818,7 +4848,17 @@ CRITICAL REQUIREMENTS:
       userId: currentUser.id || null,
       userLabel: currentUser.email || null,
       scanId: analysisId,
-      model,
+      model: primary.completion.model || model,
+      // Preserve individual provider usage for the trial, including a Sol
+      // repair. The existing aggregate is a single summary, not another call.
+      callDetail: foodJob && googleConsent === GOOGLE_FOOD_CONSENT
+        ? JSON.stringify({
+            elapsedMs: Date.now() - foodJob.job.createdAt.getTime(),
+            stages: foodJob.state.stages.map(({ result }) => ({
+              model: result?.completion?.model, input: result?.promptTokens, output: result?.completionTokens,
+              ...result?.completion?.foodMeasurement,
+            })),
+          }) : undefined,
       promptTokens: primary.promptTokens,
       completionTokens: primary.completionTokens,
       costCents: totalCostCents,
@@ -4870,6 +4910,9 @@ CRITICAL REQUIREMENTS:
 
   } catch (error) {
     rethrowFoodJobControl(error)
+    if (error instanceof GoogleFoodSafetyError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status })
+    }
     if (foodJob) throw new FoodJobError('food_job_analysis_failed', 503)
     console.error('💥 AI API Error:', error);
 

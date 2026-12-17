@@ -21,7 +21,7 @@ export default function PrivacyPage() {
       <div className="max-w-4xl mx-auto p-8 bg-white mt-8 rounded-lg shadow-sm">
         <div className="prose prose-lg max-w-none">
           <h1 className="text-4xl font-bold text-center mb-2 text-gray-900">Helfi Privacy Policy</h1>
-          <p className="text-center text-gray-600 text-lg">Last updated: June 22, 2026</p>
+          <p className="text-center text-gray-600 text-lg">Last updated: December 17, 2026</p>
           <p className="text-center text-sm text-gray-500 mb-8">
             Global 22 Pty Ltd trading as Helfi (ACN 620 610 120 · ABN 46 620 610 120 · DUNS 744832520)
           </p>
@@ -106,12 +106,15 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-2xl font-bold text-gray-900 mb-4 border-b-2 border-green-500 pb-2">2a. AI Features and OpenAI Permission</h2>
+              <h2 className="text-2xl font-bold text-gray-900 mb-4 border-b-2 border-green-500 pb-2">2a. AI Features and Your Permission</h2>
               <p className="text-gray-700 leading-relaxed mb-3">
-                Before Helfi sends your information to an AI provider, the App asks for your in-app permission. The AI provider is OpenAI, LLC.
+                Before Helfi sends your information to an AI provider, the App asks for your in-app permission. The usual provider is OpenAI, LLC.
               </p>
               <p className="text-gray-700 leading-relaxed mb-3">
                 If you agree, Helfi may send the content you choose to use with AI features, such as typed text, voice audio or transcripts, uploaded photos, notes, food logs, health profile details, and lab report text, to OpenAI, LLC. This is used to create your AI response, report, summary, or analysis inside Helfi.
+              </p>
+              <p className="text-gray-700 leading-relaxed mb-3">
+                For a single food photo, menu, nutrition label or recipe photo, Helfi may separately ask whether Google Gemini can read food details from it. If you agree, Helfi sends Google only that photo. Anything visible in it may be read. OpenAI Sol can take over if needed. You can choose OpenAI only. This permission applies to one upload.
               </p>
               <p className="text-gray-700 leading-relaxed">
                 You can decline AI data sharing and still use non-AI tracking features such as food, water, mood, device logs, and account tools. OpenAI, LLC is required to protect the data it processes for Helfi to a level at least equivalent to this Privacy Policy and applicable privacy requirements.
@@ -124,7 +127,7 @@ export default function PrivacyPage() {
                 We do not sell your personal data. We only share it as follows:
               </div>
               <ul className="text-gray-700 leading-relaxed space-y-2 list-disc pl-6">
-                <li><strong>Service Providers:</strong> For hosting, analytics, payment processing, email delivery, file storage, technical support, and AI processing with OpenAI, LLC after you give in-app permission</li>
+                <li><strong>Service Providers:</strong> For hosting, analytics, payment processing, email delivery, file storage, technical support, and AI processing with OpenAI, LLC after you give in-app permission, or Google Gemini for a food photo you separately approve</li>
                 <li><strong>No health-data advertising sale:</strong> We do not sell your personal health data or share it for targeted advertising.</li>
                 <li><strong>Legal Requirements:</strong> If required by law, court order, or regulatory request</li>
                 <li><strong>Business Transfers:</strong> If Helfi is involved in a merger, acquisition, or sale of assets, your data may be transferred</li>

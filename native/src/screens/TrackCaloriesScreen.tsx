@@ -30,7 +30,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { API_BASE_URL } from '../config'
 import { calculateDailyTargets } from '../lib/dailyTargets'
-import { requestAiDataSharingPermission } from '../lib/aiConsent'
+import { confirmFoodPhotoUse, requestAiDataSharingPermission } from '../lib/aiConsent'
 import { buildNativeAuthHeaders } from '../lib/nativeAuthHeaders'
 import { sortPlainFoodResults } from '../lib/plainFoodSearch'
 import { parseRecipeAmount, chooseRecipeFood, measuredRecipeFood, recipePortionRatio } from '../lib/recipeNutrition'
@@ -4012,6 +4012,7 @@ export function TrackCaloriesScreen() {
         const photo = await prepareFoodPhotoForUpload(asset)
         form.append('images', photo as any)
       }
+      if (!(await confirmFoodPhotoUse(form, session.token, importRecipePhotoAssets.length))) return
       const res = await fetch(`${API_BASE_URL}/api/recipe-import`, {
         method: 'POST',
         headers: buildNativeAuthHeaders(session.token, { includeCookie: true }),
@@ -4731,6 +4732,7 @@ export function TrackCaloriesScreen() {
       form.append('returnItems', 'true')
       form.append('multi', 'true')
       form.append('image', photo as any)
+      if (!(await confirmFoodPhotoUse(form, session.token))) return
 
       setFavoriteEditPhotoLoading(true)
       const res = await requestFoodAnalysis(`${API_BASE_URL}/api/analyze-food`, {
@@ -5205,6 +5207,7 @@ export function TrackCaloriesScreen() {
       form.append('returnItems', 'true')
       form.append('multi', 'true')
       form.append('image', photo as any)
+      if (!(await confirmFoodPhotoUse(form, session.token))) return
 
       setAnalysingPhoto(asset.uri)
       const res = await requestFoodAnalysis(`${API_BASE_URL}/api/analyze-food`, {

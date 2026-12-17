@@ -24,7 +24,7 @@ import { API_BASE_URL } from '../config'
 import { convertFoodAmount, parseFoodServing, liquidHouseholdMl } from '../lib/foodUnits'
 import { PRODUCE_MEASUREMENTS, type ProduceMeasurement } from '../data/produceMeasurements'
 import type { MainStackParamList } from '../navigation/MainNavigator'
-import { requestAiDataSharingPermission } from '../lib/aiConsent'
+import { confirmFoodPhotoUse, requestAiDataSharingPermission } from '../lib/aiConsent'
 import { buildNativeAuthHeaders } from '../lib/nativeAuthHeaders'
 import { useAppMode } from '../state/AppModeContext'
 import { Screen } from '../ui/Screen'
@@ -1483,6 +1483,10 @@ export function AddIngredientScreen() {
       form.append('forceFresh', '1')
       const photo = await prepareFoodPhotoForUpload(asset)
       form.append('image', photo as any)
+      if (!(await confirmFoodPhotoUse(form, session.token))) {
+        setPhotoLoading(false)
+        return
+      }
 
       const res = await requestFoodAnalysis(`${API_BASE_URL}/api/analyze-food`, {
         method: 'POST',
