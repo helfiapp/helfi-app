@@ -30,7 +30,7 @@ async function main() {
     },
     aIUsageEvent: { aggregate: async () => { budgets++; return { _count: { _all: 0 }, _sum: { costCents: 0 } } } },
   }
-  const base = { prisma, AI_SHARING_CONSENT_VERSION: version, AI_SHARING_DISCLOSURE: disclosure,
+  const base = { googleFoodPhotosEnabled: (id: string) => id === "account-a", prisma, AI_SHARING_CONSENT_VERSION: version, AI_SHARING_DISCLOSURE: disclosure,
     NextRequest: MockRequest, NextResponse: { json: (body: any, options: any = {}) => ({ body, status: options.status || 200, headers: options.headers }) },
     headers: async () => { if (!requestHeaders) throw Error('Outside request'); return requestHeaders },
     getServerSession: async () => webUser ? { user: { id: webUser } } : null, authOptions: {},
@@ -39,6 +39,7 @@ async function main() {
   const server = load('lib/ai-consent.ts', base).exports
   const api = load('app/api/ai-consent/route.ts', { ...base, ...server }).exports
   const request = (body?: any, headers?: Headers) => new MockRequest('https://helfi.ai/api/ai-consent', { method: body === undefined ? 'GET' : 'POST', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  assert.equal((await api.GET(request())).body.googleFoodPhotos, true)
   assert.equal((await api.GET(request())).body.granted, false)
   assert.equal((await server.aiConsentRequiredResponse(request())).status, 403)
   await assert.rejects(() => server.assertAiSharingConsent({ userId: 'account-b' }), /allow AI help/)

@@ -148,6 +148,48 @@ async function pending(work: Promise<any>) { await assert.rejects(work, (error: 
 async function main() {
   const image = { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + 'a'.repeat(40000), detail: 'high' } }
   const photo = { ...params, messages: [{ role: 'user', content: [image] }] }
+  for (const outcome of ['ok', 'fallback', 'no-grant', 'refused']) {
+    reset()
+    let googleCalls = 0
+    const consent = outcome === 'no-grant' ? {} : { googleFoodPhotoConsent: '2026-12-17' }
+    const created = await jobApi.createFoodJob(userId, crypto.randomUUID(), { ...input, fields: consent })
+    const google = async () => {
+      googleCalls++
+      if (outcome === 'refused') throw new jobApi.FoodJobError('google_food_safety', 422)
+      return outcome === 'ok' ? recordedCompletion : null
+    }
+    const run = (x: any) => x.completion({}, photo, 'food:photo-analysis', google)
+    let x = await acquire(created.id)
+    if (outcome === 'refused') {
+      await assert.rejects(run(x), /google_food_safety/)
+      assert.equal(starts, 0)
+      assert.equal(googleCalls, 1)
+      assert.equal(users.get(userId)!.additionalCredits, 100)
+      continue
+    }
+    await pending(run(x))
+    await x.release()
+    if (outcome === 'fallback') {
+      x = await acquire(created.id)
+      await pending(run(x))
+      await x.release()
+    }
+    if (outcome !== 'ok') {
+      mode = 'completed'
+      x = await acquire(created.id)
+      await pending(x.pollPendingStage({}))
+      await x.release()
+    }
+    x = await acquire(created.id)
+    assert.equal((await run(x)).completionTokens, 200)
+    await x.prepare(result, false, false, usage)
+    await x.settle()
+    await x.settle()
+    assert.equal(googleCalls, outcome === 'no-grant' ? 0 : 1)
+    assert.equal(starts, outcome === 'ok' ? 0 : 1)
+    assert.equal(users.get(userId)!.additionalCredits, 90, 'one wallet charge even after fallback and repeated settlement')
+  }
+  console.log('PASS optional Google first stage, refusal, Sol fallback, replay and single settlement')
   for (const oversized of [
     { ...params, max_completion_tokens: 6145 },
     { ...params, messages: [{ role: 'user', content: '米'.repeat(6000) }] },
