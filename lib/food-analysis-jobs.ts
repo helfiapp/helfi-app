@@ -23,7 +23,7 @@ const JOB_ID = /^[A-Za-z0-9_-]{16,128}$/
 const REQUEST_ID = /^[A-Za-z0-9_-]{16,128}$/
 
 type PhotoInput = { fields: Record<string, string>; image: string; name: string; mime: string }
-type Stage = { key: string; status: 'starting' | 'pending' | 'completed' | 'failed'; responseId?: string; result?: CompletionWithCost; error?: string }
+type Stage = { key: string; status: 'starting' | 'sol_backup' | 'pending' | 'completed' | 'failed'; responseId?: string; result?: CompletionWithCost; error?: string }
 type PreparedFoodResult = { result: any; freeUse: boolean; isReanalysis: boolean; events: UsageLogInput[] }
 export type FoodJobState = {
   rateChecked?: boolean
@@ -107,7 +107,7 @@ export async function photoJobInput(form: FormData): Promise<PhotoInput> {
   const image = form.get('image')
   if (!image || typeof image === 'string' || image.size <= 0 || image.size > MAX_IMAGE_BYTES) throw new FoodJobError('food_job_invalid_image', 400)
   const fields: Record<string, string> = {}
-  for (const name of ['isReanalysis', 'analysisMode', 'labelScan', 'barcode', 'barcodeName', 'barcodeBrand', 'forceFresh', 'analysisHint', 'feedbackReasons', 'feedbackDown', 'feedbackMissing', 'feedbackItems']) {
+  for (const name of ['isReanalysis', 'analysisMode', 'labelScan', 'barcode', 'barcodeName', 'barcodeBrand', 'forceFresh', 'analysisHint', 'feedbackReasons', 'feedbackDown', 'feedbackMissing', 'feedbackItems', 'googleFoodPhotoConsent']) {
     const value = form.get(name)
     if (typeof value === 'string') {
       if (value.length > 10_000) throw new FoodJobError('food_job_invalid_input', 400)
@@ -272,7 +272,8 @@ export class FoodJobExecution {
     await this.save()
     throw new FoodJobPending()
   }
-  async completion(openai: OpenAI, params: any, feature?: string): Promise<CompletionWithCost> {
+  async completion(openai: OpenAI, params: any, feature?: string,
+    firstPhoto?: (runId: string, timeoutMs: number) => Promise<CompletionWithCost | null>): Promise<CompletionWithCost> {
     const index = this.stageIndex++
     if (index >= MAX_STAGES) throw new FoodJobError('food_job_stage_limit', 502)
     const key = createHash('sha256').update(JSON.stringify(params)).digest('hex')
@@ -284,11 +285,27 @@ export class FoodJobExecution {
     // its response ID was saved. Never resubmit that uncertain stage.
     if (stage?.status === 'starting') throw new FoodJobError('food_background_start_uncertain', 503)
     if (Date.now() - this.startedAt > REQUEST_BUDGET_MS - 8000) throw new FoodJobPending()
-    if (!stage) {
-      checkGenerationLimits(this.state.stages, params)
+    if (!stage || stage.status === 'sol_backup') {
+      const useGoogle = !stage && index === 0 && firstPhoto && feature === 'food:photo-analysis' &&
+        this.state.input?.fields.googleFoodPhotoConsent === '2026-12-17'
+      checkGenerationLimits(this.state.stages.slice(0, index), params)
       stage = { key, status: 'starting' }
       this.state.stages[index] = stage
       await this.save()
+      // Checkpoint once under the same lease as Sol. A replay consumes
+      // the result or starts the recorded backup, never a second Google scan.
+      if (useGoogle && firstPhoto) {
+        const remaining = REQUEST_BUDGET_MS - (Date.now() - this.startedAt) - 1000
+        const result = await firstPhoto(this.job.id, Math.min(remaining, 14000))
+        if (result) {
+          stage.status = 'completed'
+          stage.result = result
+        } else {
+          stage.status = 'sol_backup'
+        }
+        await this.save()
+        throw new FoodJobPending()
+      }
       try {
         const started = await startFoodBackgroundCompletion(openai, params, { userId: this.job.userId, runId: `${this.job.id}:${index}:${key}`, feature })
         stage.responseId = started.responseId
