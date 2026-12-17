@@ -187,6 +187,7 @@ export default function ImportRecipeClient() {
       const fd = new FormData()
       for (const f of files) fd.append('images', f)
       const res = await fetch('/api/recipe-import', { method: 'POST', body: fd })
+      if (res.status === 204 && res.headers.get('X-Helfi-Photo-Cancelled') === '1') return
       const data = await res.json().catch(() => ({} as any))
       if (!res.ok || !data?.recipe) {
         setError(data?.error || 'Import failed. Please try again with a clearer photo.')
