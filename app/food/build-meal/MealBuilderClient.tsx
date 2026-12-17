@@ -5228,6 +5228,7 @@ export default function MealBuilderClient() {
       fd.append('returnItems', 'true')
       fd.append('multi', 'true')
       const res = await requestFoodAnalysis('/api/analyze-food', { method: 'POST', body: fd })
+      if (res.status === 204 && res.headers.get('X-Helfi-Photo-Cancelled') === '1') return
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg =
