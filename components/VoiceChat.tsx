@@ -2047,7 +2047,8 @@ export default function VoiceChat({
       ? `${photoModeLabel} set (${pendingPhotos.length})`
       : photoModeLabel
     const userMessage = note ? `${photoLabel}: ${note}` : photoLabel
-    setMessages((prev) => [...prev, { role: 'user', content: userMessage }])
+    const pendingPhotoMessage: ChatMessage = { role: 'user', content: userMessage }
+    setMessages((prev) => [...prev, pendingPhotoMessage])
     setInput('')
 
     const { localDate, tzOffsetMin } = buildLocalDatePayload()
@@ -2090,6 +2091,11 @@ export default function VoiceChat({
         method: 'POST',
         body: formData,
       })
+      if (res.status === 204 && res.headers.get('X-Helfi-Photo-Cancelled') === '1') {
+        setMessages(prev => prev.filter(message => message !== pendingPhotoMessage))
+        setInput(current => current || note)
+        return
+      }
 
       if (res.status === 402) {
         const data = await res.json()
