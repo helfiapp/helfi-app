@@ -62,7 +62,7 @@ export default function RecommendedExplainClient() {
               Get a {categoryLabel.toLowerCase()} suggestion based on your health setup and today’s remaining calories/macros.
             </p>
             <p className="mt-2 text-sm text-gray-700 leading-relaxed">
-              You’ll get a complete meal, ingredient cards you can adjust, and a short explanation.
+              Meal suggestions are estimates, not medical advice. Check ingredients and allergens with the supplier and follow your clinician’s dietary advice.
             </p>
             <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
               <div className="text-sm font-semibold text-emerald-900">
