@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import { FormEvent, KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
@@ -3396,6 +3397,7 @@ export default function VoiceChat({
                   )}
                 </div>
               )}
+              <MedicalNotice kind={isFoodEntry || diaryActive ? 'foodChat' : 'chat'} />
               <form
                 className="flex w-full flex-col rounded-2xl border border-gray-200 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.04)] transition-all focus-within:shadow-lg focus-within:border-gray-300"
                 onSubmit={handleSubmit}

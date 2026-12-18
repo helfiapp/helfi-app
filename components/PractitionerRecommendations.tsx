@@ -197,7 +197,7 @@ export default function PractitionerRecommendations({
         <div className="mb-3">
           <h3 className="text-sm font-semibold text-emerald-950">Practitioners near you</h3>
           <p className="mt-1 text-xs text-emerald-800">
-            Based on what you shared, these nearby practitioners may be relevant.
+            Directory matches are not medical advice, referrals or endorsements. Verify qualifications and suitability independently. For emergencies, call local emergency services.
           </p>
         </div>
         <div className="space-y-2">
