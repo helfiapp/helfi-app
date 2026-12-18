@@ -46,8 +46,8 @@ async function screen(initial,history,post,go=false){
   }
 }
 async function main(){
-  const action = page.slice(0,page.indexOf('Check supplement and medication interactions'))
-  const button = action.slice(action.lastIndexOf('<button'))+'Check supplement and medication interactions</button>'
+  const action = page.slice(0,page.indexOf('Check interactions'))
+  const button = action.slice(action.lastIndexOf('<button'))+'Check interactions</button>'
   for(const [name,initial,medications,disabled] of [
     ['no products',{},[],true], ['supplements only',base,[],false],
     ['medication only',{},base.medications,false], ['both lists',base,base.medications,false]
