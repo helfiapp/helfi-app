@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import { stageFoodPhoto } from '@/lib/food-photo-handoff'
 import foodDesign from '../food-design.module.css'
 import { isFoodIdentityCompatible } from '@/native/src/lib/foodIdentity'
@@ -2142,7 +2143,7 @@ export default function AddIngredientClient() {
 
       {adjustItem && (
         <div className="fixed inset-0 z-50 bg-black/30 flex items-end justify-center p-0 sm:items-center sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="add-food-amount-title" className="w-full h-[100dvh] sm:h-auto sm:max-w-lg rounded-none sm:rounded-lg bg-white shadow-2xl overflow-hidden flex flex-col">
+          <div role="dialog" aria-modal="true" aria-labelledby="add-food-amount-title" className="w-full h-[100dvh] sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:max-w-lg rounded-none sm:rounded-lg bg-white shadow-2xl overflow-hidden flex flex-col">
             <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
               <div id="add-food-amount-title" className="text-base font-semibold text-gray-900">Set amount</div>
               <button
@@ -2328,6 +2329,7 @@ export default function AddIngredientClient() {
                       <div className="mt-1 text-xs text-gray-500">Servings: {Number.isFinite(servings) ? formatNumber(servings) : '—'}</div>
                     </div>
 
+                    <MedicalNotice kind="nutrition" />
                     <NutrientCards values={{ calories, protein, carbs, fat, fiber, sugar }} />
                   </>
                 )
