@@ -7937,7 +7937,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
           <button 
             className="w-full bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-300" 
             onClick={handleNext}
-            disabled={medications.length === 0}
+            disabled={medications.length === 0 && !(Array.isArray(initial?.supplements) && initial.supplements.length > 0)}
           >
             Check supplement and medication interactions
           </button>
