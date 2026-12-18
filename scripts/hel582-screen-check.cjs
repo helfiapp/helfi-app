@@ -41,7 +41,7 @@ async function screen(initial,history,post,go=false){
   return {
     text:()=>JSON.stringify(tree.toJSON()), calls:()=>[calls,requests,settled],
     update:async changes=>renderer.act(async()=>{Object.assign(props,changes);tree.update(view())}),
-    click:async pattern=>renderer.act(async()=>{const button=tree.root.findAllByType('button').find(b=>pattern.test(b.children.filter(c=>typeof c==='string').join(' ')));assert(button);button.props.onClick({stopPropagation(){},preventDefault(){}})}),
+    click:async pattern=>renderer.act(async()=>{const button=tree.root.findAllByType('button').find(b=>pattern.test(b.findAllByType('span').flatMap(s=>s.children).concat(b.children).filter(c=>typeof c==='string').join(' ')));assert(button);button.props.onClick({stopPropagation(){},preventDefault(){}})}),
     next:()=>next,
   }
 }
@@ -61,7 +61,7 @@ async function main(){
     const ui=await screen(data,()=>reply({analyses:[]}),body=>{submitted=body;return reply({success:true,analysis:low})},true)
     assert.deepEqual(submitted,data)
     assert.deepEqual(ui.calls(),[1,1,1])
-    assert.match(ui.text(),/Low Risk/)
+    assert.match(ui.text(),/Safety unconfirmed/)
   })
   for (const [name,initial,data] of [
     ['empty lists',{},[]],['no history',base,[]],['failed history',base,null],
@@ -77,13 +77,28 @@ async function main(){
     assert.equal(ui.next().interactionAnalysis,null)
     assert.deepEqual(ui.calls(),[0,0,0])
   })
+  await check('an empty check and its history never suggest a safe combination', async()=>{
+    const items={supplements:[{name:'Example A'},{name:'Example B'}],medications:[]}
+    const ui=await screen(items,()=>reply({analyses:[{...row,analysisData:low,supplementsAnalyzed:items.supplements,medicationsAnalyzed:[]}]}))
+    assert.match(ui.text(),/Safety unconfirmed/)
+    assert.match(ui.text(),/did not flag a pair/)
+    assert.match(ui.text(),/pharmacist/)
+    await ui.click(/History/)
+    assert.equal(ui.text().split('Safety unconfirmed').length,3)
+    assert.doesNotMatch(ui.text(),/Low Risk|LOW|🟢|✅/)
+  })
+  await check('one product cannot be a pair', async()=>{
+    const ui=await screen({supplements:[{name:'Example A'}]},()=>reply({analyses:[]}),()=>reply({success:true,analysis:low}),true)
+    assert.match(ui.text(),/At least two products/)
+    assert.doesNotMatch(ui.text(),/Low Risk|did not flag a pair/)
+  })
   await check('current check lists all five cautions and invalidates immediately on edit',async()=>{
     const ui=await screen(base,()=>reply({analyses:[row]}))
-    assert.match(ui.text(),/High Risk/)
+    assert.match(ui.text(),/High priority/)
     for(let i=0;i<5;i++)assert(ui.text().includes('B'+i))
     await ui.update({initial:{...base,supplements:[]}})
     assert.match(ui.text(),/Check needed/)
-    assert.doesNotMatch(ui.text(),/High Risk/)
+    assert.doesNotMatch(ui.text(),/High priority/)
   })
   await check('late history cannot replace fresh check or repeat billing',async()=>{
     let resolve
@@ -91,7 +106,7 @@ async function main(){
     const ui=await screen(base,()=>wait,()=>reply({success:true,analysis:high}),true)
     await renderer.act(async()=>{resolve(reply({analyses:[{...row,analysisData:low}]}))})
     await ui.update({analysisRequestId:0})
-    assert.match(ui.text(),/High Risk/)
+    assert.match(ui.text(),/High priority/)
     assert.deepEqual(ui.calls(),[1,1,1])
     assert.match(page,/onRequestConsumed=\{\(\) => setAnalysisRequestId\(0\)\}/)
   })

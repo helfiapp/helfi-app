@@ -8746,14 +8746,15 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
     }
   };
 
-  const getRiskIcon = (risk: string) => {
-    switch (risk) {
-      case 'low': return '🟢';
-      case 'medium': return '◆';
-      case 'high': return '🔴';
-      default: return '⚪';
+  // The stored "low" code means the check returned no pairs. It cannot establish clinical risk.
+  const reviewLabel = (result: any) => {
+    if (result?.reviewVersion !== 2 || result?.reviewComplete !== true || !Array.isArray(result?.interactions)) {
+      return 'Past check · review needed'
     }
-  };
+    if (result.overallRisk === 'high') return 'High priority · ask a pharmacist promptly'
+    if (result.overallRisk === 'medium') return 'Medium priority · ask a pharmacist'
+    return 'Safety unconfirmed'
+  }
 
   const SUMMARY_LIST_LIMIT = 6;
   const summarySupplementNames = Array.from(
@@ -8885,15 +8886,9 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
         <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-6 space-y-3 md:space-y-0">
           <h2 className="text-xl md:text-2xl font-bold">Latest Analysis Results</h2>
           <div className={`px-3 py-1 rounded-full text-sm font-medium self-start md:self-auto ${
-            analysisResult.overallRisk === 'low' 
-              ? 'bg-green-100 text-green-800'
-              : analysisResult.overallRisk === 'medium'
-              ? 'bg-green-50 text-[#267245]'
-              : 'bg-red-100 text-red-800'
+            analysisResult.overallRisk === 'high' ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-900'
           }`}>
-            {analysisResult.overallRisk === 'low' && '🟢 Low Risk'}
-            {analysisResult.overallRisk === 'medium' && '◆ Medium Risk'}
-            {analysisResult.overallRisk === 'high' && '🔴 High Risk'}
+            {reviewLabel(analysisResult)}
           </div>
         </div>
         <MedicalNotice kind="interactions" />
@@ -9052,10 +9047,13 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
           } else {
             return (
               <div className="mb-6">
-                <div className="bg-green-50 border border-green-200 rounded-lg p-4 text-center">
-                  <div className="text-green-600 text-4xl mb-2">✅</div>
-                  <h3 className="text-lg font-semibold text-green-900 mb-1">No major cautions flagged by this check</h3>
-                  <p className="text-green-800 text-sm">This does not confirm that a combination is safe. Ask your doctor or pharmacist to check it.</p>
+                <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-center">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-1">
+                    {summarySupplementNames.length + summaryMedicationNames.length < 2
+                      ? 'At least two products are needed to compare a pair'
+                      : 'This check did not flag a pair'}
+                  </h3>
+                  <p className="text-gray-800 text-sm">Serious interactions can still be missed. Ask a pharmacist to review your full list.</p>
                 </div>
               </div>
             );
@@ -9145,13 +9143,9 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
                               {formatAnalysisDate(analysis.createdAt)}
                             </span>
                             <span className={`px-2 py-1 rounded text-xs font-medium ${
-                              analysisData.overallRisk === 'low' 
-                                ? 'bg-green-100 text-green-800'
-                                : analysisData.overallRisk === 'medium'
-                                ? 'bg-green-50 text-[#267245]'
-                                : 'bg-red-100 text-red-800'
+                              analysisData.overallRisk === 'high' ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-900'
                             }`}>
-                              {getRiskIcon(analysisData.overallRisk)} {analysisData.overallRisk?.toUpperCase() || 'UNKNOWN'}
+                              {reviewLabel(analysisData)}
                             </span>
                           </div>
                           <svg 
@@ -9182,11 +9176,11 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
                             {/* Summary */}
                             <div>
                               <h4 className="font-medium text-gray-900 mb-2">Summary</h4>
-                              <p className="text-sm text-gray-700">{analysisData.summary || 'No summary available'}</p>
+                              <p className="text-sm text-gray-700">{analysisData.reviewVersion === 2 && analysisData.reviewComplete === true ? analysisData.summary || 'No summary available' : 'Older check. Review the saved items with a pharmacist. Do not rely on this for your current list.'}</p>
                             </div>
                             
                             {/* Interactions */}
-                            {analysisData.interactions && analysisData.interactions.length > 0 && (
+                            {Array.isArray(analysisData.interactions) && analysisData.interactions.length > 0 && (
                               <div>
                                 <h4 className="font-medium text-gray-900 mb-2">Key Interactions</h4>
                                 <div className="space-y-2">

@@ -2,6 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { termsVersion } from '@/lib/terms-version'
+import {
+  practitionerActions, practitionerNotice, screeningNotice,
+  type PractitionerAction, type PractitionerAgreement,
+} from '@/lib/practitioner-agreement'
 import dynamic from 'next/dynamic'
 import { signOut, useSession } from 'next-auth/react'
 import { getBusinessRegistrationRule, validateBusinessRegistrationNumber } from '@/lib/practitioner-registration'
@@ -94,6 +99,14 @@ export default function PractitionerPage() {
   const [form, setForm] = useState<ListingForm>(emptyForm)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const agreementDialog = useRef<HTMLDialogElement>(null)
+  const [pending, setPending] = useState<PractitionerAgreement | null>(null)
+  const askForAgreement = (action: PractitionerAction) => {
+    if (!session?.user?.id) return
+    setPending({ userId: session.user.id, listingId: dashboard?.listing?.id ?? null, action,
+      termsVersion, termsAccepted: false, screeningPermission: false })
+    agreementDialog.current?.showModal()
+  }
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -459,7 +472,7 @@ export default function PractitionerPage() {
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
-  const handleCreateOrSave = async () => {
+  const handleCreateOrSave = async (agreement: PractitionerAgreement) => {
     setSaving(true)
     setError(null)
     setSuccess(null)
@@ -476,6 +489,7 @@ export default function PractitionerPage() {
     try {
       const payload = {
         ...form,
+        agreement,
         tags: form.tags,
         languages: form.languages,
         lat: form.lat ? Number(form.lat) : null,
@@ -509,7 +523,7 @@ export default function PractitionerPage() {
     }
   }
 
-  const handleSubmitForReview = async () => {
+  const handleSubmitForReview = async (agreement: PractitionerAgreement) => {
     if (!dashboard?.listing?.id) return
     setSubmitting(true)
     setError(null)
@@ -527,10 +541,12 @@ export default function PractitionerPage() {
     try {
       const res = await fetch(`/api/practitioner/listings/${dashboard.listing.id}/submit`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agreement }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data?.error || 'Submission failed')
-      setSuccess('Submitted. We are reviewing it now. This usually takes a few seconds.')
+      setSuccess(data?.reviewStatus === 'APPROVED' ? 'Listing approved.' : 'Submitted for review. We will let you know the outcome.')
       await loadDashboard()
     } catch (err: any) {
       setError(err?.message || 'Submission failed')
@@ -539,10 +555,14 @@ export default function PractitionerPage() {
     }
   }
 
-  const handleStartSubscription = async () => {
+  const handleStartSubscription = async (agreement: PractitionerAgreement) => {
     setError(null)
     try {
-      const res = await fetch('/api/practitioner/subscription/checkout', { method: 'POST' })
+      const res = await fetch('/api/practitioner/subscription/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agreement }),
+      })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data?.error || 'Could not start subscription')
       if (data?.url) window.location.href = data.url
@@ -580,13 +600,13 @@ export default function PractitionerPage() {
     }
   }
 
-  const handleBoostPurchase = async () => {
+  const handleBoostPurchase = async (agreement: PractitionerAgreement) => {
     setError(null)
     try {
       const res = await fetch('/api/practitioner/boost/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ radiusTier: boostRadiusTier }),
+        body: JSON.stringify({ radiusTier: boostRadiusTier, agreement }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data?.error || 'Could not start boost purchase')
@@ -692,6 +712,21 @@ export default function PractitionerPage() {
     )
   }
 
+  const confirmAgreement = () => {
+    if (!pending?.termsAccepted) return
+    agreementDialog.current?.close()
+    if (pending.userId !== session?.user?.id || pending.listingId !== (dashboard?.listing?.id ?? null)) {
+      setError('The account or listing changed. Please review the listing again.')
+      return
+    }
+    switch (pending.action) {
+      case 'create':
+      case 'edit': return handleCreateOrSave(pending)
+      case 'review': return handleSubmitForReview(pending)
+      case 'subscription': return handleStartSubscription(pending)
+      case 'boost': return handleBoostPurchase(pending)
+    }
+  }
   const hasStripeSubscription = Boolean(dashboard?.listing?.stripeSubscriptionId)
 
   if (status === 'loading') {
@@ -778,6 +813,36 @@ export default function PractitionerPage() {
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
           <div className="flex flex-col gap-4">
             <h1 className="text-2xl font-bold text-gray-900">Practitioner Listing</h1>
+            <dialog ref={agreementDialog} onClose={() => setPending(null)} aria-labelledby="business-terms-heading"
+              className="w-[92%] max-w-lg rounded-2xl p-5 text-gray-900 backdrop:bg-black/50">
+              {pending && <div className="space-y-4 text-sm leading-6">
+                <h2 id="business-terms-heading" className="text-xl font-semibold">{practitionerActions[pending.action]}</h2>
+                <p>Keep your details and advertising accurate. Maintain required registration and insurance. Only use public business details. Never include patient information.</p>
+                <p>Section 8 can require your business to reimburse reasonable losses and legal costs for certain third-party claims it causes. It excludes Helfi’s share of fault. Your mandatory rights remain.</p>
+                <p><a href="/terms" className="font-semibold underline" target="_blank" rel="noopener noreferrer">Terms of Use ({termsVersion})</a>
+                  {' · '}<a href="/privacy" className="font-semibold underline" target="_blank" rel="noopener noreferrer">Privacy Policy</a></p>
+                <label className="flex items-start gap-3">
+                  <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={pending.termsAccepted}
+                    onChange={e => setPending({ ...pending, termsAccepted: e.target.checked })} />
+                  <span>{practitionerNotice}</span>
+                </label>
+                {pending.action === 'review' && <>
+                  <p>We check the saved business name and address with Google Places. Leave the optional box clear for human review. AI also requires AI sharing in Settings. Request human review at support@helfi.ai.</p>
+                  <label className="flex items-start gap-3">
+                    <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={pending.screeningPermission}
+                      onChange={e => setPending({ ...pending, screeningPermission: e.target.checked })} />
+                    <span><strong>Optional.</strong> {screeningNotice}</span>
+                  </label>
+                </>}
+                {pending.action === 'subscription' && <p>US$4.95 per month. Renews until cancelled. Use Manage subscription before renewal to stop future charges. Check the final price at checkout.</p>}
+                {pending.action === 'boost' && <p>A boost buys seven days of visibility. Check the one-off US dollar price at checkout. Enquiries are not guaranteed.</p>}
+                <div className="flex flex-wrap gap-3">
+                  <button type="button" onClick={confirmAgreement} disabled={!pending.termsAccepted}
+                    className="rounded-full bg-[#267245] px-4 py-2 font-semibold text-white disabled:opacity-50">{practitionerActions[pending.action]}</button>
+                  <button type="button" onClick={() => agreementDialog.current?.close()} className="px-3 py-2 underline">Cancel</button>
+                </div>
+              </div>}
+            </dialog>
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <button
@@ -811,7 +876,7 @@ export default function PractitionerPage() {
             </div>
           </div>
           <p className="text-gray-600 mt-2">
-            Create your listing, then submit it for a quick review. Listings only go live after review.
+            Use public business information only. Never include patient details. Google Maps may process your address. Save your listing before submitting it for review. Changes to published details may appear immediately.
           </p>
         </div>
 
@@ -832,7 +897,7 @@ export default function PractitionerPage() {
               </div>
               {dashboard?.listing?.id && (
                 <button
-                  onClick={handleSubmitForReview}
+                  onClick={() => askForAgreement('review')}
                   disabled={submitting}
                   className="px-4 py-2 rounded-full border border-emerald-200 text-emerald-700 text-sm font-semibold hover:border-emerald-400 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                 >
@@ -985,10 +1050,10 @@ export default function PractitionerPage() {
                 </button>
               ) : (
                 <button
-                  onClick={handleStartSubscription}
+                  onClick={() => askForAgreement('subscription')}
                   className="px-5 py-2.5 rounded-full bg-helfi-green text-white font-semibold hover:bg-helfi-green/90 transition-colors"
                 >
-                  Start subscription ($4.95/month)
+                  Start subscription (US$4.95/month)
                 </button>
               )}
             </div>
@@ -1046,7 +1111,7 @@ export default function PractitionerPage() {
                 )}
                 <div className="flex flex-wrap gap-2">
                   <button
-                    onClick={handleBoostPurchase}
+                    onClick={() => askForAgreement('boost')}
                     disabled={!form.lat || !form.lng}
                     className="px-5 py-2.5 rounded-full bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition-colors"
                   >
@@ -1395,7 +1460,7 @@ export default function PractitionerPage() {
 
               <div className="flex flex-wrap gap-3">
                 <button
-                  onClick={handleCreateOrSave}
+                  onClick={() => askForAgreement(dashboard?.listing?.id ? 'edit' : 'create')}
                   disabled={saving}
                   className="px-5 py-2.5 rounded-full bg-helfi-green text-white font-semibold hover:bg-helfi-green/90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                 >
@@ -1403,7 +1468,7 @@ export default function PractitionerPage() {
                 </button>
                 {dashboard?.listing?.id && (
                   <button
-                    onClick={handleSubmitForReview}
+                    onClick={() => askForAgreement('review')}
                     disabled={submitting}
                     className="px-5 py-2.5 rounded-full border border-emerald-200 text-emerald-700 font-semibold hover:border-emerald-400 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                   >

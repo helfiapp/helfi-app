@@ -1,3 +1,4 @@
+import { practitionerReceipt } from '@/lib/practitioner-agreement'
 import { NextRequest, NextResponse } from 'next/server'
 import Stripe from 'stripe'
 import { getServerSession } from 'next-auth'
@@ -31,6 +32,13 @@ export async function POST(request: NextRequest) {
   if (listing.subscription?.status === 'ACTIVE') {
     return NextResponse.json({ error: 'Subscription already active.' }, { status: 400 })
   }
+
+  const body = await request.json().catch(() => null)
+  const receipt = practitionerReceipt(body?.agreement, 'subscription', session.user.id, listing.id)
+  if (!receipt) {
+    return NextResponse.json({ error: 'Please review and accept the current practitioner terms.' }, { status: 400 })
+  }
+  await prisma.consentRecord.create({ data: receipt })
 
   const stripe = new Stripe(stripeSecretKey, { apiVersion: '2024-06-20' })
   const origin = new URL(request.url).origin

@@ -1,3 +1,5 @@
+import { hasAiSharingConsent } from '@/lib/ai-consent'
+import { practitionerReceipt } from '@/lib/practitioner-agreement'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -63,6 +65,13 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     return NextResponse.json({ error: registrationCheck.error }, { status: 400 })
   }
 
+  const body = await request.json().catch(() => null)
+  const receipt = practitionerReceipt(body?.agreement, 'review', session.user.id, listing.id)
+  if (!receipt) {
+    return NextResponse.json({ error: 'Please review and accept the current practitioner terms.' }, { status: 400 })
+  }
+  await prisma.consentRecord.create({ data: receipt })
+
   await prisma.practitionerListing.update({
     where: { id: listing.id },
     data: {
@@ -108,7 +117,11 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     subcategorySynonyms: subcategory?.synonyms || [],
   })
 
+  // Never forward an OpenAI-only grant to a configurable third-party screening service.
+  const allowAI = body.agreement.screeningPermission === true && !process.env.PRACTITIONER_SCREENING_WEBHOOK_URL &&
+    await hasAiSharingConsent(session.user.id).catch(() => false)
   const manualReviewReasons: string[] = []
+  if (!allowAI) manualReviewReasons.push('Human review required. No AI screening permission or service available.')
   if (testSignals.length > 0) {
     manualReviewReasons.push(...testSignals)
   }
@@ -137,10 +150,6 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         listingId: listing.id,
         displayName: listing.displayName,
         description: listing.description,
-        websiteUrl: listing.websiteUrl,
-        phone: listing.phone,
-        emailPublic: listing.emailPublic,
-        address: addressString,
         category: category?.name || null,
         subcategory: subcategory?.name || null,
         tags: listing.tags,
@@ -153,7 +162,6 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         placeMatch: {
           status: placeMatch.status,
           reason: placeMatch.reason,
-          placeName: placeMatch.placeName || null,
           placeTypes: placeMatch.placeTypes || [],
           businessStatus: placeMatch.businessStatus || null,
         },
@@ -180,7 +188,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       where: { id: listing.id },
       data: {
         status: 'HIDDEN',
-        visibilityReason: 'AI_FLAGGED',
+        visibilityReason: allowAI && !manualReviewReasons.length ? 'AI_FLAGGED' : null,
         reviewStatus: 'FLAGGED',
         reviewFlagReason: screening.redFlags?.join('\n') || null,
         reviewDecisionAt: new Date(),
@@ -194,7 +202,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       data: {
         listingId: listing.id,
         action: 'HIDE',
-        reason: `Flagged by AI: ${aiReasoning}`,
+        reason: `Human review required. ${aiReasoning}`,
       },
     })
 

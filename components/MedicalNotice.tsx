@@ -5,7 +5,7 @@ const messages = {
   clinical: `Helfi cannot diagnose or treat you. AI can miss serious conditions. See a doctor about symptoms or image changes. Never delay care. ${emergency}`,
   chat: 'AI can be wrong. Check with a clinician. In an emergency, call local emergency services now.',
   foodChat: 'AI can miss allergens. Check labels. Never use estimates for medication doses.',
-  interactions: 'Even a low risk result can miss serious interactions. Ask a doctor or pharmacist before combining, starting, stopping or changing medicines or supplements.',
+  interactions: 'This check can miss serious interactions even if no warning appears. Ask a doctor or pharmacist before combining, starting, stopping or changing medicines or supplements.',
   labs: 'AI can misread values, units and reference ranges. Compare with the original report and review results with your doctor. Never change treatment based on Helfi.',
   report: 'Patterns do not establish a cause or diagnosis. Missing data and AI errors can affect results. Review them with your doctor before changing treatment, medicines or supplements.',
   coach: 'Helfi does not monitor you for emergencies. Check suggestions with a clinician before acting.',

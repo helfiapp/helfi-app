@@ -811,22 +811,22 @@ const INTERACTION_RULES: Array<{
   {
     id: 'iron-calcium-spacing',
     condition: ({ supplements }) => hasMatch(supplements, /iron/) && hasMatch(supplements, /calcium/),
-    message: 'Separate iron and calcium',
-    rationale: 'Calcium blocks iron absorption; a 2-hour gap preserves efficacy.',
+    message: 'Ask a pharmacist about iron and calcium',
+    rationale: 'Ask whether timing affects your products before changing your routine.',
     priority: 'now',
   },
   {
     id: 'magnesium-thyroid-spacing',
     condition: ({ supplements, medications }) => hasMatch(supplements, /magnesium/) && hasMatch(medications, /thyroxine|levothyroxine|eltroxin/i),
-    message: 'Space magnesium from thyroid medication',
-    rationale: 'Minerals reduce levothyroxine absorption; take thyroid dosing on empty stomach, magnesium later in the day.',
+    message: 'Review magnesium and thyroid medication',
+    rationale: 'Ask your pharmacist to check your products and instructions before making any timing changes.',
     priority: 'now',
   },
   {
     id: 'omega-anticoagulant-monitor',
     condition: ({ supplements, medications }) => hasMatch(supplements, /(omega|fish oil|epa|dha)/i) && hasMatch(medications, /warfarin|xarelto|eliquis|apixaban|dabigatran|clopidogrel/i),
     message: 'Check omega-3 with anticoagulants',
-    rationale: 'High-dose omega-3 can enhance anticoagulant effect; coordinate with prescribing clinician.',
+    rationale: 'Ask your prescriber to review this combination. Do not change your treatment based on Helfi.',
     priority: 'soon',
   },
 ]
@@ -4631,9 +4631,9 @@ async function buildInteractionsSection(issue: IssueSummary, context: UserInsigh
     })
   } else {
     highlights.push({
-      title: 'No conflicts detected',
-      detail: 'Current regimen shows no common spacing or interaction flags.',
-      tone: 'positive',
+      title: 'Safety unconfirmed',
+      detail: 'These limited checks can miss serious interactions. Ask a pharmacist to review your full list.',
+      tone: 'neutral',
     })
   }
 
@@ -4650,8 +4650,8 @@ async function buildInteractionsSection(issue: IssueSummary, context: UserInsigh
   }
   if (!recommendations.length) {
     recommendations.push({
-      title: 'Keep regimen audit-ready',
-      description: 'Ensure medications and supplements remain up-to-date for safe AI insights.',
+      title: 'Keep your list current',
+      description: 'Check your list with a pharmacist before making changes.',
       actions: ['Review list monthly', 'Log any new prescriptions within 24h'],
       priority: 'monitor',
     })
@@ -4670,7 +4670,7 @@ async function buildInteractionsSection(issue: IssueSummary, context: UserInsigh
     section: 'interactions',
     generatedAt: now,
     confidence: 0.65,
-    summary: flags.length ? `${flags.length} interaction flag${flags.length > 1 ? 's' : ''} found.` : 'No common conflicts detected.',
+    summary: flags.length ? `${flags.length} interaction flag${flags.length > 1 ? 's' : ''} found.` : 'These limited checks cannot establish safety. Ask a pharmacist to review your full list.',
     highlights,
     dataPoints,
     recommendations,
