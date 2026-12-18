@@ -21,7 +21,7 @@ export default function ExerciseWorkingPage() {
   if (!items.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        We haven't spotted any logged workouts that clearly support this issue yet. Explore the “Suggested Exercise” tab to plan your next sessions.
+        There are no activity notes for this issue yet. Missing information can affect these results.
         {DEBUG && (
           <div className="mt-3 rounded-md border border-dashed border-gray-300 bg-gray-50 p-3 text-xs text-gray-600">
             DEBUG: workingActivities empty
