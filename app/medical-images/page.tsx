@@ -462,8 +462,7 @@ export default function MedicalImagesPage() {
                 Save this image note to my history
               </label>
               <p className="text-xs text-gray-500">
-                Saved image notes include the image and notes. Stored in Vercel Blob (AES-256 at rest, HTTPS in transit) and tied to your account.
-                You can delete them anytime. Leave this off to keep this image note private.
+                If you choose to save, the encrypted image and notes remain in your account history until removed. Leave this off for analysis without saving to history.
               </p>
               {historySaveError && (
                 <p className="text-xs text-amber-700">{historySaveError}</p>
