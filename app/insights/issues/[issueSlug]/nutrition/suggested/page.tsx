@@ -12,7 +12,7 @@ export default function NutritionSuggestedPage() {
   if (!runs.length && !fallbackItems.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        Your logged meals already cover the core nutrition moves for this issue. Keep noting portions and energy shifts so we can refine guidance.
+        There are no food ideas to display. This does not mean your diet meets all your needs.
       </div>
     )
   }

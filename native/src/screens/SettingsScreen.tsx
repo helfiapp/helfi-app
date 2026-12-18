@@ -94,7 +94,7 @@ export function SettingsScreen({ navigation }: { navigation: any }) {
   const [darkMode, setDarkMode] = useState(false)
   const [hapticsEnabled, setHapticsEnabled] = useState(true)
   const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>('private')
-  const [dataAnalytics, setDataAnalytics] = useState(true)
+  const [dataAnalytics, setDataAnalytics] = useState(false)
   const [localLoaded, setLocalLoaded] = useState(false)
   const [aiPermission, setAiPermission] = useState(false)
   const [aiPermissionSaving, setAiPermissionSaving] = useState(false)
@@ -447,7 +447,7 @@ export function SettingsScreen({ navigation }: { navigation: any }) {
               <View style={{ flex: 1 }}>
                 <Text style={{ color: theme.colors.text, fontWeight: '600', fontSize: 16 }}>Data Analytics</Text>
                 <Text style={{ color: theme.colors.muted, marginTop: 4 }}>
-                  Help us improve by sharing anonymous usage data
+                  Optional usage preference on this device. Security and service logs are separate.
                 </Text>
               </View>
               <Switch

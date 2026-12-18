@@ -227,8 +227,8 @@ function NativePractitionerRecommendationPanel({
           )
         })}
       </ScrollView>
-      <Text style={{ color: '#3C7550', fontSize: 11, lineHeight: 15, paddingHorizontal: 14, marginTop: 8 }}>
-        These are not diagnoses or referrals. You may want to consider speaking with a qualified practitioner if it feels relevant.
+      <Text style={{ color: '#183929', fontSize: 13, lineHeight: 18, paddingHorizontal: 14, marginTop: 8 }}>
+        Listings are not medical advice, referrals or endorsements. Check qualifications and fees directly. For emergencies, call local emergency services.
       </Text>
     </View>
   )

@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -248,6 +249,7 @@ export default function MedicalImagesHistoryPage() {
                             </button>
                           </div>
                         </div>
+                        <MedicalNotice kind="clinical" />
                         {safeSummary && <p className="text-sm text-gray-800">{safeSummary}</p>}
                         {!safeSummary && safeAnalysisText && (
                           <p className="text-sm text-gray-800 whitespace-pre-line">{safeAnalysisText}</p>

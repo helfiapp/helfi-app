@@ -1,6 +1,7 @@
 'use client';
 // Fixed: Added use client directive for useState compatibility
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
@@ -12,6 +13,7 @@ import CreditPurchaseModal from '@/components/CreditPurchaseModal';
 import { useUserData } from '@/components/providers/UserDataProvider';
 import MobileMoreMenu from '@/components/MobileMoreMenu';
 import UsageMeter from '@/components/UsageMeter';
+import { termsVersion } from '@/lib/terms-version';
 import InsightsProgressBar from '@/components/InsightsProgressBar';
 import LabReportUpload from '@/components/reports/LabReportUpload';
 import PractitionerRecommendations from '@/components/PractitionerRecommendations';
@@ -1139,7 +1141,12 @@ function OnboardingNav() {
   );
 }
 
-function GenderStep({ onNext, initial, initialAgreed, onPartialSave }: { onNext: (data: any) => void, initial?: string, initialAgreed?: boolean, onPartialSave?: (data: any) => void }) {
+function GenderStep({ onNext, initial, onPartialSave }: { onNext: (data: any) => void, initial?: string, onPartialSave?: (data: any) => void }) {
+  const { data: session } = useSession();
+  const account = session?.user?.id;
+  const [confirmed, setConfirmed] = useState(false);
+  const [savingConsent, setSavingConsent] = useState(false);
+  const [consentError, setConsentError] = useState('');
   const [gender, setGender] = useState('');
   const [agreed, setAgreed] = useState(false);
   
@@ -1150,29 +1157,47 @@ function GenderStep({ onNext, initial, initialAgreed, onPartialSave }: { onNext:
     }
   }, [initial]);
   
-  // Initialize Terms & Conditions from DB (with localStorage fallback for legacy users)
+  // Neither a browser flag nor a legacy boolean establishes acceptance of this version.
   useEffect(() => {
-    if (initialAgreed === true) {
-      setAgreed(true);
-      try { localStorage.setItem('helfi-terms-agreed', 'true'); } catch {}
-      return;
-    }
+    if (!account) return;
+    const controller = new AbortController();
+    fetch('/api/terms', { cache: 'no-store', signal: controller.signal })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (!controller.signal.aborted && data?.userId === account && data.version === termsVersion && data.accepted === true) {
+          setConfirmed(true);
+          setAgreed(true);
+        }
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [account]);
+
+  const proceed = async () => {
+    if (!agreed || savingConsent || !account) return;
+    setConsentError('');
+    setSavingConsent(true);
     try {
-      const savedAgreement = localStorage.getItem('helfi-terms-agreed');
-      if (savedAgreement === 'true') {
-        setAgreed(true);
+      if (!confirmed) {
+        const response = await fetch('/api/terms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: account, version: termsVersion, accepted: true }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const result = await response.json();
+        if (!response.ok || result.userId !== account || result.version !== termsVersion || !result.accepted) {
+          throw new Error('Agreement not recorded');
+        }
       }
-    } catch {}
-  }, [initialAgreed]);
-  
-  // Save Terms & Conditions agreement to localStorage when changed
-  const handleAgreedChange = (checked: boolean) => {
-    setAgreed(checked);
-    localStorage.setItem('helfi-terms-agreed', checked.toString());
-    // Only save when the user actually changes something.
-    onPartialSave?.({ termsAccepted: checked });
+      onPartialSave?.({ termsAccepted: true });
+      onNext({ gender: gender || 'not specified', termsAccepted: true });
+    } catch {
+      setConsentError('We could not confirm your agreement. Please refresh and try again.');
+    } finally {
+      setSavingConsent(false);
+    }
   };
-  
+
   return (
     <div className="max-w-md mx-auto">
       <div className="bg-white rounded-lg shadow-sm p-6">
@@ -1206,19 +1231,25 @@ function GenderStep({ onNext, initial, initialAgreed, onPartialSave }: { onNext:
             type="checkbox"
             id="agree-terms"
             checked={agreed}
-            onChange={e => handleAgreedChange(e.target.checked)}
+            disabled={confirmed || savingConsent}
+            onChange={e => setAgreed(e.target.checked)}
             className="mr-2"
           />
           <label htmlFor="agree-terms" className="text-sm text-gray-700">
-            I agree to the <a href="/terms" target="_blank" className="text-helfi-green underline">Terms and Conditions</a> and <a href="/privacy" target="_blank" className="text-helfi-green underline">Privacy Policy</a>
+            I am 18 or older and agree to the <a href="/terms" target="_blank" rel="noopener" className="text-[#267245] underline">Terms of Use</a> (18 December 2026). Helfi does not provide medical advice.
           </label>
         </div>
+        <div className="mb-5 text-sm leading-5 text-gray-700">
+          Global 22 Pty Ltd uses the health details you choose to enter to save your records, calculate targets and personalise tracking. Some details are needed for reports. AI sharing is optional. Our <a href="/privacy" target="_blank" rel="noopener" className="text-[#267245] underline">Privacy Policy</a> explains overseas providers, access, correction and complaints.
+        </div>
+        {consentError && <p role="alert" className="mb-2 text-red-700">{consentError}</p>}
         <div className="flex justify-between pt-4">
-          <button 
-            className="text-gray-600 hover:text-gray-900 px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors"
-            onClick={() => onNext({ gender: gender || 'not specified', termsAccepted: agreed })}
+          <button
+            className="text-gray-600 hover:text-gray-900 px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
+            disabled={!agreed || !account || savingConsent}
+            onClick={proceed}
           >
-            Skip
+            Skip gender
           </button>
           <button
             className={`px-6 py-3 rounded-lg transition-colors ${
@@ -1226,8 +1257,8 @@ function GenderStep({ onNext, initial, initialAgreed, onPartialSave }: { onNext:
                 ? 'bg-green-600 text-white hover:bg-green-700' 
                 : 'bg-gray-300 text-gray-500 cursor-not-allowed'
             }`}
-            disabled={!agreed}
-            onClick={() => agreed && onNext({ gender: gender || 'not specified', termsAccepted: agreed })}
+            disabled={!agreed || !account || savingConsent}
+            onClick={proceed}
           >
             Continue
           </button>
@@ -3106,6 +3137,7 @@ const PhysicalStep = memo(function PhysicalStep({
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-base font-semibold text-gray-900">Daily calories</h2>
+                  <MedicalNotice kind="targets" />
                   <p className="text-xs text-gray-500">Calculated from your weekly pace.</p>
                   <p className="text-xs text-gray-500">
                     Maintenance calories use your age, height, weight, sex, and activity level.
@@ -3244,9 +3276,9 @@ const PhysicalStep = memo(function PhysicalStep({
             </section>
 
             {dietWarnings.length > 0 && (
-              <div className="border-l-4 border-amber-400 pl-3">
-                <p className="text-sm font-semibold text-amber-900 mb-1">Diet warnings</p>
-                <ul className="list-disc list-inside text-sm text-amber-800 space-y-1">
+              <div className="border-l-4 border-green-400 pl-3">
+                <p className="text-sm font-semibold text-gray-900 mb-1">Diet warnings</p>
+                <ul className="list-disc list-inside text-sm text-green-800 space-y-1">
                   {dietWarnings.map((warning, idx) => (
                     <li key={`${warning}-${idx}`}>{warning}</li>
                   ))}
@@ -3301,7 +3333,7 @@ const PhysicalStep = memo(function PhysicalStep({
       />
       <h2 className="text-2xl font-bold mb-2">What is your date of birth?</h2>
       <p className="mb-4 text-gray-600">
-        We’ll calculate your age from your birthdate to set safe calorie and nutrition targets.
+        We’ll calculate your age from your birthdate to estimate calorie and nutrition targets.
       </p>
       <div className="grid grid-cols-3 gap-3 mb-2">
         <div ref={birthDayRef} className="relative">
@@ -3614,7 +3646,7 @@ const PhysicalStep = memo(function PhysicalStep({
       )}
       <div className="mb-6">
         <h2 className="text-2xl font-bold mb-2">Do you have diabetes?</h2>
-        <p className="mb-3 text-gray-600">Helps set safer sugar and carb targets.</p>
+        <p className="mb-3 text-gray-600">Helps estimate sugar and carb targets. Follow your clinician’s plan for diabetes care.</p>
         <div className="grid grid-cols-2 gap-2 mb-2">
             {[
               { key: 'type1', label: 'Type 1' },
@@ -3640,7 +3672,8 @@ const PhysicalStep = memo(function PhysicalStep({
       </div>
       <div className="mb-8">
         <h2 className="text-2xl font-bold mb-2">Add your food allergies</h2>
-        <p className="mb-3 text-gray-600">We&apos;ll warn you during new food analyses. This will never block foods.</p>
+        <MedicalNotice kind="nutrition" />
+        <p className="mb-3 text-gray-600">Helfi may flag some ingredients during food analysis. It cannot prevent you from logging a food.</p>
         <div className="flex flex-col sm:flex-row gap-2 mb-3">
           <div className="flex-1 flex gap-2">
             <input
@@ -6499,7 +6532,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
               <div className="flex-1">
                 <div className="font-medium text-blue-900">AI Analysis Ready</div>
                 <div className="text-sm text-blue-700">
-                  We'll analyze your supplements for interactions, optimal timing, and missing nutrients.
+                  Helfi can flag possible interactions and suggest questions for your pharmacist about timing and nutrition.
                 </div>
               </div>
             </div>
@@ -7863,7 +7896,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
               <div className="flex-1">
                 <div className="font-medium text-orange-900">Important Safety Check</div>
                 <div className="text-sm text-orange-700">
-                  We'll analyze potential interactions between your medications and supplements.
+                  Helfi can flag some possible interactions between your medicines and supplements.
                 </div>
               </div>
             </div>
@@ -7898,6 +7931,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
           </div>
         )}
 
+        <MedicalNotice kind="interactions" />
         {/* Navigation Buttons */}
         <div className="space-y-3">
           <button 
@@ -8180,9 +8214,9 @@ function BloodResultsStep({
         <div className="mb-6 rounded-lg border border-emerald-100 bg-emerald-50 px-4 py-4 text-sm text-emerald-900">
           <h3 className="font-semibold mb-2">How your blood results are kept safe</h3>
           <ul className="list-disc list-inside space-y-1 text-emerald-900">
-            <li>Your report is stored in a locked format so only your account can read it.</li>
-            <li>We never save your PDF password. It is used once to read the file and then discarded.</li>
-            <li>By default, the original PDF is removed after we read it, unless you choose to keep it.</li>
+            <li>Check extracted results against your original and review them with your doctor.</li>
+            <li>Helfi uses the PDF password for this upload and saves a verification value, not the readable password.</li>
+            <li>After extraction we try to remove the original. Check for cleanup errors. Saved results and history are separate.</li>
           </ul>
           <div className="mt-3 text-emerald-900">
             <strong>Password‑protected PDFs:</strong> tick “My PDF is password‑protected”, enter the password, and then upload.
@@ -8823,6 +8857,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
         {!analysisResult ? (
           <section aria-live="polite" className="mb-6 space-y-3">
             <h2 className="text-xl font-bold text-gray-900">Check needed</h2>
+            <MedicalNotice kind="interactions" />
             <p className="text-gray-700">
               {error || (supplements.length || medications.length
                 ? 'There is no complete check for this list, including doses, times and days. Go back to Medications to run a check.'
@@ -8852,8 +8887,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
             {analysisResult.overallRisk === 'high' && '🔴 High Risk'}
           </div>
         </div>
-
-
+        <MedicalNotice kind="interactions" />
 
         {/* Summary */}
         <div className="mb-6 p-4 bg-blue-50 rounded-lg">
@@ -9011,8 +9045,8 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
               <div className="mb-6">
                 <div className="bg-green-50 border border-green-200 rounded-lg p-4 text-center">
                   <div className="text-green-600 text-4xl mb-2">✅</div>
-                  <h3 className="text-lg font-semibold text-green-900 mb-1">No major cautions found</h3>
-                  <p className="text-green-800 text-sm">No major supplement and medication cautions were found in this check. Ask a qualified healthcare professional before making changes.</p>
+                  <h3 className="text-lg font-semibold text-green-900 mb-1">No major cautions flagged by this check</h3>
+                  <p className="text-green-800 text-sm">This does not confirm that a combination is safe. Ask your doctor or pharmacist to check it.</p>
                 </div>
               </div>
             );
@@ -9063,6 +9097,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
             {/* Previous Analysis History heading on separate line */}
             <div className="mb-4">
               <h3 className="text-lg font-semibold mb-3">Previous Analysis History</h3>
+              <MedicalNotice kind="interactions" />
               {/* Show History dropdown on separate line */}
               <button
                 type="button"
@@ -10635,7 +10670,7 @@ export default function Onboarding() {
 
         {/* Content */}
         <div className="flex-1 px-4 py-2 pb-20">
-          {step === 0 && <GenderStep onNext={handleNext} initial={form.gender} initialAgreed={form.termsAccepted} onPartialSave={persistForm} />}
+          {step === 0 && <GenderStep key={session?.user?.id} onNext={handleNext} initial={form.gender} onPartialSave={persistForm} />}
           {step === 1 && <PhysicalStep onNext={handleNext} onBack={handleBack} initial={form} onPartialSave={persistForm} serverHydrationKey={serverHydrationKey} onUnsavedChange={markUnsavedChanges} onInsightsSaved={() => { setHasGlobalUnsavedChanges(false); syncFormBaseline(); }} />}
           {step === 2 && <ExerciseStep onNext={handleNext} onBack={handleBack} initial={form} onPartialSave={persistForm} onUnsavedChange={markUnsavedChanges} onInsightsSaved={() => { setHasGlobalUnsavedChanges(false); syncFormBaseline(); }} />}
           {step === 3 && <HealthGoalsStep onNext={handleNext} onBack={handleBack} initial={form} onPartialSave={persistForm} onUnsavedChange={markUnsavedChanges} onInsightsSaved={() => { setHasGlobalUnsavedChanges(false); syncFormBaseline(); }} />}

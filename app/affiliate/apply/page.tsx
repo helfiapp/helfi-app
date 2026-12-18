@@ -4,8 +4,10 @@ import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 
+import { AFFILIATE_TERMS_VERSION as termsVersion } from '@/lib/affiliate-terms'
+
 export default function AffiliateApplyPage() {
-  const termsVersion = '2025-12-22'
+  const [screeningPermission, setScreeningPermission] = useState(false)
   const signinHref = '/auth/signin?next=%2Faffiliate%2Fapply'
   const signupHref = '/auth/signin?mode=signup&next=%2Faffiliate%2Fapply'
   const { data: session, status } = useSession()
@@ -57,6 +59,7 @@ export default function AffiliateApplyPage() {
           primaryChannel,
           primaryChannelOther,
           audienceSize,
+          screeningPermission,
           termsAccepted,
           termsVersion,
           promotionMethod,
@@ -255,6 +258,13 @@ export default function AffiliateApplyPage() {
                 minLength={10}
               />
             </div>
+            <p className="text-sm leading-5 text-gray-700">
+              Global 22 Pty Ltd uses your contact details, promotion plan, device and network information to review applications and prevent abuse. Do not include health details. Read about overseas providers and your rights in our <a className="underline" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.
+            </p>
+            <label className="flex items-start gap-3 text-sm text-gray-700">
+              <input type="checkbox" className="mt-1" checked={screeningPermission} onChange={e => setScreeningPermission(e.target.checked)} />
+              <span>Optional. If my AI permission is on, Helfi may send my promotion channel, website, audience size and promotion plan to its screening provider, which may include OpenAI in the US, for possible automatic approval. Otherwise a person will review my application.</span>
+            </label>
             <label htmlFor="affiliate-terms" className="flex items-start gap-3 text-sm text-gray-700">
               <input
                 id="affiliate-terms"
@@ -265,8 +275,8 @@ export default function AffiliateApplyPage() {
                 required
               />
               <span>
-                I agree to the{' '}
-                <Link href="/affiliate/terms" className="text-helfi-green underline">
+                I am 18 or older and agree to the <a href="/terms" target="_blank" rel="noopener" className="underline">Terms of Use</a>, including the limited business indemnity, and the{' '}
+                <Link href="/affiliate/terms" target="_blank" rel="noopener" className="text-helfi-green underline">
                   Affiliate Program Terms
                 </Link>
                 .

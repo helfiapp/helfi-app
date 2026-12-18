@@ -56,8 +56,9 @@ export default function PublicFooter() {
           <div>
             <h4 className="font-semibold mb-4">Legal</h4>
             <ul className="space-y-2 text-gray-400">
+              <li><Link href="/consumer-health-data" className="hover:text-white">Consumer Health Data Privacy Policy</Link></li>
               <li><Link href="/privacy" className="hover:text-white">Privacy Policy</Link></li>
-              <li><Link href="/terms" className="hover:text-white">Terms of Service</Link></li>
+              <li><Link href="/terms" className="hover:text-white">Terms of Use</Link></li>
               <li><Link href="/support" className="hover:text-white">Contact</Link></li>
             </ul>
           </div>

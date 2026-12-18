@@ -44,7 +44,11 @@ export function PrivacyScreen({ navigation }: { navigation: any }) {
         </View>
 
         <View style={{ marginTop: theme.spacing.lg }}>
-          {privacyPolicy.sections.map((section) => (
+          <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://helfi.ai/consumer-health-data').catch(() => {})}
+          style={{ minHeight: 44, justifyContent: 'center', marginBottom: theme.spacing.md }}>
+          <Text style={{ color: theme.colors.primary, textDecorationLine: 'underline' }}>Consumer Health Data Privacy Policy</Text>
+        </Pressable>
+        {privacyPolicy.sections.map((section) => (
             <View key={section.title} style={{ marginBottom: theme.spacing.lg }}>
               <Text style={{ fontSize: 18, fontWeight: '700', color: theme.colors.text, marginBottom: 8 }}>{section.title}</Text>
 

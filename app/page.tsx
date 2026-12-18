@@ -8,6 +8,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import PublicFooter from '@/components/marketing/PublicFooter'
 import { useSession } from 'next-auth/react'
+import MedicalDisclaimerBanner from '@/components/marketing/MedicalDisclaimerBanner'
 import PublicHeader from '@/components/marketing/PublicHeader'
 import { absoluteUrl } from '@/lib/site-url'
 // Back to Top Button Component
@@ -183,7 +184,6 @@ export default function SplashPage() {
   }
   const [videoPlaying, setVideoPlaying] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
-  const [isDisclaimerOpen, setIsDisclaimerOpen] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     const video = videoRef.current
@@ -320,42 +320,7 @@ export default function SplashPage() {
   return (
     <div className="min-h-screen bg-white text-gray-900">
       <a href="#main" className="sr-only focus:not-sr-only focus:block focus:p-3 focus:text-center">Skip to main content</a>
-      {/* Medical Disclaimer Banner */}
-      <div className="bg-[#267245] text-white">
-        <div className="max-w-6xl mx-auto px-4">
-          <button
-            type="button"
-            onClick={() => setIsDisclaimerOpen((prev) => !prev)}
-            className="w-full flex items-center justify-center gap-2 py-3 text-sm font-semibold tracking-wide"
-            aria-expanded={isDisclaimerOpen}
-            aria-controls="medical-disclaimer-content"
-          >
-            <span>Medical Disclaimer</span>
-            <svg
-              className={`w-4 h-4 transition-transform duration-300 ${isDisclaimerOpen ? 'rotate-180' : ''}`}
-              viewBox="0 0 20 20"
-              fill="currentColor"
-              aria-hidden="true"
-            >
-              <path d="M10 14l-6-7h12l-6 7z" />
-            </svg>
-          </button>
-          <div
-            id="medical-disclaimer-content"
-            hidden={!isDisclaimerOpen}
-            className="pb-4"
-          >
-            <p className="text-sm text-white/95 text-center">
-              Helfi is not a medical device and does not provide medical advice, diagnosis, or treatment. Always consult
-              with a qualified healthcare provider before making health-related decisions.{' '}
-              <Link href="/terms" className="font-bold text-white hover:text-white/90">
-                View full disclaimer
-              </Link>
-            </p>
-          </div>
-        </div>
-      </div>
-
+      <MedicalDisclaimerBanner />
       {/* Navigation */}
       <PublicHeader />
 
@@ -599,6 +564,7 @@ export default function SplashPage() {
           <p className="mt-2 text-gray-700">Earn commission on qualifying referrals.</p>
           <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3 font-semibold text-[#267245] [&_a:hover]:text-[#143d24]">
             <Link href="/affiliate/apply">Apply to join</Link>
+            <Link href="/consumer-health-data">Consumer Health Data Privacy Policy</Link>
             <Link href="/affiliate/terms">Affiliate terms</Link>
           </div>
         </section>

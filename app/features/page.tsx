@@ -1,6 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import type { Metadata } from 'next'
+import MedicalDisclaimerBanner from '@/components/marketing/MedicalDisclaimerBanner'
 import PublicHeader from '@/components/marketing/PublicHeader'
 import PublicFooter from '@/components/marketing/PublicFooter'
 import { absoluteUrl } from '@/lib/site-url'
@@ -27,7 +28,8 @@ export default function FeaturesIndexPage() {
   }
   return (
     <div className="bg-white text-[#102f22]">
-      <PublicHeader/>
+      <MedicalDisclaimerBanner />
+      <PublicHeader />
       <main className="mx-auto max-w-6xl px-5 pb-8">
         <header className="mx-auto max-w-2xl py-12 text-center md:py-16">
           <h1 className="text-5xl font-bold tracking-[-.055em] md:text-6xl">See Helfi <span className="text-[#267245]">in action</span></h1>

@@ -11,7 +11,7 @@ export default function MedicationsAvoidPage() {
   if (!items.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        No medications in your current regimen are flagging as risky for this issue. Continue logging updates so we can keep monitoring interactions.
+        No medication cautions are listed here. This cannot rule out side effects or interactions. Ask your pharmacist to check your list.
       </div>
     )
   }
@@ -24,11 +24,11 @@ export default function MedicationsAvoidPage() {
           <p className="text-sm text-rose-700 mt-1 leading-relaxed">{medication.reason}</p>
           <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-rose-700">
             <div>
-              <dt className="text-xs uppercase tracking-wide">Dose</dt>
+              <dt className="text-xs uppercase tracking-wide">Logged dose</dt>
               <dd>{medication.dosage || 'Not logged'}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase tracking-wide">Timing</dt>
+              <dt className="text-xs uppercase tracking-wide">Logged timing</dt>
               <dd>
                 {Array.isArray(medication.timing) && medication.timing.length
                   ? medication.timing.join(', ')

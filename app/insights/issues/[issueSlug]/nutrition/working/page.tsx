@@ -11,7 +11,7 @@ export default function NutritionWorkingPage() {
   if (!items.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        We don’t yet see foods in your log that directly support this issue. Check the “Suggested Foods” tab for ideas and log meals so we can track wins.
+        There are no food notes for this issue yet. Missing information can affect these results.
       </div>
     )
   }

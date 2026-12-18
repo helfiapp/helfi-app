@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice, { sharedFoodWarning } from '@/components/MedicalNotice'
 import foodDesign from '../food-design.module.css'
 import { saveFoodFavorites } from '@/lib/food/save-favorites'
 import { requestFoodAnalysis } from '@/native/src/lib/foodAnalysisRequest'
@@ -5247,7 +5248,7 @@ export default function MealBuilderClient() {
       }
       const notices = [data.healthWarning, data.alternatives, data.dietWarning, data.dietAlternatives]
         .filter(value => typeof value === 'string' && value.trim())
-      if (notices.length) window.alert(notices.join('\n\n'))
+      if (notices.length) window.alert([sharedFoodWarning, ...notices].join('\n\n'))
       addItemsFromAi(detected)
       added = true
       setMealName((current) => suggestMealName(detected, current))
@@ -7826,6 +7827,7 @@ export default function MealBuilderClient() {
                 <button type="button" aria-pressed={energyUnit === 'kJ'} onClick={() => setEnergyUnit('kJ')} className={`min-h-11 border px-3 py-2 text-sm ${energyUnit === 'kJ' ? 'border-emerald-600 text-emerald-700 bg-emerald-50' : 'border-gray-300 text-gray-600'}`}>kJ</button>
               </div>
             </div>
+            <MedicalNotice kind="nutrition" />
             <div className="mt-3" aria-live="polite" aria-atomic="true">
               <NutrientCards energyUnit={energyUnit} values={portionAmountError ? {} : mealTotals} />
             </div>

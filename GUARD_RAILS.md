@@ -1,3 +1,8 @@
+## Medical warnings and legal notices · HEL-581 · 18 December 2026
+
+Previous live baseline 49cb3fbd (18 December 2026). Keep the public and bundled app policies sourced from native/src/content/legal.ts. Show fixed warnings at the point of analysis and in saved, shared, spoken, printed and emailed results even when generated text omits them. Never promise a diagnosis, universal deletion, an absolute waiver of liability or verified provider suitability. Keep AI sharing separate. Require current and explicit upload consent for every lab report and separate permission for protected documents. Never use a shared browser flag as proof of acceptance. Keep referral screening optional, with manual review if either permission is missing. Preserve statutory rights and get qualified advice before expanding clinical claims or territories.
+Run node scripts/web-medical-notices-check.cjs and node scripts/legal-safety-check.cjs with the page checks.
+
 ## Health Intake and seven-day reports · HEL-582 · 18 December 2026
 
 Previous release a5340f7e. Preserve actual days, doses, timing and unknown values for both product lists. Never let an empty supplement list skip the medication save. Keep the real-goal and complete-profile checks, current AI permission, opt-outs and wallet enforcement. Reuse a review only for matching products, doses, times and schedules. Product directories identify names. They cannot certify safety. An unavailable or incomplete review cannot be saved as low risk.

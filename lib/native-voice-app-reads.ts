@@ -131,11 +131,12 @@ export async function readVoiceAppData(request: NextRequest, userId: string, inp
     const identity = { reportId: row.id, status, periodStart: row.periodStart, periodEnd: row.periodEnd, navigation }
     if (status !== 'READY') return result(status === 'LOCKED' ? 'That report is locked. Open Insights to check access.' : status === 'RUNNING' ? 'That report is still being prepared. Its contents are not ready to read.' : 'That report did not complete. There is no ready report content to read.', identity)
     const section = values.section ?? 'summary'
+    const safetyNotice = 'This report is not medical advice. AI can make mistakes. Check with a qualified health professional before acting. In an emergency, call local emergency services immediately.'
     const payload = typeof row.report === 'string' ? (() => { try { return object(JSON.parse(row.report)) } catch { return {} } })() : row.report && typeof row.report === 'object' && !Array.isArray(row.report) ? row.report : {}
     const stored = (value: unknown) => typeof value === 'string' && value.trim() && value.length <= 20000 ? value : fail('That stored report text is unavailable or too long to read here. Please open Insights.')
     if (section === 'summary') {
       const summary = stored(typeof row.summary === 'string' && row.summary.trim() ? row.summary : payload.summary)
-      return result(`Stored report summary:\n${summary}`, { ...identity, section, storedText: summary })
+      return result(`${safetyNotice} Stored report summary:\n${summary}`, { ...identity, section, storedText: summary })
     }
     const rawBucket = payload.sections?.[section]
     if (!rawBucket || typeof rawBucket !== 'object' || Array.isArray(rawBucket)) return result('That report has no stored text for the selected section. Please choose another section or open Insights.', { ...identity, section })
@@ -156,7 +157,7 @@ export async function readVoiceAppData(request: NextRequest, userId: string, inp
     }
     if (!spoken.length) return result('That report section has no stored entries.', { ...identity, section })
     if (spoken.join('\n').length > 20000) fail('That section is too long to read here. Please open Insights.')
-    return result(`Stored ${section} section:\n${spoken.join('\n')}`, { ...identity, section, storedContent: content })
+    return result(`${safetyNotice} Stored ${section} section:\n${spoken.join('\n')}`, { ...identity, section, storedContent: content })
   }
   if (action === 'credit.balance') {
     const data = await get(request, '/api/credit/status', creditStatus.GET)

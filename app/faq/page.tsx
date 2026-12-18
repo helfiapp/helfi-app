@@ -13,12 +13,16 @@ export default function FAQPage() {
       category: "Getting Started",
       questions: [
         {
+          q: "Can I use Helfi for medical decisions?",
+          a: "No. Helfi provides general information, not medical advice. AI can miss serious problems. Ask your doctor or pharmacist before acting. In an emergency, call local emergency services immediately."
+        },
+        {
           q: "How do I get started with Helfi?",
           a: "Create an account and complete Health Setup with your health goals and the details you choose to share. You can use ordinary tracking without AI. AI features require your separate data-sharing permission."
         },
         {
           q: "What information do I need to provide during onboarding?",
-          a: "You'll provide basic information like height, weight, age, activity level, health goals, current medications, supplements, and any dietary preferences or restrictions. All information is kept secure and private."
+          a: "You'll provide basic information like height, weight, age, activity level, health goals, current medications, supplements, and any dietary preferences or restrictions. Share only what you need for your chosen features. See our Privacy Policy for how we handle health details."
         },
         {
           q: "How long does it take to see results?",
@@ -35,7 +39,7 @@ export default function FAQPage() {
         },
         {
           q: "How accurate are the nutrition estimates?",
-          a: "Food photo results are estimates. You can always review, edit, or replace them before relying on your diary totals."
+          a: "Food photo results are estimates. Check portions and labels. Never rely on estimates for allergy safety or medication dosing."
         },
         {
           q: "Can I track meals without photos?",
@@ -73,7 +77,7 @@ export default function FAQPage() {
       questions: [
         {
           q: "How is my health data protected?",
-          a: "Helfi uses account controls and encryption to protect data. Service providers help store and process it. With your separate AI permission, selected data is sent to OpenAI for AI features. See the Privacy Policy for details."
+          a: "Helfi uses account controls and encryption to protect data. Service providers help store and process it. With your separate AI permission, selected data is sent to OpenAI for AI features. Where offered, Google Gemini can read a single food photo with separate permission for that upload. See the Privacy Policy for details."
         },
         {
           q: "Can I delete my data?",

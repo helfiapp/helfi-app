@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { hasAiSharingConsent } from '@/lib/ai-consent'
+import { AFFILIATE_TERMS_VERSION } from '@/lib/affiliate-terms'
 import { prisma } from '@/lib/prisma'
 import { screenAffiliateApplication } from '@/lib/affiliate-screening'
 import { notifyAdminAffiliateManualReview } from '@/lib/affiliate-admin-email'
@@ -8,7 +10,7 @@ import { getAffiliateUser } from '@/lib/affiliate-auth'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const AFFILIATE_TERMS_VERSION = '2025-12-22'
+
 
 function getClientIp(request: NextRequest): string | null {
   const header = request.headers.get('x-forwarded-for')
@@ -28,7 +30,7 @@ export async function POST(request: NextRequest) {
   const primaryChannel = String(body?.primaryChannel || '').trim()
   const primaryChannelOther = body?.primaryChannelOther ? String(body.primaryChannelOther).trim() : null
   const audienceSize = body?.audienceSize ? String(body.audienceSize).trim() : null
-  const termsAccepted = Boolean(body?.termsAccepted)
+  const termsAccepted = body?.termsAccepted === true
   const termsVersion = String(body?.termsVersion || '').trim()
   const promotionMethod = String(body?.promotionMethod || '').trim()
   const notes = body?.notes ? String(body.notes).trim() : null
@@ -125,21 +127,17 @@ export async function POST(request: NextRequest) {
     select: { id: true },
   })
 
-  const screening = await screenAffiliateApplication({
-    email,
-    name,
-    website,
-    primaryChannel,
-    primaryChannelOther,
-    audienceSize,
-    promotionMethod,
-    notes,
-    ip,
-    userAgent,
-    country,
-    region,
-    city,
-  })
+  // Do not transmit identity, network identifiers or free-form notes to a screening provider.
+  const manual = {
+    riskLevel: 'MEDIUM' as const, recommendedAction: 'MANUAL_REVIEW' as const,
+    reasoning: 'Review by a person requested or required.', raw: null,
+  }
+  const allowScreening = body?.screeningPermission === true && await hasAiSharingConsent(user.id).catch(() => false)
+  const screening = allowScreening
+    ? await screenAffiliateApplication({
+        email: '', name: '', website, primaryChannel, primaryChannelOther, audienceSize, promotionMethod,
+      }).catch(() => manual)
+    : manual
 
   const isLowAutoApprove = screening.riskLevel === 'LOW' && screening.recommendedAction === 'AUTO_APPROVE'
 

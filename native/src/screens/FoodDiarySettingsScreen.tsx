@@ -5,6 +5,7 @@ import Slider from '@react-native-community/slider'
 import { API_BASE_URL } from '../config'
 import { calculateDailyTargets } from '../lib/dailyTargets'
 import { useAppMode } from '../state/AppModeContext'
+import { MedicalNotice } from '../components/MedicalNotice'
 import { Screen } from '../ui/Screen'
 import { theme } from '../ui/theme'
 
@@ -308,9 +309,11 @@ export function FoodDiarySettingsScreen() {
             />
           </View>
 
+          <MedicalNotice topic="nutrition" />
+
           <View style={{ gap: 8 }}>
             <Text style={{ color: theme.colors.text, fontWeight: '600', fontSize: 16 }}>Prompt frequency</Text>
-            <Text style={{ color: theme.colors.muted }}>Only high risk is recommended.</Text>
+            <Text style={{ color: theme.colors.muted }}>“High risk” refers to your prompt settings. It cannot tell you if food is safe.</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {([
                 { key: 'always', label: 'Always' },

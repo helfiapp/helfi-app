@@ -139,6 +139,7 @@ export default function RootLayout({
                     path === '/list-your-practice' ||
                     path === '/list-your-practice/start' ||
                     path === '/privacy' ||
+                    path === '/consumer-health-data' ||
                     path === '/terms' ||
                     path === '/help' ||
                     path === '/faq' ||

@@ -1,4 +1,5 @@
 'use client'
+import MedicalNotice from '@/components/MedicalNotice'
 import { takeFoodPhoto } from '@/lib/food-photo-handoff'
 import foodDesign from './food-design.module.css'
 import { saveFoodFavorites } from '@/lib/food/save-favorites'
@@ -20793,19 +20794,20 @@ Please add nutritional information manually if needed.`);
         const hasTriggers = triggerPreview.length > 0
         return (
           <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[10000] w-[94%] max-w-2xl">
-            <div className="relative overflow-hidden rounded-3xl border border-amber-200/70 bg-white/95 shadow-2xl backdrop-blur">
-              <div className="absolute inset-0 bg-gradient-to-r from-amber-50 via-white to-emerald-50 opacity-80" />
+            <div className="relative max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-3xl border border-green-200 bg-white/95 shadow-2xl backdrop-blur">
+              <div className="absolute inset-0 bg-gradient-to-r from-green-50 via-white to-emerald-50 opacity-80" />
               <div className="relative flex items-start gap-4 p-4 sm:p-5">
-                <div className="h-11 w-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shadow-sm">
+                <div className="h-11 w-11 shrink-0 rounded-2xl bg-green-100 text-[#267245] flex items-center justify-center shadow-sm">
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M5.07 19h13.86c1.2 0 1.96-1.3 1.35-2.32L13.4 4.64c-.6-1.04-2.08-1.04-2.68 0L3.72 16.68c-.6 1.02.15 2.32 1.35 2.32z" />
                   </svg>
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm sm:text-base font-semibold text-gray-900">Health check recommended</div>
+                  <MedicalNotice kind="nutrition" />
                   <p className="mt-1 text-sm text-gray-700">
                     {hasTriggers
-                      ? 'High-risk meal detected (sugar/carbs/fat). Run a quick check aligned to your settings?'
+                      ? 'An estimated nutrient amount exceeds your settings. Run a quick check?'
                       : 'Health check is enabled for this meal. Run a quick check aligned to your settings?'}
                   </p>
                   {hasTriggers && (
@@ -20833,7 +20835,7 @@ Please add nutritional information manually if needed.`);
                     </div>
                   )}
                   {healthCheckError && (
-                    <div className="mt-2 text-xs text-amber-700">{healthCheckError}</div>
+                    <div className="mt-2 text-xs text-red-700">{healthCheckError}</div>
                   )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <button
@@ -20889,6 +20891,7 @@ Please add nutritional information manually if needed.`);
           </div>
           <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
             <div className="text-lg font-semibold text-gray-900">Summary</div>
+            <MedicalNotice kind="nutrition" />
             <div className="text-base text-gray-800 whitespace-pre-line">{healthCheckResult.summary}</div>
             {(healthCheckResult.triggers.length > 0 || healthCheckResult.flags.length > 0) && (
               <div className="rounded-2xl border border-gray-200 bg-gray-50 px-4 py-4 space-y-3">
@@ -23099,6 +23102,7 @@ Please add nutritional information manually if needed.`);
                   {(editingEntry || showAiResult) ? (
                     <div className="mb-4 space-y-3">
                       <div className="block text-lg font-semibold text-gray-900">Review your meal</div>
+                      <MedicalNotice kind="nutrition" />
                       <p className="text-sm text-gray-600">Check the name, foods and amounts before saving. Use Edit food to correct an ingredient.</p>
                       <div>
                         <label htmlFor="review-meal-name" className="block text-sm font-medium text-gray-700 mb-1">Meal name</label>
@@ -24510,6 +24514,7 @@ Please add nutritional information manually if needed.`);
                       <div className="mt-2 text-xs text-gray-600">Calorie modals are not available when you manually input the information.</div>
                     )}
                     
+                    {(healthWarning || dietWarning) && <MedicalNotice kind="nutrition" />}
                     {/* Health Warning */}
                     {healthWarning && (
                       <div className="mt-4 p-4 bg-red-50 border border-red-200 rounded-lg">
@@ -27125,6 +27130,7 @@ Please add nutritional information manually if needed.`);
                           </button>
                         </div>
                       </div>
+                      <MedicalNotice kind="targets" />
                       {summaryReady && (
                         <>
                           {source.length === 0 && (
@@ -30650,6 +30656,7 @@ Please add nutritional information manually if needed.`);
 
               <div className="mt-7">
                 <div className="text-sm font-semibold text-gray-900">Daily totals after adding</div>
+                <MedicalNotice kind="targets" />
                 <div className="text-xs text-gray-500 mt-1">
                   This shows what your full day would look like if you added this.
                 </div>
@@ -31041,6 +31048,7 @@ Please add nutritional information manually if needed.`);
 
               <div className="mt-7">
                 <div className="text-sm font-semibold text-gray-900">Daily totals after adding</div>
+                <MedicalNotice kind="targets" />
                 <div className="text-xs text-gray-500 mt-1">
                   This updates live as you change amounts.
                 </div>

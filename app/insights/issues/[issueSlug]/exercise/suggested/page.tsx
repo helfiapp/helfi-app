@@ -9,7 +9,7 @@ export default function ExerciseSuggestedPage() {
   if (!items.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        Nice work—your current training covers the key movements we recommend. Keep logging intensity and recovery notes.
+        There are no activity ideas to display. Ask a clinician what level of exercise suits you.
       </div>
     )
   }

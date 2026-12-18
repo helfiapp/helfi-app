@@ -11,7 +11,7 @@ export default function SupplementsWorkingPage() {
   if (!items.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        You're currently not taking any supplements that could help with this health issue. Please go back and click on the “Suggested Supplements” tab on the previous page.
+        No supplement notes are available for this issue. Ask a clinician whether your supplements are helping.
       </div>
     )
   }
@@ -24,11 +24,11 @@ export default function SupplementsWorkingPage() {
           <p className="text-sm text-emerald-800 mt-1 leading-relaxed">{supplement.reason}</p>
           <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-gray-700">
             <div>
-              <dt className="text-xs uppercase text-gray-500 tracking-wide">Dose</dt>
+              <dt className="text-xs uppercase text-gray-500 tracking-wide">Logged dose</dt>
               <dd>{supplement.dosage || 'Not logged yet'}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase text-gray-500 tracking-wide">Timing</dt>
+              <dt className="text-xs uppercase text-gray-500 tracking-wide">Logged timing</dt>
               <dd>
                 {Array.isArray(supplement.timing) && supplement.timing.length
                   ? supplement.timing.join(', ')

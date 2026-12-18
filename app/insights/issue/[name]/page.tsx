@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
@@ -55,6 +56,7 @@ export default function IssueDetail() {
         </div>
       </div>
       <div className="max-w-4xl mx-auto px-4 py-6 space-y-4">
+        <MedicalNotice kind="general" />
         {/* Report options */}
         <div className="bg-white border border-gray-200 rounded-lg p-4">
           <div className="font-semibold mb-2">Generate report</div>

@@ -26,6 +26,7 @@ import { API_BASE_URL } from '../config'
 import { buildNativeAuthHeaders } from '../lib/nativeAuthHeaders'
 import type { MainStackParamList } from '../navigation/MainNavigator'
 import { useAppMode } from '../state/AppModeContext'
+import { MedicalNotice } from '../components/MedicalNotice'
 import { Screen } from '../ui/Screen'
 import { EntryActionsButton, EntryActionsMenu } from '../ui/EntryActionsMenu'
 import { theme } from '../ui/theme'
@@ -1780,6 +1781,7 @@ export function MoodTrackerScreen() {
               </Pressable>
             </View>
 
+            <MedicalNotice topic="mood" />
             {trendPct != null ? (
               <Text style={{ marginTop: 4, color: theme.colors.primary, fontWeight: '600' }}>
                 {trendPct >= 0 ? '▲' : '▼'} {Math.abs(trendPct).toFixed(0)}% vs previous period

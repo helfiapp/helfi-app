@@ -83,11 +83,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const data = await request.json()
-    if (sessionEmail) {
-      data.userId = sessionEmail
+    const incoming = await request.json()
+    // Discard legacy default-on events. Never persist personal fields from browser events.
+    if (sessionEmail && (incoming?.optionalSettings !== true ||
+        !['setting_changed_darkMode', 'setting_changed_hapticsEnabled', 'setting_changed_profileVisibility'].includes(incoming.action))) {
+      return NextResponse.json({ success: true, recorded: false })
     }
-    
+    const data = sessionEmail ? { action: incoming.action } : incoming
+
     await ensureAnalyticsTable()
 
     const now = new Date()
@@ -109,12 +112,8 @@ export async function POST(request: NextRequest) {
       JSON.stringify(analyticsEvent)
     )
     
-    console.log('📊 Analytics Event Recorded:', {
-      action: data.action,
-      userId: data.userId,
-      timestamp: analyticsEvent.timestamp
-    })
-    
+    if (sessionEmail) return NextResponse.json({ success: true, recorded: true })
+
     const totalEvents = await fetchTotalEvents()
     return NextResponse.json({ 
       success: true, 

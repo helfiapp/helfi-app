@@ -369,6 +369,7 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
     '/auth/reset-password',
     '/onboarding',
     '/privacy',
+    '/consumer-health-data',
     '/terms',
     '/help',
     '/faq',

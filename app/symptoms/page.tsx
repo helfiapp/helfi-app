@@ -1,4 +1,5 @@
 'use client'
+import MedicalNotice from '@/components/MedicalNotice'
 import { Cog6ToothIcon } from '@heroicons/react/24/outline'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -52,7 +53,7 @@ export default function SymptomAnalysisPage() {
   const phases = useMemo(() => [
     'Gathering context',
     'Preparing general notes',
-    'Checking urgent warning signs',
+    'Preparing general safety reminders',
     'Drafting questions to discuss'
   ], [])
 
@@ -274,14 +275,7 @@ export default function SymptomAnalysisPage() {
             <h1 className="text-xl font-semibold text-gray-900 mb-1">Record symptoms</h1>
             <p className="text-sm text-gray-600 mb-4">List symptoms separated by commas (e.g., headache, fever). Add duration and any notes.</p>
 
-            <div className="mb-4 text-xs text-gray-600 bg-yellow-50 border border-yellow-200 rounded-lg p-3">
-              <div className="font-semibold text-gray-900 mb-1">Important medical note</div>
-              <p>
-                Helfi is for general health tracking and organisation only. It does not provide medical advice,
-                diagnosis, or treatment. Always seek a doctor's advice in addition to using this app and before
-                making medical decisions.
-              </p>
-            </div>
+            <MedicalNotice kind="clinical" />
 
             <div className="mb-4 text-xs text-gray-600 bg-white border border-gray-200 rounded-lg p-3">
               <div className="font-semibold text-gray-900 mb-1">General health sources</div>
@@ -416,6 +410,7 @@ export default function SymptomAnalysisPage() {
               className="mt-6 bg-white rounded-lg shadow-sm border border-gray-200 p-4 md:p-6"
             >
               <h2 className="text-lg font-semibold text-gray-900 mb-2">Your symptom notes</h2>
+              <MedicalNotice kind="clinical" />
 
               {result.summary && (
                 <div className="mb-4">

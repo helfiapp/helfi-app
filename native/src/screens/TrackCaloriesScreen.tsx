@@ -551,7 +551,8 @@ function analyzedFoodLabelLooksBad(value: any) {
 }
 
 function photoReviewNotice(result: any) {
-  return [result?.healthWarning, result?.alternatives, result?.dietWarning, result?.dietAlternatives,
+  return ['Not medical advice. Photos can miss allergens. Check labels or ask the food provider before eating.',
+    result?.healthWarning, result?.alternatives, result?.dietWarning, result?.dietAlternatives,
     result?.nutritionNotice || 'Photo nutrition is an estimate. Check the food and portion amounts before saving.']
     .filter(value => typeof value === 'string' && value.trim()).join('\n\n')
 }
@@ -3826,7 +3827,9 @@ export function TrackCaloriesScreen() {
       return
     }
     setSaveRecipeCopy(false)
-    setPhotoNotice(prefill?.photoNotice || '')
+    setPhotoNotice(prefill?.photoNotice || (prefill?.recommendation
+      ? 'Not medical advice. Check allergens and dietary restrictions before eating.'
+      : ''))
     const prefillItems = prefill?.items || []
     const suggestion = prefill?.recommendation
     const yieldCount = suggestion?.recipe?.servings || 1
@@ -5556,7 +5559,8 @@ export function TrackCaloriesScreen() {
   const recommendedMealMeta = (meal: RecommendedMeal) => {
     const createdAt = meal.createdAt || ''
     const dateText = createdAt && Number.isFinite(new Date(createdAt).getTime()) ? new Date(createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
-    return [mealLabel(String(meal.category || recommendedTargetMeal)), dateText].filter(Boolean).join(' • ')
+    const mealDetails = [mealLabel(String(meal.category || recommendedTargetMeal)), dateText].filter(Boolean).join(' • ')
+    return mealDetails + '\nNot medical advice. Check allergens and dietary restrictions before eating.'
   }
 
   const openAskHelfiMealAdvice = () => {

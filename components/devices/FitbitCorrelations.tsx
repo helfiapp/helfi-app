@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useEffect, useMemo, useState } from 'react'
 
 type FitbitSeries = {
@@ -173,6 +174,7 @@ export default function FitbitCorrelations({ rangeDays = 30 }: { rangeDays?: num
         <div>
           <div className="text-sm text-gray-500">Correlations (last {rangeDays} days)</div>
           <div className="text-lg font-semibold text-gray-900">How your activity and sleep relate to mood</div>
+          <MedicalNotice kind="device" />
         </div>
       </div>
 

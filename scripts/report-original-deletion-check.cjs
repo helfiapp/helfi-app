@@ -14,12 +14,13 @@ function load(file, mocks, globals = {}) {
   return module.exports
 }
 
+const permission = load('lib/report-consent.ts', {})
 function fixture() {
   const state = { session: { user: { id: 'synthetic-owner', email: 'owner@example.test' } }, storageFailure: null,
     objectExists: true, markerFailure: false, transactionFailure: false, processingFailure: false,
     report: { id: 'synthetic-report', userId: 'synthetic-owner', status: 'PENDING', s3Key: 'reports/synthetic.pdf',
       originalDeletedAt: null, retainOriginal: false, consentRecordId: 'synthetic-consent', isPasswordProtected: false,
-      consentRecord: { decryptionConsent: true, passwordConsent: true } },
+      consentRecord: { userId: 'synthetic-owner', consentText: permission.reportPermissionText(false), decryptionConsent: true, passwordConsent: true } },
     labs: [], audit: [], events: [], commands: [], counts: { head: 0, extract: 0, encrypt: 0, create: 0, transactions: 0 },
   }
   class Command { constructor(input) { this.input = input } }
@@ -71,7 +72,7 @@ function fixture() {
     'next-auth': { getServerSession: async () => state.session }, 'next-auth/next': { getServerSession: async () => state.session },
     '@/lib/auth': { authOptions: {} }, '@/lib/prisma': { prisma },
     '@/lib/object-storage': { ...storage, head: async () => { state.counts.head++; return { url: 'https://synthetic.invalid/report' } } },
-    '@/lib/audit': { createAuditEvent: async event => { state.audit.push(event) } },
+    '@/lib/report-consent': permission, '@/lib/audit': { createAuditEvent: async event => { state.audit.push(event) } },
     '@prisma/client': { AuditEventType: enums, ReportStatus: enums },
     '@/lib/pdf-processor': { processPDF: async () => {
       state.counts.extract++; if (state.processingFailure) throw Error('Synthetic unreadable PDF')
@@ -97,6 +98,11 @@ function fixture() {
 }
 
 async function main() {
+  const stale = fixture()
+  stale.state.report.consentRecord.consentText = 'obsolete'
+  assert.equal((await stale.process(stale.request, stale.params)).status, 403)
+  assert.equal(stale.state.counts.extract, 0)
+
   for (const failure of ['throw', 'logical']) {
     const f = fixture(); f.state.storageFailure = failure
     assert.equal((await f.original(f.request, f.params)).status, 500)
@@ -180,7 +186,7 @@ async function main() {
   const processing = fixture(); processing.state.report.status = 'PROCESSING'
   assert.equal((await processing.remove(processing.request, processing.params)).status, 409)
   assert.equal(processing.state.commands.length, 0)
-  const consent = fixture(); consent.state.report.isPasswordProtected = true; consent.state.report.consentRecord.passwordConsent = false
+  const consent = fixture(); consent.state.report.isPasswordProtected = true; consent.state.report.consentRecord.consentText = permission.reportPermissionText(true); consent.state.report.consentRecord.passwordConsent = false
   assert.equal((await consent.process(consent.request, consent.params)).status, 403)
   assert.equal(consent.state.commands.length, 0)
   console.log('PASS ownership/authentication/not-found/processing and password-consent protections run before deletion')
@@ -214,7 +220,7 @@ function uploadCallerFixture() {
       created++
       const id = created === 1 ? 'synthetic-report' : `synthetic-report-${created}`
       const body = JSON.parse(options.body)
-      backend.state.report = { ...originalReport, id, retainOriginal: body.retentionConsent, isPasswordProtected: body.isPasswordProtected, passwordHash: body.isPasswordProtected ? 'synthetic-hash:synthetic-salt' : null }
+      backend.state.report = { ...originalReport, consentRecord: { ...originalReport.consentRecord, consentText: permission.reportPermissionText(body.isPasswordProtected) }, id, retainOriginal: body.retentionConsent, isPasswordProtected: body.isPasswordProtected, passwordHash: body.isPasswordProtected ? 'synthetic-hash:synthetic-salt' : null }
       backend.state.objectExists = true
       return response({ reportId: id })
     }
@@ -232,7 +238,7 @@ function uploadCallerFixture() {
     return processOverride ? processOverride(result.body, processResponse) : processResponse
   }
   class FormData { append() {} }
-  const mocks = { react, 'pdf-lib': { PDFDocument: { create: async () => { conversions++; throw Error('A retry must not rebuild a PDF') } } }, './ConsentGate': { __esModule: true, default: 'SyntheticConsentGate' } }
+  const mocks = { react, 'pdf-lib': { PDFDocument: { create: async () => { conversions++; throw Error('A retry must not rebuild a PDF') } } }, './ConsentGate': { __esModule: true, default: 'SyntheticConsentGate' }, '@/components/MedicalNotice': { __esModule: true, default: 'SyntheticMedicalNotice' } }
   const source = fs.readFileSync('components/reports/LabReportUpload.tsx', 'utf8')
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText
   const module = { exports: {} }
@@ -246,6 +252,7 @@ function uploadCallerFixture() {
     else if (tree && typeof tree === 'object') { if (predicate(tree)) return tree; return find(tree.children, predicate) }
     return null
   }
+  assert.equal(find(render(), node => node.type === 'SyntheticMedicalNotice')?.props.kind, 'labs', 'Lab warning must appear before upload')
   const button = label => find(render(), node => node.type === 'button' && text(node) === label)
   const select = () => {
     const input = find(render(), node => node.type === 'input' && node.props.type === 'file')
@@ -337,6 +344,8 @@ async function checkUploadCleanupCaller() {
   const guarded = uploadCallerFixture(); guarded.select(); assert.equal(guarded.button('Upload and Process PDF'), null)
   guarded.consent()
   guarded.find(guarded.render(), node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } })
+  assert.equal(guarded.button('Upload and Process PDF'), null, 'Turning on password protection must clear earlier permission')
+  guarded.consent()
   await guarded.button('Upload and Process PDF').props.onClick()
   assert.equal(guarded.calls.length, 0); assert.ok(guarded.text(guarded.render()).includes('Password is required'))
   console.log('PASS actual upload caller keeps completed results, retries only the same report cleanup, ignores duplicate retry, preserves ordinary failure/consent/password/callback behavior')
@@ -381,6 +390,7 @@ async function checkInitialProcessingRecovery() {
   pending.select(); pending.consent()
   pending.find(pending.render(), n => n.type === 'input' && n.props.type === 'checkbox').props.onChange({ target: { checked: true } })
   pending.find(pending.render(), n => n.type === 'input' && n.props.type === 'password').props.onChange({ target: { value: 'synthetic-valid-password' } })
+  pending.consent()
   await pending.button('Upload and Process PDF').props.onClick()
   assert.equal(pending.backend.state.report.status, 'PENDING'); assert.equal(pending.backend.state.counts.extract, 0)
   assert.ok(pending.button('Check report status')); pending.transportFailure(false)
@@ -447,7 +457,7 @@ async function checkProcessingClaim() {
   assert.equal(concurrentFailure.state.report.status, 'PROCESSING'); assert.equal(concurrentFailure.state.counts.extract, 0); assert.equal(concurrentFailure.state.audit.length, 0)
   console.log('PASS concurrent same-report requests have one extraction winner; unclaimed/in-flight/failed-claim requests cannot mark another processing run failed')
 
-  const wrong = fixture(); wrong.state.report.isPasswordProtected = true; wrong.state.report.passwordHash = 'synthetic-hash:synthetic-salt'
+  const wrong = fixture(); wrong.state.report.isPasswordProtected = true; wrong.state.report.consentRecord.consentText = permission.reportPermissionText(true); wrong.state.report.passwordHash = 'synthetic-hash:synthetic-salt'
   let release; wrong.state.wrongPasswordHold = new Promise(resolve => { release = resolve })
   const wrongRequest = { ...wrong.request, json: async () => ({ password: 'synthetic-wrong-password' }) }
   const rightRequest = { ...wrong.request, json: async () => ({ password: 'synthetic-valid-password' }) }
@@ -458,7 +468,7 @@ async function checkProcessingClaim() {
   release(); assert.equal((await staleWrong).status, 409)
   assert.equal(wrong.state.report.status, 'COMPLETED'); assert.equal(wrong.state.counts.extract, 1)
   assert.equal(wrong.state.audit.filter(e => e.eventType === 'PDF_PROCESSING_FAILED').length, 0)
-  const denied = fixture(); denied.state.report.isPasswordProtected = true; denied.state.report.passwordHash = 'synthetic-hash:synthetic-salt'
+  const denied = fixture(); denied.state.report.isPasswordProtected = true; denied.state.report.consentRecord.consentText = permission.reportPermissionText(true); denied.state.report.passwordHash = 'synthetic-hash:synthetic-salt'
   assert.equal((await denied.process({ ...denied.request, json: async () => ({ password: 'synthetic-wrong-password' }) }, denied.params)).status, 401)
   assert.equal(denied.state.report.status, 'DECRYPTION_FAILED'); assert.equal(denied.state.counts.extract, 0)
   const retry = await denied.process({ ...denied.request, json: async () => ({ password: 'synthetic-valid-password' }) }, denied.params)

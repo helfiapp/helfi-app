@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import PageHeader from '@/components/PageHeader'
 import MoodTabs from '@/components/mood/MoodTabs'
@@ -242,8 +243,8 @@ export default function MoodJournalPage() {
     } catch (e: any) {
       const fallback =
         params.kind === 'image'
-          ? 'Image uploaded and analyzed for journal context.'
-          : 'Voice note uploaded and analyzed for journal context.'
+          ? 'Photo analysis unavailable.'
+          : 'Voice note analysis unavailable.'
       setLocalMediaNotes((prev) => ({ ...prev, [params.id]: fallback }))
       setError((current) => current || (e?.message || 'Could not analyze media right now.'))
     } finally {
@@ -747,7 +748,7 @@ export default function MoodJournalPage() {
           kind: 'image',
         })
       }
-      setNotice('Photo saved to this device only. Server copies are not stored.')
+      setNotice('Photo saved locally and submitted for processing.')
       setTimeout(() => setNotice(null), 2500)
     } catch (e: any) {
       setError(e?.message || 'Failed to add image')
@@ -774,7 +775,7 @@ export default function MoodJournalPage() {
         mimeType: blob.type || 'audio/webm',
         kind: 'audio',
       })
-      setNotice('Voice note saved to this device only. Server copies are not stored.')
+      setNotice('Voice note saved locally and submitted for processing.')
       setTimeout(() => setNotice(null), 2500)
     } catch (e: any) {
       setError(e?.message || 'Failed to add audio')
@@ -991,6 +992,7 @@ export default function MoodJournalPage() {
       <MoodTabs />
 
       <main className="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-5 touch-pan-y overscroll-x-none">
+        <MedicalNotice kind="mood" />
         {notice && (
           <div className="rounded-xl border border-green-200 bg-green-50 text-green-800 px-4 py-3 text-sm">
             {notice}
@@ -1209,7 +1211,7 @@ export default function MoodJournalPage() {
 
 
           <aside className="text-xs leading-relaxed text-[#49655A] dark:text-gray-300">
-            Helfi analyses photos and voice notes. The files stay on this device. Clearing your browser data can remove them.
+            When you add photos or voice notes, Helfi uploads them for processing and, with AI permission, sends them to OpenAI. Notes may be saved with your journal. Clearing browser data can remove your local files.
             <button type="button" onClick={downloadAllLocalMedia} disabled={downloadingAll}
               className="block min-h-9 font-semibold underline text-[#267245] dark:text-green-300">
               {downloadingAll ? 'Preparing downloads…' : 'Download my files'}
@@ -1321,7 +1323,7 @@ export default function MoodJournalPage() {
 
           {localImagePreviews.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-gray-600 dark:text-gray-300">Local photos (this device only)</div>
+              <div className="text-xs font-semibold text-gray-600 dark:text-gray-300">Local copies of photos</div>
               <div className="flex flex-wrap gap-3">
                 {localImagePreviews.map((item) => (
                   <div key={item.id} className="relative">
@@ -1383,7 +1385,7 @@ export default function MoodJournalPage() {
 
           {localAudioPreviews.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-gray-600 dark:text-gray-300">Local voice notes (this device only)</div>
+              <div className="text-xs font-semibold text-gray-600 dark:text-gray-300">Local copies of voice notes</div>
               {localAudioPreviews.map((item) => (
                 <div
                   key={item.id}

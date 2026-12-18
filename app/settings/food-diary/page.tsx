@@ -239,7 +239,7 @@ export default function FoodDiarySettingsPage() {
           <div className="space-y-3">
             <div>
               <h3 className="font-medium text-gray-900 dark:text-white">Prompt frequency</h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Only high risk is recommended.</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">“High risk” reflects your settings. These prompts can miss allergens or other risks. They are not medical advice. Check labels and follow your clinician’s guidance.</p>
             </div>
             <div className="rounded-2xl bg-gray-100 dark:bg-gray-700/40 p-1 flex gap-1">
               {[

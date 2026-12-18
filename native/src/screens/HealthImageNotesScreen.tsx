@@ -19,6 +19,7 @@ import { createVoiceActionReadGuard, matchesVoiceActionReadRefresh } from '../vo
 import { requestAiDataSharingPermission } from '../lib/aiConsent'
 import { buildNativeAuthHeaders } from '../lib/nativeAuthHeaders'
 import { useAppMode } from '../state/AppModeContext'
+import { MedicalNotice } from '../components/MedicalNotice'
 import { Screen } from '../ui/Screen'
 import { EntryActionsButton, EntryActionsMenu } from '../ui/EntryActionsMenu'
 import { theme } from '../ui/theme'
@@ -410,6 +411,7 @@ export function HealthImageNotesScreen() {
   const renderResult = (data: ImageNoteResult) => (
     <View style={styles.resultBox}>
       <Text style={styles.cardTitle}>Image notes</Text>
+      <MedicalNotice topic="notes" />
       {data.summary ? (
         <View style={styles.block}>
           <Text style={styles.blockTitle}>Summary</Text>
@@ -451,6 +453,7 @@ export function HealthImageNotesScreen() {
   const renderNotes = () => (
     <View style={styles.card}>
       <Text style={styles.cardTitle}>Health Image Notes</Text>
+      <MedicalNotice topic="notes" />
       <View style={styles.infoBox}>
         <Text style={styles.blockTitle}>What is this feature?</Text>
         <Text style={styles.infoText}>
@@ -517,7 +520,8 @@ export function HealthImageNotesScreen() {
                   backgroundColor: message.role === 'user' ? '#DCFCE7' : '#F3F4F6',
                 }}
               >
-                <Text style={styles.bodyText}>{message.content}</Text>
+                <Text style={[styles.bodyText, { color: '#183929' }]}>{message.content}</Text>
+                {message.role === 'assistant' ? <MedicalNotice topic="reply" /> : null}
               </View>
             ))}
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, alignItems: 'flex-end' }}>
@@ -575,6 +579,7 @@ export function HealthImageNotesScreen() {
         </Pressable>
       </View>
 
+      <MedicalNotice topic="notes" />
       {historyLoading ? <Text style={styles.smallText}>Loading history...</Text> : null}
       {historyError ? <Text style={styles.errorText}>{historyError}</Text> : null}
       {!historyLoading && !historyError && historyItems.length === 0 ? (

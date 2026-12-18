@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 
@@ -36,6 +37,7 @@ export default function SafetyInsights() {
         </div>
       </div>
       <div className="max-w-4xl mx-auto px-4 py-6 space-y-4">
+        <MedicalNotice kind="interactions" />
         <div className="flex justify-end mb-2">
           <button onClick={async()=>{ await load() }} className="px-3 py-2 bg-helfi-green text-white rounded-md text-sm">Refresh</button>
         </div>
@@ -58,6 +60,7 @@ export default function SafetyInsights() {
         {/* Ask AI about Safety */}
         <div className="bg-white border border-gray-200 rounded-lg p-4">
           <div className="font-semibold text-gray-900 mb-2">Ask AI about Safety</div>
+          <MedicalNotice kind="chat" />
           <div className="text-xs text-gray-500 mb-3">We’ll use only your relevant recent data (medications, supplements, recent ratings) to answer.</div>
           <div className="flex gap-2">
             <input

@@ -10,6 +10,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createAuditEvent } from '@/lib/audit';
 import { AuditEventType } from '@prisma/client';
+import { reportPermissionText, reportConsentVersion } from '@/lib/report-consent';
 import { hashPasswordForVerification } from '@/lib/encryption';
 
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || '25', 10);
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
     } = body;
 
     // Validate required fields
-    if (!fileName || !fileSize) {
+    if (typeof fileName !== 'string' || !fileName.trim() || !Number.isSafeInteger(fileSize) || fileSize <= 0) {
       return NextResponse.json(
         { error: 'File name and size are required' },
         { status: 400 }
@@ -66,16 +67,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate consent (required for password-protected PDFs)
+    if (body?.processingConsent !== true || body?.version !== reportConsentVersion ||
+        typeof isPasswordProtected !== 'boolean' || (!isPasswordProtected && (password || decryptionConsent || passwordConsent))) {
+      return NextResponse.json({ error: 'Refresh the page and confirm permission for this report.' }, { status: 400 });
+    }
+
     if (isPasswordProtected) {
-      if (!decryptionConsent || !passwordConsent) {
+      if (decryptionConsent !== true || passwordConsent !== true) {
         return NextResponse.json(
           { error: 'Consent is required for password-protected PDFs' },
           { status: 400 }
         );
       }
 
-      if (!password) {
+      if (typeof password !== 'string' || !password) {
         return NextResponse.json(
           { error: 'Password is required for password-protected PDFs' },
           { status: 400 }
@@ -84,12 +89,12 @@ export async function POST(request: NextRequest) {
     }
 
     // Create consent record
-    const consentText = `I authorize Helfi to decrypt my uploaded PDF using the password I provide, only once, to extract my laboratory test results for analysis within my account. I understand Helfi will not store my password and will permanently delete the original PDF after extraction.`;
+    const consentText = reportPermissionText(isPasswordProtected);
 
     const consentRecord = await prisma.consentRecord.create({
       data: {
         userId: user.id,
-        consentType: 'PDF_DECRYPTION',
+        consentType: isPasswordProtected ? 'PDF_DECRYPTION' : 'DATA_PROCESSING',
         consentText,
         decryptionConsent: decryptionConsent || false,
         passwordConsent: passwordConsent || false,
@@ -99,7 +104,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Hash password for verification (ephemeral - not stored)
+    // Store only a salted verifier for this protected upload.
     let passwordHash: string | null = null;
     if (isPasswordProtected && password) {
       const hashResult = await hashPasswordForVerification(password);
@@ -108,7 +113,7 @@ export async function POST(request: NextRequest) {
 
     // Create report record
     const reportId = `report_${Date.now()}_${Math.random().toString(36).substring(7)}`;
-    const blobPath = `reports/${user.id}/${reportId}/${encodeURIComponent(fileName)}`;
+    const blobPath = `reports/${user.id}/${reportId}/report.pdf`;
 
     const report = await prisma.report.create({
       data: {
@@ -131,9 +136,8 @@ export async function POST(request: NextRequest) {
       reportId: report.id,
       userId: user.id,
       eventType: AuditEventType.PDF_UPLOADED,
-      eventDescription: `User uploaded PDF: ${fileName}`,
+      eventDescription: 'Report upload authorised',
       metadata: {
-        fileName,
         fileSize,
         isPasswordProtected,
         retentionConsent: false,
@@ -161,15 +165,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       reportId: report.id,
-      blobPath,
       message: 'Report record created. Upload file to /api/reports/[id]/upload endpoint.',
     });
-  } catch (error) {
-    console.error('❌ Presign upload error:', error);
+  } catch {
+    console.error('❌ Presign upload error.');
     return NextResponse.json(
       {
         error: 'Failed to create upload record',
-        details: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500 }
     );

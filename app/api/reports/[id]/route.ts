@@ -75,8 +75,8 @@ export async function DELETE(
       success: true,
       deletedReportId: report.id,
     })
-  } catch (error) {
-    console.error('Failed to delete lab report:', error)
+  } catch {
+    console.error('Failed to delete lab report.');
     return NextResponse.json(
       { error: 'Failed to delete report' },
       { status: 500 }

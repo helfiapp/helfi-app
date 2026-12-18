@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import PageHeader from '@/components/PageHeader'
@@ -262,6 +263,7 @@ export default function NotificationInboxPage() {
             </div>
           ) : (
             <div className="mt-6 space-y-3">
+              {items.some((item) => item.url?.startsWith('/health-tips')) && <MedicalNotice kind="coach" />}
               {items.map((item) => (
                 <div
                   key={item.id}

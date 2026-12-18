@@ -1,4 +1,5 @@
 'use client'
+import MedicalNotice from '@/components/MedicalNotice'
 import { Cog6ToothIcon } from '@heroicons/react/24/outline'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -391,9 +392,7 @@ export default function MedicalImagesPage() {
                 <li>Wound, nail, eye, or skin appearance notes</li>
                 <li>Changes over time for your own records</li>
               </ul>
-              <p className="text-xs text-blue-700 mt-3 italic">
-                This tool provides general image notes only. It does not diagnose, treat, or replace a doctor's examination.
-              </p>
+              <MedicalNotice kind="clinical" />
             </div>
 
             <div className="mb-4 text-xs text-gray-600 bg-white border border-gray-200 rounded-lg p-3">
@@ -528,6 +527,7 @@ export default function MedicalImagesPage() {
                 className="mt-6 bg-gray-50 border border-gray-200 rounded-lg p-4 md:p-6 space-y-4"
               >
                 <h2 className="text-lg font-semibold text-gray-900">Image notes</h2>
+                <MedicalNotice kind="clinical" />
 
                 {/* Summary */}
                 {analysisResult?.summary && (
@@ -605,8 +605,8 @@ export default function MedicalImagesPage() {
                   )}
 
                 {/* Disclaimer */}
-                <div className="mt-2 text-xs text-gray-500 bg-yellow-50 border border-yellow-200 rounded-lg p-3">
-                  <strong>⚠️ Important:</strong>{' '}
+                <div className="mt-2 text-sm text-gray-900 bg-green-50 border border-green-200 rounded-lg p-3">
+                  <strong>Important:</strong>{' '}
                   {analysisResult?.disclaimer ||
                     'These are general image notes only. They are not medical advice, diagnosis, or treatment. A qualified healthcare professional should review any health concern.'}
                 </div>

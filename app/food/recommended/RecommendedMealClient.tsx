@@ -1,4 +1,5 @@
 'use client'
+import MedicalNotice from '@/components/MedicalNotice'
 import foodDesign from '../food-design.module.css'
 
 import NutrientCards from '@/components/food/NutrientCards'
@@ -927,6 +928,7 @@ export default function RecommendedMealClient() {
             </div>
           )}
 
+          <MedicalNotice kind="nutrition" />
           {savedFavorite && <p role="status" className="p-3 bg-[#edf8f0] text-[#205939]">Saved {savedFavorite} to Favorites.</p>}
           <div className="border-b border-gray-200 pb-4">
             <div className="flex items-center justify-between gap-3">

@@ -16,6 +16,7 @@ import { API_BASE_URL } from '../config'
 import { requestAiDataSharingPermission } from '../lib/aiConsent'
 import { buildNativeAuthHeaders } from '../lib/nativeAuthHeaders'
 import { useAppMode } from '../state/AppModeContext'
+import { MedicalNotice } from '../components/MedicalNotice'
 import { Screen } from '../ui/Screen'
 import { EntryActionsButton, EntryActionsMenu } from '../ui/EntryActionsMenu'
 import { theme } from '../ui/theme'
@@ -363,6 +364,7 @@ export function SymptomNotesScreen({ route }: { route?: { params?: SymptomNotesR
     return (
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Your symptom notes</Text>
+        <MedicalNotice topic="notes" />
         {result.summary ? (
           <View style={styles.block}>
             <Text style={styles.blockTitle}>Summary</Text>
@@ -410,7 +412,8 @@ export function SymptomNotesScreen({ route }: { route?: { params?: SymptomNotesR
                 backgroundColor: message.role === 'user' ? '#DCFCE7' : '#F3F4F6',
               }}
             >
-              <Text style={styles.bodyText}>{message.content}</Text>
+              <Text style={[styles.bodyText, { color: '#183929' }]}>{message.content}</Text>
+              {message.role === 'assistant' ? <MedicalNotice topic="reply" /> : null}
             </View>
           ))}
           <View style={[styles.row, { marginTop: 12, alignItems: 'flex-end' }]}>
@@ -441,12 +444,7 @@ export function SymptomNotesScreen({ route }: { route?: { params?: SymptomNotesR
       <Text style={styles.cardTitle}>Record symptoms</Text>
       <Text style={styles.bodyText}>List symptoms separated by commas (e.g., headache, fever). Add duration and any notes.</Text>
 
-      <View style={styles.warningBox}>
-        <Text style={styles.warningTitle}>Important medical note</Text>
-        <Text style={styles.warningText}>
-          Helfi is for general health tracking and organisation only. It does not provide medical advice, diagnosis, or treatment. Always seek a doctor's advice in addition to using this app and before making medical decisions.
-        </Text>
-      </View>
+      <MedicalNotice topic="notes" />
 
       <View style={styles.sourceBox}>
         <Text style={styles.blockTitle}>General health sources</Text>
@@ -546,6 +544,7 @@ export function SymptomNotesScreen({ route }: { route?: { params?: SymptomNotesR
         </Pressable>
       </View>
 
+      <MedicalNotice topic="notes" />
       {historyLoading ? <Text style={styles.smallText}>Loading history...</Text> : null}
       {historyError ? <Text style={styles.errorText}>{historyError}</Text> : null}
       {!historyLoading && !historyError && historyItems.length === 0 ? (
@@ -574,6 +573,7 @@ export function SymptomNotesScreen({ route }: { route?: { params?: SymptomNotesR
 
               {expanded ? (
                 <View style={{ gap: 8, marginTop: 10 }}>
+                  <MedicalNotice topic="notes" />
                   {item.notes ? (
                     <View>
                       <Text style={styles.blockTitle}>Notes</Text>
@@ -758,23 +758,6 @@ const styles = StyleSheet.create({
     color: '#1E6F36',
     fontSize: 12,
     fontWeight: '600',
-  },
-  warningBox: {
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: theme.radius.sm,
-    backgroundColor: '#FFFBEB',
-    padding: 12,
-    gap: 4,
-  },
-  warningTitle: {
-    color: theme.colors.text,
-    fontWeight: '700',
-  },
-  warningText: {
-    color: '#5B4A12',
-    fontSize: 12,
-    lineHeight: 17,
   },
   sourceBox: {
     borderWidth: 1,

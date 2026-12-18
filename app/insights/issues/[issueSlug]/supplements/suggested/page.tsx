@@ -11,7 +11,7 @@ export default function SupplementsSuggestedPage() {
   if (!suggestions.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        Great work—everything commonly recommended for this issue is already covered. Keep logging dose and timing so Helfi can keep tracking your response.
+        There are no supplement suggestions to display. This does not establish whether you need supplements.
       </div>
     )
   }
@@ -24,14 +24,13 @@ export default function SupplementsSuggestedPage() {
           <p className="text-sm text-gray-700 mt-1 leading-relaxed">{item.reason}</p>
           {item.suggestion && (
             <p className="mt-3 text-sm text-helfi-green font-semibold">
-              Suggested protocol: {item.suggestion}
+              Ask your clinician whether this is appropriate for you. Never use Helfi to choose a dose.
             </p>
           )}
           <InsightMoreInfo
             bullets={buildDetailBullets({
               variant: 'suggested',
               reason: item.reason,
-              suggestion: item.suggestion ?? null,
             })}
           />
         </div>

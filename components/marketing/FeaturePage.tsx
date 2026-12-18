@@ -3,6 +3,7 @@ import Link from 'next/link'
 import type { FeaturePageContent } from '@/data/feature-pages'
 import demos from '@/data/feature-demos.json'
 import foodDemos from '@/data/food-demos.json'
+import MedicalDisclaimerBanner from '@/components/marketing/MedicalDisclaimerBanner'
 import PublicHeader from './PublicHeader'
 import PublicFooter from './PublicFooter'
 import { FeatureDemos, type Demo } from './FeatureDemos'
@@ -35,6 +36,7 @@ export default function FeaturePage({ page, related }: FeaturePageProps) {
   }
   return (
     <div className="min-h-screen bg-white text-[#102f22]">
+      <MedicalDisclaimerBanner />
       <PublicHeader />
       <main>
         <section id="gallery" aria-labelledby="feature-heading" className="relative isolate bg-[#102f22] px-4 pt-10 pb-12 text-white md:px-10 md:pt-7 md:pb-14">

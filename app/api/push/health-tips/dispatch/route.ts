@@ -540,9 +540,10 @@ export async function POST(req: NextRequest) {
       now.getTime() / (60 * 60 * 1000)
     )}`
 
+    // Lock screens can be shared. Keep personal readings and mood details in the signed-in app.
     const notificationPayload = JSON.stringify({
-      title: evaluation.rule.title,
-      body: evaluation.rule.body,
+      title: 'Smart Health Coach',
+      body: 'New tip in your Helfi inbox. General information only. Not medical advice.',
       url: evaluation.rule.url,
     })
 
@@ -558,7 +559,7 @@ export async function POST(req: NextRequest) {
     const notificationId = await createInboxNotification({
       userId,
       title: evaluation.rule.title,
-      body: evaluation.rule.body,
+      body: `Not medical advice. ${evaluation.rule.body} Follow your health professional’s advice first.`,
       url: evaluation.rule.url,
       type: 'smart_health_coach_alert',
       source: 'push',

@@ -28,5 +28,14 @@ export async function GET(request: NextRequest) {
     catch { return NextResponse.json({ error: 'Failed to read existing weekly reports' }, { status: 500 }) }
   } else reports = await listWeeklyReports(requestUser.id, 50)
 
-  return NextResponse.json({ enabled: true, healthSetupComplete: true, reports, preview, ...(readOnly ? { readOnly: true } : {}) }, { status: 200 })
+  // Existing phone versions already display this warning above the weekly summary.
+  if (!readOnly && preview && request.headers.get('x-native-token')) {
+    reports = reports.map(report => {
+      if (report.status !== 'READY') return report
+      const summary = report.dataSummary || {}
+      const safety = 'Not medical advice. AI can miss serious problems. Review findings with a doctor before acting. For emergencies call local emergency services now.'
+      return { ...report, dataSummary: { ...summary, dataWarning: [safety, summary.dataWarning].filter(Boolean).join(' ') } }
+    })
+  }
+  return NextResponse.json({ enabled: true, healthSetupComplete: true, reports, preview, ...(readOnly ? { readOnly: true } : {}) }, { status: 200, headers: { 'Cache-Control': 'private, no-store' } })
 }

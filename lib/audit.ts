@@ -36,9 +36,8 @@ export async function createAuditEvent(data: AuditEventData): Promise<void> {
         userAgent: data.userAgent,
       },
     });
-  } catch (error) {
-    // Don't throw - audit logging failures shouldn't break the main flow
-    console.error('❌ Failed to create audit event:', error);
+  } catch {
+    console.error('❌ Failed to create audit event.');
   }
 }
 

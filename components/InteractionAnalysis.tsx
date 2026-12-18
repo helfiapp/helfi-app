@@ -1,5 +1,6 @@
 'use client';
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useState } from 'react';
 
 interface Interaction {
@@ -91,6 +92,7 @@ const InteractionAnalysis: React.FC<InteractionAnalysisProps> = ({
         </p>
       </div>
 
+      <MedicalNotice kind="interactions" />
       {/* Overall Risk Assessment */}
       <div className={`mb-8 p-4 rounded-lg border-2 ${getRiskColor(analysis.overallRisk)}`}>
         <div className="flex items-center gap-3">
@@ -223,18 +225,11 @@ const InteractionAnalysis: React.FC<InteractionAnalysisProps> = ({
         </div>
       )}
 
-      {/* Medical Disclaimer */}
-      <div className="mb-8">
-        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-          <div className="flex items-start gap-2">
-            <span className="text-yellow-600 text-xl">⚠️</span>
-            <div>
-              <h4 className="font-semibold text-yellow-800 mb-1">Important Medical Disclaimer</h4>
-              <p className="text-sm text-yellow-700">{analysis.disclaimer}</p>
-            </div>
-          </div>
-        </div>
-      </div>
+      {analysis.disclaimer && (
+        <p className="mb-8 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-gray-900">
+          <strong>Important:</strong> {analysis.disclaimer}
+        </p>
+      )}
 
       {/* Navigation Buttons */}
       <div className="flex justify-between pt-4">

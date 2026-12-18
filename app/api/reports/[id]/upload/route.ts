@@ -1,12 +1,13 @@
 /**
  * API Route: POST /api/reports/[id]/upload
- * Handles direct file upload to Vercel Blob
+ * Handles encrypted file upload
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { reportPermissionText } from '@/lib/report-consent';
 import { put } from '@/lib/object-storage';
 import { createAuditEvent } from '@/lib/audit';
 import { AuditEventType } from '@prisma/client';
@@ -36,6 +37,7 @@ export async function POST(
     // Get report
     const report = await prisma.report.findUnique({
       where: { id: reportId },
+      include: { consentRecord: true },
     });
 
     if (!report) {
@@ -45,6 +47,15 @@ export async function POST(
     // Verify ownership
     if (report.userId !== user.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+    }
+
+    const consent = report.consentRecord;
+    if (!consent || consent.userId !== user.id || consent.consentText !== reportPermissionText(report.isPasswordProtected) ||
+        (report.isPasswordProtected && (!consent.passwordConsent || !consent.decryptionConsent))) {
+      return NextResponse.json({ error: 'Please confirm permission for a new upload.' }, { status: 403 });
+    }
+    if (report.status !== 'PENDING' || report.originalDeletedAt || (report.metadata as any)?.encrypted) {
+      return NextResponse.json({ error: 'Please start a new upload.' }, { status: 409 });
     }
 
     // Get file from form data
@@ -58,9 +69,13 @@ export async function POST(
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
     }
 
-    // Upload to Vercel Blob
-    // Note: 'public' access still requires API token for retrieval via our API routes
+    if (file.name !== report.originalFileName || file.size !== report.fileSize) {
+      return NextResponse.json({ error: 'Select the same file or start a new upload.' }, { status: 400 });
+    }
     const fileBuffer = Buffer.from(await file.arrayBuffer());
+    if (!fileBuffer.subarray(0, 1024).includes('%PDF-')) {
+      return NextResponse.json({ error: 'Only PDF files are allowed.' }, { status: 400 });
+    }
     const encryptedPayload = encryptBuffer(fileBuffer);
 
     const blob = await put(report.s3Key, encryptedPayload.encrypted, {
@@ -94,24 +109,18 @@ export async function POST(
       reportId,
       userId: user.id,
       eventType: AuditEventType.PDF_UPLOADED,
-      eventDescription: 'PDF file uploaded to Vercel Blob',
-      metadata: {
-        blobUrl: blob.url,
-        blobPath: blob.pathname,
-      },
+      eventDescription: 'Encrypted PDF uploaded',
     });
 
     return NextResponse.json({
       success: true,
       reportId: report.id,
-      blobUrl: blob.url,
     });
-  } catch (error) {
-    console.error('❌ Upload error:', error);
+  } catch {
+    console.error('❌ Upload error.');
     return NextResponse.json(
       {
         error: 'Failed to upload file',
-        details: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500 }
     );

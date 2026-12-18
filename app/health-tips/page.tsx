@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -515,6 +516,7 @@ export default function HealthTipsPage() {
                     <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-2">
                       {normalizeTipTitle(tip.title)}
                     </h2>
+                    <MedicalNotice kind="coach" />
                     <div className="space-y-2 text-sm text-gray-800 dark:text-gray-100 leading-relaxed">
                       {blocks.length > 0 ? (
                         blocks.map((block, index) => {

@@ -40,7 +40,7 @@ function VisibilityOption({
 
 export function PrivacySettingsScreen() {
   const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>('private')
-  const [dataAnalytics, setDataAnalytics] = useState(true)
+  const [dataAnalytics, setDataAnalytics] = useState(false)
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
@@ -124,7 +124,7 @@ export function PrivacySettingsScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: theme.colors.text, fontWeight: '600', fontSize: 16 }}>Data Analytics</Text>
-                <Text style={{ color: theme.colors.muted, marginTop: 4 }}>Share anonymous app usage data.</Text>
+                <Text style={{ color: theme.colors.muted, marginTop: 4 }}>Optional usage preference on this device. Security and service logs are separate.</Text>
               </View>
               <Switch
                 value={dataAnalytics}

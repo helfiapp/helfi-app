@@ -1,3 +1,4 @@
+import { signupTermsNotice, termsVersion } from '@/lib/terms-version'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import bcrypt from 'bcryptjs'
@@ -28,7 +29,7 @@ async function sendVerificationEmail(email: string, token: string) {
     const resend = new Resend(process.env.RESEND_API_KEY)
     const verificationUrl = `https://helfi.ai/api/auth/verify?token=${token}&email=${encodeURIComponent(email)}`
     
-    const emailResponse = await resend.emails.send({
+    await resend.emails.send({
       from: 'Helfi Team <support@helfi.ai>',
       to: email,
       subject: '🔐 Verify Your Helfi Account - Action Required',
@@ -75,17 +76,21 @@ async function sendVerificationEmail(email: string, token: string) {
       `
     })
 
-    console.log(`✅ [VERIFICATION EMAIL] Sent to ${email} with ID: ${emailResponse.data?.id}`)
     return true
   } catch (error) {
-    console.error(`❌ [VERIFICATION EMAIL] Failed to send to ${email}:`, error)
+    console.error('Signup verification email failed.')
     return false
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const { email, password, accountType } = await request.json()
+    const { email, password, accountType, termsAccepted, termsVersion: version } = await request.json()
+    // Installed clients predating versioned signup send neither field. Never infer consent for them.
+    const versioned = version !== undefined || termsAccepted !== undefined
+    if (versioned && (termsAccepted !== true || version !== termsVersion)) {
+      return NextResponse.json({ error: 'Review and accept the current Terms of Use before signing up.' }, { status: 400 })
+    }
     const isPractitionerSignup = accountType === 'practitioner'
 
     if (!email || !password) {
@@ -114,7 +119,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    console.log('👤 Creating new UNVERIFIED user via direct signup:', email)
     const passwordHash = await bcrypt.hash(String(password), 12)
     
     // Create user but DON'T verify email yet
@@ -128,6 +132,10 @@ export async function POST(request: NextRequest) {
         emailVerified: null, // CRITICAL: User is NOT verified
         passwordHash,
         ...NEW_USER_FREE_CREDITS,
+        ...(versioned ? { consentRecords: { create: {
+          consentType: 'DATA_PROCESSING', consentText: signupTermsNotice,
+          decryptionConsent: false, passwordConsent: false, retentionConsent: false,
+        } } } : {}),
       } as any
     })
 
@@ -154,7 +162,6 @@ export async function POST(request: NextRequest) {
     })
     
     // Send verification email before returning so it isn't dropped by serverless shutdown.
-    console.log('📧 Sending verification email to new user')
     const emailSent = await sendVerificationEmail(user.email, verificationToken)
     if (!emailSent) {
       console.error('❌ Verification email failed (non-blocking)')
@@ -166,17 +173,16 @@ export async function POST(request: NextRequest) {
       userEmail: user.email,
       userName: user.name || undefined,
     }).catch(error => {
-      console.error('❌ Owner notification failed (non-blocking):', error)
+      console.error('❌ Owner notification failed (non-blocking).')
     })
 
     sendOwnerSignupEmail({
       userEmail: user.email,
       userName: user.name || undefined,
     }).catch(error => {
-      console.error('❌ Signup email alert failed (non-blocking):', error)
+      console.error('❌ Signup email alert failed (non-blocking).')
     })
 
-    console.log('✅ Direct signup successful:', { id: user.id, email: user.email })
 
     return NextResponse.json({ 
       success: true, 
@@ -184,7 +190,7 @@ export async function POST(request: NextRequest) {
     })
 
   } catch (error) {
-    console.error('❌ Direct signup error:', error)
+    console.error('❌ Direct signup error.')
     return NextResponse.json(
       { error: 'Failed to create account. Please try again.' },
       { status: 500 }

@@ -381,6 +381,8 @@ export async function GET(request: NextRequest) {
     drawHeading('Helfi 7-day Health Report')
     drawText(`Report period: ${formatRange(report.periodStart, report.periodEnd)}`, 10, false, rgb(0.35, 0.38, 0.42))
     cursorY -= 6
+    drawText('Private health information. This report is not medical advice or a diagnosis.', 11, true)
+    drawText('AI can make mistakes or miss serious problems. Check results against your original records. Discuss suggestions with a qualified health professional before changing medicines, supplements or treatment. Never delay care. In an emergency, call local emergency services immediately.', 11)
 
     if (summaryText) {
       drawDetailSection('Weekly summary', [summaryText], 'No weekly summary was saved.')
@@ -544,6 +546,13 @@ export async function GET(request: NextRequest) {
     }
 
     doc.getPages().forEach((pdfPage, index, allPages) => {
+      pdfPage.drawText('Not medical advice. Check these findings with a qualified health professional before acting.', {
+        x: margin,
+        y: 32,
+        size: 10,
+        font: fontBold,
+        color: rgb(0.1, 0.12, 0.18),
+      })
       pdfPage.drawText(`Helfi weekly health report - page ${index + 1} of ${allPages.length}`, {
         x: margin,
         y: 16,
@@ -559,6 +568,8 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
+        'Cache-Control': 'private, no-store',
+        'Referrer-Policy': 'no-referrer',
         'Content-Disposition': `${view === 'inline' ? 'inline' : 'attachment'}; filename="helfi-7-day-report-${report.periodStart || 'latest'}.pdf"`,
       },
     })
@@ -605,7 +616,7 @@ export async function POST(request: NextRequest) {
     url.searchParams.set('accessToken', accessToken)
     if (view) url.searchParams.set('view', view)
 
-    return NextResponse.json({ url: url.toString() })
+    return NextResponse.json({ url: url.toString() }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     console.error('Weekly report PDF link failed:', error)
     return NextResponse.json({ error: 'PDF link failed' }, { status: 500 })

@@ -18,6 +18,7 @@ import { API_BASE_URL } from '../config'
 import { createVoiceActionReadGuard, matchesVoiceActionReadRefresh } from '../voice/voiceActionReadRefresh'
 import type { MainStackParamList } from '../navigation/MainNavigator'
 import { useAppMode } from '../state/AppModeContext'
+import { MedicalNotice } from '../components/MedicalNotice'
 import { Screen } from '../ui/Screen'
 import { EntryActionsButton, EntryActionsMenu } from '../ui/EntryActionsMenu'
 import { theme } from '../ui/theme'
@@ -920,6 +921,7 @@ export function DailyCheckInScreen() {
                 {visibleHistoryRangeLabel}
               </Text>
 
+              <MedicalNotice topic="trends" />
               {chartData.datasets.length > 0 ? (
                 <View style={{ marginTop: 10, borderWidth: 1, borderColor: '#E5ECE9', borderRadius: 12, padding: 10, backgroundColor: '#FCFDFC' }}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false}>

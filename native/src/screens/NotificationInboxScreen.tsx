@@ -490,6 +490,11 @@ export function NotificationInboxScreen({ navigation }: { navigation: any }) {
                         {item.body ? (
                           <Text style={{ marginTop: 4, color: theme.colors.muted, lineHeight: 18 }}>{item.body}</Text>
                         ) : null}
+                        {/^\/(health-tips|insights|reports|lab-reports|symptoms|medical-images)(?:[/?#]|$)/.test(extractPath(item.url || '')) && !/not medical advice/i.test(item.body || '') ? (
+                          <Text style={{ marginTop: 6, color: '#183929', backgroundColor: '#EDF8F0', padding: 8, lineHeight: 18 }}>
+                            Not medical advice. Check with a doctor before acting. In an emergency, call local emergency services now.
+                          </Text>
+                        ) : null}
                         <Text style={{ marginTop: 8, fontSize: 12, color: '#94A3B8' }}>
                           {formatTimestamp(item.createdAt)}
                         </Text>

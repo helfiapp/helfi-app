@@ -1,3 +1,4 @@
+import { signupTermsVersion } from '../content/legal'
 import React, { useMemo, useState } from 'react'
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { Image } from 'react-native'
@@ -43,7 +44,7 @@ export function SignupScreen({ navigation, route }: { navigation: any; route?: a
       setLoading(true)
 
       // Use the same signup endpoint as the website.
-      const signupPayload: Record<string, string> = { email: normalizedEmail, password }
+      const signupPayload: Record<string, string | boolean> = { email: normalizedEmail, password, termsVersion: signupTermsVersion, termsAccepted: acceptTerms }
       if (isPractitionerSignup) {
         signupPayload.accountType = 'practitioner'
       }
@@ -97,6 +98,7 @@ export function SignupScreen({ navigation, route }: { navigation: any; route?: a
   }
 
   const onApple = async () => {
+    if (!acceptTerms) return
     try {
       setSocialLoading('apple')
       const session = await runNativeAppleAuth('signup')
@@ -191,9 +193,24 @@ export function SignupScreen({ navigation, route }: { navigation: any; route?: a
               </View>
 
               <View>
+                <View style={{ marginBottom: theme.spacing.md, gap: 8 }}>
+                  <Text style={{ color: theme.colors.text, fontSize: 14, lineHeight: 20 }}>
+                    Helfi does not provide medical advice or emergency care. AI sharing is optional. Read our{' '}
+                    <Text accessibilityRole="link" onPress={() => navigation.navigate('Terms')} style={{ color: '#267245', textDecorationLine: 'underline' }}>Terms of Use</Text> and{' '}
+                    <Text accessibilityRole="link" onPress={() => navigation.navigate('Privacy')} style={{ color: '#267245', textDecorationLine: 'underline' }}>Privacy Policy</Text>.
+                  </Text>
+                  <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: acceptTerms }}
+                    onPress={() => setAcceptTerms(v => !v)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
+                    <FontAwesome name={acceptTerms ? 'check-square' : 'square-o'} size={22} color="#267245" />
+                    <Text style={{ flex: 1, color: theme.colors.text, fontSize: 14, lineHeight: 20 }}>
+                      I am 18 or older and agree to the Terms of Use (18 December 2026), including the medical disclaimer.
+                    </Text>
+                  </Pressable>
+                </View>
                 <Pressable
                   onPress={onApple}
-                  disabled={loading || !!socialLoading}
+                  disabled={!acceptTerms || loading || !!socialLoading}
                   style={({ pressed }) => ({
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -203,7 +220,7 @@ export function SignupScreen({ navigation, route }: { navigation: any; route?: a
                     paddingHorizontal: 16,
                     borderRadius: theme.radius.md,
                     backgroundColor: '#000000',
-                    opacity: loading || socialLoading ? 0.5 : pressed ? 0.85 : 1,
+                    opacity: !acceptTerms || loading || socialLoading ? 0.5 : pressed ? 0.85 : 1,
                   })}
                 >
                   <FontAwesome name="apple" size={20} color="#FFFFFF" />
@@ -263,47 +280,6 @@ export function SignupScreen({ navigation, route }: { navigation: any; route?: a
                     </Pressable>
                   }
                 />
-
-                <View style={{ marginTop: theme.spacing.sm }}>
-                  <Pressable
-                    onPress={() => setAcceptTerms((v) => !v)}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'flex-start',
-                      gap: 10,
-                      opacity: pressed ? 0.7 : 1,
-                      paddingVertical: 4,
-                      paddingHorizontal: 2,
-                    })}
-                  >
-                    <View
-                      style={{
-                        width: 18,
-                        height: 18,
-                        marginTop: 2,
-                        borderRadius: 4,
-                        borderWidth: 1,
-                        borderColor: theme.colors.border,
-                      backgroundColor: acceptTerms ? theme.colors.primary : '#FFFFFF',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                      {acceptTerms ? <FontAwesome name="check" size={12} color="#FFFFFF" /> : null}
-                    </View>
-                    <Text style={{ flex: 1, color: theme.colors.muted, fontSize: 12, lineHeight: 16 }}>
-                      I agree to the{' '}
-                      <Text onPress={() => navigation.navigate('Terms')} style={{ color: theme.colors.primary, fontWeight: '600' }}>
-                        Terms of Service
-                      </Text>{' '}
-                      and{' '}
-                      <Text onPress={() => navigation.navigate('Privacy')} style={{ color: theme.colors.primary, fontWeight: '600' }}>
-                        Privacy Policy
-                      </Text>
-                      .
-                    </Text>
-                  </Pressable>
-                </View>
 
                 <View style={{ marginTop: theme.spacing.md }}>
                   <HelfiButton

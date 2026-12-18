@@ -1,5 +1,6 @@
 'use client';
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useState, useRef } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import ConsentGate, { ConsentData } from './ConsentGate';
@@ -11,6 +12,7 @@ interface LabReportUploadProps {
 
 export default function LabReportUpload({ onUploadComplete, compact }: LabReportUploadProps) {
   const [files, setFiles] = useState<File[]>([]);
+  const [selection, setSelection] = useState(0);
   const [password, setPassword] = useState('');
   const [consentData, setConsentData] = useState<ConsentData | null>(null);
   const [isPasswordProtected, setIsPasswordProtected] = useState(false);
@@ -53,12 +55,14 @@ export default function LabReportUpload({ onUploadComplete, compact }: LabReport
       }
     }
 
+    setSelection(n => n + 1);
+    setPassword('');
     setFiles(selectedFiles);
     setError(null);
     setConsentData(null); // Reset consent when file changes
   };
 
-  const handleConsent = (consent: ConsentData) => {
+  const handleConsent = (consent: ConsentData | null) => {
     setConsentData(consent);
   };
 
@@ -269,6 +273,8 @@ export default function LabReportUpload({ onUploadComplete, compact }: LabReport
           fileSize: uploadFile.size,
           isPasswordProtected,
           password: isPasswordProtected ? password : undefined,
+          version: consentData.version,
+          processingConsent: consentData.processingConsent,
           decryptionConsent: consentData.decryptionConsent,
           passwordConsent: consentData.passwordConsent,
           retentionConsent: consentData.retentionConsent,
@@ -318,6 +324,7 @@ export default function LabReportUpload({ onUploadComplete, compact }: LabReport
         </>
       )}
 
+      <MedicalNotice kind="labs" />
       {uploadStatus === 'idle' && (
         <div className="space-y-6">
           {/* File Selection */}
@@ -357,7 +364,7 @@ export default function LabReportUpload({ onUploadComplete, compact }: LabReport
                 <input
                   type="checkbox"
                   checked={isPasswordProtected}
-                  onChange={(e) => setIsPasswordProtected(e.target.checked)}
+                  onChange={(e) => { setIsPasswordProtected(e.target.checked); setConsentData(null); setPassword(''); }}
                   disabled={files.length > 1 || files.some((item) => !item.name.toLowerCase().endsWith('.pdf'))}
                   className="h-4 w-4 text-green-600 focus:ring-green-500 border-gray-300 rounded"
                 />
@@ -384,7 +391,7 @@ export default function LabReportUpload({ onUploadComplete, compact }: LabReport
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
                   />
                   <p className="mt-1 text-xs text-gray-500">
-                    Your password will be used only once for decryption and will not be stored.
+                    Only use the document password. A verification value is saved with your report.
                   </p>
                 </div>
               )}
@@ -394,7 +401,7 @@ export default function LabReportUpload({ onUploadComplete, compact }: LabReport
           {/* Consent Gate */}
           {files.length > 0 && (
             <div>
-              <ConsentGate
+              <ConsentGate key={`${selection}-${isPasswordProtected}`}
                 onConsent={handleConsent}
                 isPasswordProtected={isPasswordProtected}
               />
