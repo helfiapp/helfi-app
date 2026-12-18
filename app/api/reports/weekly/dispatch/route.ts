@@ -183,8 +183,8 @@ export async function POST(req: NextRequest) {
       : 'Your 7-day health report is ready'
     const emailSubject = 'View your seven day health report'
     const bodyText = isLocked
-      ? 'Unlock your report to see what is working, what to focus on next, and what to avoid.'
-      : 'Open your report to see what is working, what to focus on next, and what to avoid.'
+      ? 'Unlock your report to review your week. General information only. Not medical advice.'
+      : 'Open your report to review your week. General information only. Not medical advice.'
     const baseUrl = getBaseUrl()
     const reportUrl = `${baseUrl}/insights/weekly-report?id=${encodeURIComponent(report.id)}`
 
@@ -254,10 +254,11 @@ export async function POST(req: NextRequest) {
           : ''
         const { html, text } = buildWeeklyReportEmail({
           title,
-          bodyText,
-          periodText,
-          summary: report.summary,
-          reportUrl,
+          bodyText: `${bodyText} AI can make mistakes or miss serious problems. Check with a qualified health professional before changing medicines, supplements or treatment. In an emergency, call local emergency services immediately.`,
+          // A delivery test may go to a different mailbox. Never include a real report in it.
+          periodText: isTestEmail ? '' : periodText,
+          summary: isTestEmail ? 'This example contains no personal health information.' : report.summary,
+          reportUrl: isTestEmail ? `${baseUrl}/insights` : reportUrl,
           recipient,
           isLocked,
           isTestEmail,
