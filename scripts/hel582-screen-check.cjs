@@ -32,7 +32,7 @@ async function check(title,fn){await fn(); count++; console.log('PASS '+title)}
 async function screen(initial,history,post,go=false){
   let tree, calls=0, settled=0, requests=0, next
   const {InteractionAnalysisStep:Step} = run('export '+part(page,'function InteractionAnalysisStep(', 'export default function Onboarding()'), {
-    ...review, window:{}, CreditPurchaseModal:()=>React.createElement('div',{},'Credit options'),
+    ...review, MedicalNotice: run(read('components/MedicalNotice.tsx')).default, window:{}, CreditPurchaseModal:()=>React.createElement('div',{},'Credit options'),
     fetch:async path=>{if(path.endsWith('history')) return history(); calls++;return post()}
   })
   const props={initial,analysisRequestId:go?1:0,onNext:x=>next=x,onRequestConsumed:()=>requests++,onAnalysisSettled:()=>settled++}

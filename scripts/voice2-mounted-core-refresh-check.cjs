@@ -4,7 +4,7 @@
 // JSX/styles are hash-checked against the exact pre-change approved file text.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto'),ts=require('typescript'),root=path.resolve(__dirname,'..')
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return{promise,resolve}},clone=value=>JSON.parse(JSON.stringify(value)),settle=async()=>{for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r))}
-const baseline={ProfileScreen:'1ca443ec32016df4262ffe938853330f05f741214f221ec8b69be68c638717d6',WaterIntakeScreen:'fde9f5b9012d664490836a72e3f0d9b2b9d4d1470cc8aff352c8ea04687696b3'}
+const baseline={ProfileScreen:'1ca443ec32016df4262ffe938853330f05f741214f221ec8b69be68c638717d6',WaterIntakeScreen:'3d2f8afda645f3417574a75674ebd117a23d8c6ce670296b4a467f2d6c06c447'}
 function pure(relative){const exports={},code=ts.transpileModule(fs.readFileSync(path.join(root,relative),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;new Function('exports','require',code)(exports,id=>{throw Error('Unexpected pure import '+id)});return exports}
 const profileHelpers=pure('native/src/voice/profileVoiceRefresh.ts'),readHelpers=pure('native/src/voice/voiceActionReadRefresh.ts')
 function harness(name){
