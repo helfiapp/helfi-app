@@ -9,7 +9,7 @@ export default function ExerciseAvoidPage() {
   if (!items.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        Nothing in your current log is signalling as counterproductive. Keep spacing intense sessions with recovery days.
+        There are no exercise cautions to display. This does not confirm that an activity is safe for you.
       </div>
     )
   }
