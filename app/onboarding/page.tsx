@@ -7,6 +7,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
+import { interactionReviewMatches, knownInteractionCautions } from '@/lib/interaction-review';
 import CreditPurchaseModal from '@/components/CreditPurchaseModal';
 import { useUserData } from '@/components/providers/UserDataProvider';
 import MobileMoreMenu from '@/components/MobileMoreMenu';
@@ -8562,9 +8563,10 @@ function ReviewStep({ onBack, data }: { onBack: () => void, data: any }) {
   );
 }
 
-function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, analysisRequestId }: { onNext: (data: any) => void, onBack: () => void, initial?: any, onAnalysisSettled?: () => void, analysisRequestId?: number }) {
+function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, onRequestConsumed, analysisRequestId }: { onNext: (data: any) => void, onBack: () => void, initial?: any, onAnalysisSettled?: () => void, onRequestConsumed: () => void, analysisRequestId?: number }) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysisResult, setAnalysisResult] = useState<any>(null);
+  const [freshReview, setFreshReview] = useState<any>(undefined);
+  const historyRequest = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [previousAnalyses, setPreviousAnalyses] = useState<any[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
@@ -8574,102 +8576,46 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
   const [expandedHistoryItems, setExpandedHistoryItems] = useState<Set<string>>(new Set());
   const [showAnalysisHistory, setShowAnalysisHistory] = useState(false); // Default collapsed as requested
   const [showRecommendations, setShowRecommendations] = useState(false);
-  const [didFreshAnalysis, setDidFreshAnalysis] = useState(false);
   const [showAllSupplements, setShowAllSupplements] = useState(false);
   const [showAllMedications, setShowAllMedications] = useState(false);
 
-  useEffect(() => {
-    // Load previous analyses and show the last one (no auto-analysis)
-    loadPreviousAnalyses();
-  }, []);
-
-  // Reset interaction accordion state after a fresh analysis completes
-  useEffect(() => {
-    if (!didFreshAnalysis) return;
-    setExpandedInteractions(new Set<string>());
-    setShowRecommendations(false);
-  }, [analysisResult, didFreshAnalysis]);
-
-  // Reset navigation state only when a FRESH analysis finishes (avoid loops when loading history)
-  useEffect(() => {
-    if (analysisResult && !isAnalyzing && didFreshAnalysis) {
-      try { onAnalysisSettled && onAnalysisSettled(); } catch {}
-      setDidFreshAnalysis(false);
-      setTimeout(() => {
-        if (window.parent) {
-          window.parent.postMessage({ type: 'RESET_NAVIGATION_STATE' }, '*');
-        }
-      }, 100);
-    }
-  }, [analysisResult, isAnalyzing, didFreshAnalysis, onAnalysisSettled]);
+  const supplements = initial?.supplements ?? [];
+  const medications = initial?.medications ?? [];
+  const candidate = freshReview === undefined ? previousAnalyses[0] : freshReview;
+  const review = candidate?.analysisData;
+  const analysisResult = review?.reviewVersion === 2 && review.reviewComplete === true &&
+    Array.isArray(review.interactions) && ['low', 'medium', 'high'].includes(review.overallRisk) &&
+    interactionReviewMatches(candidate, supplements, medications) ? review : null;
+  const pendingCautions = analysisResult ? [] : knownInteractionCautions(supplements, medications);
 
   const loadPreviousAnalyses = async () => {
+    const request = ++historyRequest.current;
     try {
-      const response = await fetch('/api/interaction-history');
-      if (response.ok) {
-        const data = await response.json();
-        const analyses = data.analyses || [];
-        setPreviousAnalyses(analyses);
-        
-        // Load the most recent analysis to display on page 8
-        if (analyses.length > 0) {
-          const mostRecentAnalysis = analyses[0]; // Assuming newest first
-          setAnalysisResult(mostRecentAnalysis.analysisData);
-          setDidFreshAnalysis(false); // came from history
-          console.log('✅ Loaded most recent analysis for display');
-        } else {
-          console.log('ℹ️ No previous analyses found - showing empty state');
-          // Set a default empty state so page doesn't get stuck
-          setAnalysisResult({
-            overallRisk: 'low',
-            summary: 'No previous interaction check found. Go back and tap "Check supplement and medication interactions" to create one.',
-            interactions: [],
-            timingOptimization: {},
-            generalRecommendations: ['Go back and tap "Check supplement and medication interactions" to create your first report.'],
-            disclaimer: 'This analysis is for informational purposes only and should not replace professional medical advice.'
-          });
-        }
-        
-        setIsLoadingHistory(false);
-      } else {
-        setIsLoadingHistory(false);
+      const response = await fetch('/api/interaction-history', { cache: 'no-store' });
+      const data = response.ok ? await response.json() : null;
+      if (request === historyRequest.current) {
+        setPreviousAnalyses(Array.isArray(data?.analyses) ? data.analyses : []);
       }
-    } catch (error) {
-      console.error('Error loading previous analyses:', error);
-      setIsLoadingHistory(false);
+    } catch {
+      if (request === historyRequest.current) setPreviousAnalyses([]);
+    } finally {
+      if (request === historyRequest.current) setIsLoadingHistory(false);
     }
-    
   };
+
+  useEffect(() => { void loadPreviousAnalyses(); }, []);
 
   const performAnalysis = async () => {
     setIsAnalyzing(true);
     setError(null);
-    setIsLoadingHistory(false); // Stop loading history when we start analysis
-
+    setFreshReview(null);
+    setIsLoadingHistory(false);
+    setExpandedInteractions(new Set());
+    setShowRecommendations(false);
     try {
-      // Get fresh data from the current form state instead of just initial
-      const currentSupplements = initial?.supplements || [];
-      const currentMedications = initial?.medications || [];
-      
-      console.log('🔍 INTERACTION ANALYSIS DEBUG:', {
-        initialSupplements: initial?.supplements?.length || 0,
-        initialMedications: initial?.medications?.length || 0,
-        currentSupplements: currentSupplements.length,
-        currentMedications: currentMedications.length
-      });
-
-      if (currentSupplements.length === 0 && currentMedications.length === 0) {
-        setAnalysisResult({
-          overallRisk: 'low',
-          summary: 'No supplements or medications to analyze. Please add your supplements and medications in the previous steps.',
-          interactions: [],
-          timingOptimization: {},
-          generalRecommendations: ['Go back to add your supplements and medications for a comprehensive interaction analysis.'],
-          disclaimer: 'This analysis is for informational purposes only and should not replace professional medical advice.'
-        });
-        setIsAnalyzing(false);
-        return;
-      }
+      const currentSupplements = supplements;
+      const currentMedications = medications;
+      if (!currentSupplements.length && !currentMedications.length) return;
 
       const response = await fetch('/api/analyze-interactions', {
         method: 'POST',
@@ -8697,22 +8643,21 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
       }
 
       const result = await response.json();
-      // Handle the API response structure - it returns { success: true, analysis: {...} }
-      if (result.success && result.analysis) {
-        setAnalysisResult(result.analysis);
-        setDidFreshAnalysis(true);
-        // CRITICAL FIX: Reload previous analyses after new analysis to show history
-        loadPreviousAnalyses();
-        // Notify global listeners to refresh credits meter
-        try { window.dispatchEvent(new Event('helfiCreditsUpdated')); } catch {}
-      } else {
-        throw new Error('Invalid API response structure');
+      if (!result.success || result.analysis?.reviewVersion !== 2 || !result.analysis.reviewComplete) {
+        throw new Error('Incomplete check');
       }
-    } catch (err) {
-      console.error('Error performing interaction analysis:', err);
-      setError(err instanceof Error ? err.message : 'Failed to analyze interactions. Please try again.');
+      setFreshReview({
+        id: result.analysisId, analysisData: result.analysis,
+        supplementsAnalyzed: currentSupplements, medicationsAnalyzed: currentMedications,
+      });
+      void loadPreviousAnalyses();
+      try { window.dispatchEvent(new Event('helfiCreditsUpdated')); } catch {}
+    } catch {
+      setError('We could not complete the check. Confirm the product names and try again.');
     } finally {
       setIsAnalyzing(false);
+      onAnalysisSettled?.();
+      if (window.parent) window.parent.postMessage({ type: 'RESET_NAVIGATION_STATE' }, window.location.origin);
     }
   };
 
@@ -8721,6 +8666,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
     if (!analysisRequestId) return;
     if (analysisRequestId === lastRequestIdRef.current) return;
     lastRequestIdRef.current = analysisRequestId;
+    onRequestConsumed();
     performAnalysis();
   }, [analysisRequestId]);
 
@@ -8751,7 +8697,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
   const getRiskColor = (risk: string) => {
     switch (risk) {
       case 'low': return 'bg-green-100 text-green-800';
-      case 'medium': return 'bg-orange-100 text-orange-800';
+      case 'medium': return 'bg-green-50 text-[#267245]';
       case 'high': return 'bg-red-100 text-red-800';
       default: return 'bg-gray-100 text-gray-800';
     }
@@ -8760,7 +8706,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
   const getRiskIcon = (risk: string) => {
     switch (risk) {
       case 'low': return '🟢';
-      case 'medium': return '🟠';
+      case 'medium': return '◆';
       case 'high': return '🔴';
       default: return '⚪';
     }
@@ -8815,7 +8761,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
       });
       
       if (response.ok) {
-        // Refresh the analyses list only; do not trigger re-analysis
+        if (freshReview?.id === analysisId || candidate?.id === analysisId) setFreshReview(null);
         await loadPreviousAnalyses();
         console.log('✅ Analysis deleted successfully');
       } else {
@@ -8856,34 +8802,6 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
     );
   }
 
-  if (error) {
-    return (
-      <div className="max-w-2xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm p-8 text-center">
-          <div className="text-red-500 text-6xl mb-4">⚠️</div>
-          <h2 className="text-2xl font-bold mb-4">Analysis Error</h2>
-          <p className="text-gray-600 mb-6">{error}</p>
-          <div className="space-y-3">
-            <button
-              onClick={handleRetry}
-              className="w-full bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors"
-            >
-              Try Again
-            </button>
-            <button
-              onClick={onBack}
-              className="w-full border border-gray-300 text-gray-700 px-6 py-3 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              Go Back
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // This check is moved below, after we handle the previous analyses case
-
   // Show loading state while fetching history
   if (isLoadingHistory) {
     return (
@@ -8899,94 +8817,38 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
     );
   }
 
-  // Show loading state while analysis is running
-  if (!analysisResult && isAnalyzing) {
-    return (
-      <div className="max-w-4xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm p-6">
-          <div className="text-center py-8">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600 mx-auto mb-4"></div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Analyzing Interactions...</h3>
-            <p className="text-gray-600">
-              We're checking your supplements and medications for potential interactions.
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Show error state if analysis failed
-  if (!analysisResult && !isAnalyzing && error) {
-    return (
-      <div className="max-w-4xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm p-6">
-          <div className="text-center py-8">
-            <div className="text-red-500 text-4xl mb-4">❌</div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Analysis Failed</h3>
-            <p className="text-gray-600 mb-4">{error}</p>
-            <button
-              onClick={handleRetry}
-              className="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors"
-            >
-              Try Again
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // If no analysis result and not analyzing, show minimal loading state
-  if (!analysisResult && !isAnalyzing) {
-    return (
-      <div className="max-w-4xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm p-6">
-          <div className="text-center py-8">
-            <div className="text-gray-400 text-4xl mb-4">🔬</div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Preparing Analysis...</h3>
-            <p className="text-gray-600">
-              Please wait while we prepare your interaction analysis.
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Final fallback - if we don't have analysis results and we're not loading/analyzing
-  if (!analysisResult) {
-    return (
-      <div className="max-w-2xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm p-8 text-center">
-          <div className="text-gray-400 text-6xl mb-4">🤔</div>
-          <h2 className="text-2xl font-bold mb-4">No Analysis Available</h2>
-          <p className="text-gray-600 mb-6">Unable to load interaction analysis results.</p>
-          <button
-            onClick={onBack}
-            className="w-full border border-gray-300 text-gray-700 px-6 py-3 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            Go Back
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="max-w-4xl mx-auto">
       <div className="bg-white rounded-lg shadow-sm p-4 md:p-6">
+        {!analysisResult ? (
+          <section aria-live="polite" className="mb-6 space-y-3">
+            <h2 className="text-xl font-bold text-gray-900">Check needed</h2>
+            <p className="text-gray-700">
+              {error || (supplements.length || medications.length
+                ? 'There is no complete check for this list, including doses, times and days. Go back to Medications to run a check.'
+                : 'There are no medicines or supplements to check. You can go back to add them or continue.')}
+            </p>
+            {error && <button type="button" onClick={handleRetry} className="font-semibold text-[#267245] underline">Try again</button>}
+            {pendingCautions.map((pair, index) => (
+              <div key={index} className="rounded-lg border border-gray-300 p-3 text-gray-900">
+                <h3 className="font-semibold">{pair.substance1} + {pair.substance2}</h3>
+                <p>{pair.description} {pair.recommendation}</p>
+              </div>
+            ))}
+          </section>
+        ) : (
+        <>
         <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-6 space-y-3 md:space-y-0">
           <h2 className="text-xl md:text-2xl font-bold">Latest Analysis Results</h2>
           <div className={`px-3 py-1 rounded-full text-sm font-medium self-start md:self-auto ${
             analysisResult.overallRisk === 'low' 
               ? 'bg-green-100 text-green-800'
               : analysisResult.overallRisk === 'medium'
-              ? 'bg-orange-100 text-orange-800'
+              ? 'bg-green-50 text-[#267245]'
               : 'bg-red-100 text-red-800'
           }`}>
             {analysisResult.overallRisk === 'low' && '🟢 Low Risk'}
-            {analysisResult.overallRisk === 'medium' && '🟠 Medium Risk'}
+            {analysisResult.overallRisk === 'medium' && '◆ Medium Risk'}
             {analysisResult.overallRisk === 'high' && '🔴 High Risk'}
           </div>
         </div>
@@ -9061,12 +8923,8 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
           </div>
         </div>
 
-        {/* Interactions - Show green checkmark for no dangerous interactions or accordion for interactions */}
         {(() => {
-          const dangerousInteractions = analysisResult.interactions?.filter((interaction: any) => 
-            interaction.severity === 'medium' || interaction.severity === 'high'
-          ) || [];
-          
+          const dangerousInteractions = analysisResult.interactions;
           if (dangerousInteractions.length > 0) {
             return (
               <div className="mb-6">
@@ -9077,13 +8935,14 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
                     const slug2 = toSlug(interaction.substance2);
                     const id = `ix-${index}-${slug1}-${slug2}`;
                     const isExpanded = expandedInteractions.has(id);
-                    const severityIcon = interaction.severity === 'high' ? '🚨' : '⚠️';
+                    const severityIcon = interaction.severity === 'high' ? '🚨' : '◆';
                     
                     return (
                       <div key={id} className="border border-gray-200 rounded-lg overflow-hidden">
                         {/* Accordion Header */}
                         <button
                           type="button"
+                          aria-expanded={isExpanded}
                           onClick={(e) => { 
                             e.preventDefault(); 
                             e.stopPropagation(); 
@@ -9101,7 +8960,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
                             <span className={`px-2 py-1 rounded text-xs font-medium ${
                               interaction.severity === 'high' 
                                 ? 'bg-red-100 text-red-800'
-                                : 'bg-orange-100 text-orange-800'
+                                : 'bg-green-50 text-[#267245]'
                             }`}>
                               {interaction.severity.toUpperCase()}
                             </span>
@@ -9134,7 +8993,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
                               
                               {interaction.severity === 'high' && (
                                 <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-                                  <h4 className="font-medium text-red-900 mb-1">⚠️ Important:</h4>
+                                  <h4 className="font-medium text-red-900 mb-1">◆ Important:</h4>
                                   <p className="text-red-800 text-sm">This is a possible interaction that needs prompt review by a qualified healthcare professional.</p>
                                 </div>
                               )}
@@ -9195,6 +9054,9 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
 
 
 
+        </>
+        )}
+
         {/* Analysis History Section - Fixed Layout */}
         {previousAnalyses.length > 0 && (
           <div className="mb-6">
@@ -9242,7 +9104,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
                               analysisData.overallRisk === 'low' 
                                 ? 'bg-green-100 text-green-800'
                                 : analysisData.overallRisk === 'medium'
-                                ? 'bg-orange-100 text-orange-800'
+                                ? 'bg-green-50 text-[#267245]'
                                 : 'bg-red-100 text-red-800'
                             }`}>
                               {getRiskIcon(analysisData.overallRisk)} {analysisData.overallRisk?.toUpperCase() || 'UNKNOWN'}
@@ -9284,16 +9146,11 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
                               <div>
                                 <h4 className="font-medium text-gray-900 mb-2">Key Interactions</h4>
                                 <div className="space-y-2">
-                                  {analysisData.interactions.slice(0, 3).map((interaction: any, idx: number) => (
+                                  {analysisData.interactions.map((interaction: any, idx: number) => (
                                     <div key={idx} className="text-sm text-gray-700 bg-gray-50 p-2 rounded">
                                       <span className="font-medium">{interaction.substance1} + {interaction.substance2}:</span> {interaction.description}
                                     </div>
                                   ))}
-                                  {analysisData.interactions.length > 3 && (
-                                    <div className="text-sm text-gray-500">
-                                      +{analysisData.interactions.length - 3} more interactions
-                                    </div>
-                                  )}
                                 </div>
                               </div>
                             )}
@@ -9344,16 +9201,16 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, a
         </div>
 
         {/* Important Disclaimer - Moved to bottom as requested */}
-        <div className="mt-6 p-4 bg-yellow-50 border-l-4 border-yellow-400">
+        <div className="mt-6 p-4 bg-green-50 border-l-4 border-[#267245]">
           <div className="flex">
             <div className="flex-shrink-0">
-              <svg className="h-5 w-5 text-yellow-400" fill="currentColor" viewBox="0 0 20 20">
+              <svg className="h-5 w-5 text-[#267245]" fill="currentColor" viewBox="0 0 20 20">
                 <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
               </svg>
             </div>
             <div className="ml-3">
-              <p className="text-sm text-yellow-700">
-                <strong>Important:</strong> {analysisResult.disclaimer}
+              <p className="text-sm text-gray-800">
+                <strong>Important:</strong> {analysisResult?.disclaimer || 'Ask a pharmacist or prescriber to review your list before making changes.'}
               </p>
             </div>
           </div>
@@ -10846,6 +10703,7 @@ export default function Onboarding() {
             onBack={handleBack} 
             initial={form} 
             analysisRequestId={analysisRequestId}
+            onRequestConsumed={() => setAnalysisRequestId(0)}
             onAnalysisSettled={() => { 
               setIsNavigating(false); 
               setIsLoading(false);
