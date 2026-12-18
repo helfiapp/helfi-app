@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useEffect, useMemo, useState } from 'react'
 import PageHeader from '@/components/PageHeader'
 import MoodTabs from '@/components/mood/MoodTabs'
@@ -504,6 +505,7 @@ export default function MoodHistoryPage() {
   const handleShareSummary = async () => {
     const summary = [
       `Helfi mood summary (${timeframe})`,
+      'Personal mood tracking only. This is not medical advice or a mental health assessment.',
       overallAverage == null ? 'Average mood: no data yet' : `Average mood: ${overallAverage.toFixed(1)} / 7`,
       topMoodValue == null ? 'Top mood: no data yet' : `Top mood: ${MOOD_FACE_OPTIONS[topMoodValue - 1]?.label} (${topMoodCount || 0} times)`,
       `Current streak: ${streakDays} day${streakDays === 1 ? '' : 's'}`,
@@ -586,6 +588,7 @@ export default function MoodHistoryPage() {
       <MoodTabs />
 
       <main className="max-w-3xl mx-auto px-3 sm:px-4 py-4">
+        <MedicalNotice kind="mood" />
         {banner && (
           <div className="mb-4 rounded-xl border border-green-200 bg-green-50 text-green-800 px-4 py-3 text-sm">
             {banner}
