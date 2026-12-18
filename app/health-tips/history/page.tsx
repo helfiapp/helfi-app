@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -314,6 +315,7 @@ export default function HealthTipHistoryPage() {
                     </button>
                     {isExpanded && !selectMode && (
                       <div className="border-t border-gray-100 dark:border-gray-700 px-4 pb-4 pt-3">
+                        <MedicalNotice kind="coach" />
                         <div className="space-y-2 text-sm text-gray-800 dark:text-gray-100 leading-relaxed">
                           {blocks.length > 0 ? (
                             blocks.map((block, index) => {
