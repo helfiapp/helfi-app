@@ -87,6 +87,7 @@ const getStatus = () => status.GET({url:'https://example.invalid/api/reports/wee
 for (const name of ['openai', '@/lib/ai-usage-logger', '@/app/api/mood/_db', '@/lib/ai-safety', '@/lib/cost-meter', '@/lib/encryption', '@/lib/weekly-report-review']) {
   deps[name] = new Proxy({}, { get: (_, key) => { if (key === '__esModule') return true; throw Error('Unexpected provider dependency: ' + name) } })
 }
+deps['@/lib/weekly-nutrition'] = load('lib/weekly-nutrition.ts')
 const endpoint = load('app/api/reports/weekly/run/route.ts')
 const state = () => reports.getWeeklyReportState(uid)
 const query = (sql, ...args) => prisma.$queryRawUnsafe(sql, ...args)

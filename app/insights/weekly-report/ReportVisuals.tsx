@@ -1,5 +1,6 @@
 'use client'
 
+import { measured, type MealDay } from '@/lib/weekly-nutrition'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Bar, Doughnut, Line } from 'react-chartjs-2'
 import {
@@ -121,19 +122,19 @@ function listDaysInclusive(startKey: string, endKey: string) {
 }
 
 function shortDayLabel(dateKey: string) {
-  const d = new Date(`${dateKey}T00:00:00Z`)
+  const d = new Date(`${dateKey}T00:00:00`)
   if (Number.isNaN(d.getTime())) return dateKey
   return new Intl.DateTimeFormat('en-AU', { weekday: 'short' }).format(d)
 }
 
 function niceDateLabel(dateKey: string) {
-  const d = new Date(`${dateKey}T00:00:00Z`)
+  const d = new Date(`${dateKey}T00:00:00`)
   if (Number.isNaN(d.getTime())) return dateKey
   return new Intl.DateTimeFormat('en-AU', { weekday: 'short', day: '2-digit', month: 'short' }).format(d)
 }
 
 function compactDateLabel(dateKey: string) {
-  const d = new Date(`${dateKey}T00:00:00Z`)
+  const d = new Date(`${dateKey}T00:00:00`)
   if (Number.isNaN(d.getTime())) return dateKey
   return new Intl.DateTimeFormat('en-AU', { day: '2-digit', month: 'short' }).format(d)
 }
@@ -141,7 +142,7 @@ function compactDateLabel(dateKey: string) {
 function cardClassName(variant: 'neutral' | 'mint' | 'sky' | 'amber' | 'rose' = 'neutral') {
   if (variant === 'mint') return 'min-w-0 rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-white p-5 shadow-sm'
   if (variant === 'sky') return 'min-w-0 rounded-3xl border border-sky-100 bg-gradient-to-br from-sky-50 to-white p-5 shadow-sm'
-  if (variant === 'amber') return 'min-w-0 rounded-3xl border border-amber-100 bg-gradient-to-br from-amber-50 to-white p-5 shadow-sm'
+  if (variant === 'amber') return 'min-w-0 rounded-3xl border border-green-100 bg-gradient-to-br from-green-50 to-white p-5 shadow-sm'
   if (variant === 'rose') return 'min-w-0 rounded-3xl border border-rose-100 bg-gradient-to-br from-rose-50 to-white p-5 shadow-sm'
   return 'min-w-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm'
 }
@@ -166,8 +167,9 @@ function ChartDisclosure({
   children: ReactNode
 }) {
   const printMode = useContext(PrintModeContext)
+  const [expanded,setExpanded] = useState(false)
   return (
-    <details open={printMode || undefined} className="group min-w-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+    <details onToggle={event=>setExpanded(event.currentTarget.open)} open={printMode || expanded} className="group min-w-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
       <summary className={printMode ? 'hidden' : 'flex cursor-pointer list-none items-center gap-3'}>
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-slate-200 text-xl font-semibold text-helfi-green group-open:hidden">+</span>
         <span className="hidden h-10 w-10 shrink-0 place-items-center rounded-full border border-slate-200 text-xl font-semibold text-slate-600 group-open:grid">-</span>
@@ -177,7 +179,7 @@ function ChartDisclosure({
           <div className="mt-1 text-sm leading-6 text-slate-600">{summary}</div>
         </div>
       </summary>
-      <div className="mt-4">{children}</div>
+      <div className="mt-4">{(printMode || expanded) && children}</div>
     </details>
   )
 }
@@ -196,7 +198,7 @@ export default function ReportVisuals(props: {
   previousSummary?: PreviousSummary | null
   printMode?: boolean
 }) {
-  const [reduceMotion, setReduceMotion] = useState(false)
+  const [reduceMotion, setReduceMotion] = useState(true)
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -212,7 +214,7 @@ export default function ReportVisuals(props: {
   const days = useMemo(() => {
     if (!periodStartKey || !periodEndKey) return []
     const listed = listDaysInclusive(periodStartKey, periodEndKey)
-    return listed.length ? listed.slice(-7) : []
+    return listed.length <= 8 && listed[listed.length-1] === periodEndKey ? listed : []
   }, [periodStartKey, periodEndKey])
 
   const dailyByKey = useMemo(() => {
@@ -307,12 +309,10 @@ export default function ReportVisuals(props: {
   const calorieRhythm = useMemo(() => {
     const values = caloriesSeries.filter((value) => value > 0)
     const max = Math.max(1, ...values)
-    const min = Math.min(...values, max)
-    const spread = Math.max(1, max - min)
 
     return days.map((day, index) => {
       const value = Number(caloriesSeries[index] ?? 0) || 0
-      const lift = value > 0 ? 34 + Math.round(((value - min) / spread) * 58) : 0
+      const lift = value > 0 ? Math.round(value / max * 84) : 0
       return {
         day,
         label: shortDayLabel(day).slice(0, 3),
@@ -325,16 +325,19 @@ export default function ReportVisuals(props: {
   }, [calorieStats.highest?.day, calorieStats.lowest?.day, caloriesSeries, days])
 
   const macroDonut = useMemo(() => {
-    const avg = props.nutritionSummary?.dailyAverages || {}
-    const proteinG = Number(avg.protein_g ?? 0) || 0
-    const carbsG = Number(avg.carbs_g ?? 0) || 0
-    const fatG = Number(avg.fat_g ?? 0) || 0
+    const fields = ['protein_g','carbs_g','fat_g'] as const
+    const rows = ((props.nutritionSummary?.dailyTotals || []) as MealDay[]).filter(
+      row => row && fields.every(key => measured(row,key) !== null && (!row.samples || row.samples[key] === row.entries))
+    )
+    const [proteinG,carbsG,fatG] = fields.map(
+      key => rows.length ? rows.reduce((sum,row)=>sum+Number(row[key]),0)/rows.length : 0
+    )
     const proteinKcal = proteinG * 4
     const carbsKcal = carbsG * 4
     const fatKcal = fatG * 9
     const total = proteinKcal + carbsKcal + fatKcal
     return {
-      total,
+      total, count:rows.length,
       labels: ['Protein', 'Carbs', 'Fat'],
       values: [proteinKcal, carbsKcal, fatKcal],
       grams: [proteinG, carbsG, fatG],
@@ -477,7 +480,7 @@ export default function ReportVisuals(props: {
                   datasets: [
                     {
                       data: coverageDonut.values,
-                      backgroundColor: ['#10b981', '#38bdf8', '#60a5fa', '#f472b6', '#f59e0b', '#a78bfa', '#94a3b8', '#34d399', '#0ea5e9'],
+                      backgroundColor: ['#10b981', '#38bdf8', '#60a5fa', '#f472b6', '#267245', '#355b4a', '#94a3b8', '#34d399', '#0ea5e9'],
                       borderColor: 'rgba(255,255,255,0.95)',
                       borderWidth: 2,
                     },
@@ -503,7 +506,7 @@ export default function ReportVisuals(props: {
               <div className="text-xs font-semibold uppercase tracking-wide text-emerald-700/80">Nutrition</div>
               <div className="mt-1 text-lg font-semibold text-emerald-950">Macro split</div>
               <div className="mt-1 text-sm text-emerald-900/80">
-                Average per day (last 7 days of logs)
+                {macroDonut.count ? 'Average across '+macroDonut.count+' recorded '+(macroDonut.count===1?'day':'days')+' with all three nutrients.' : 'No days with all three nutrients recorded.'}
               </div>
             </div>
           </div>
@@ -553,14 +556,14 @@ export default function ReportVisuals(props: {
         <ChartDisclosure
           eyebrow="Hydration"
           title="Water per day"
-          summary={`Average: ${Math.round(Number(props.hydrationSummary?.dailyAverageMl ?? 0) || 0)} ml per day.`}
+          summary={props.hydrationSummary?.dailyAverageMl ? Math.round(props.hydrationSummary.dailyAverageMl)+' ml per recorded day.' : 'No daily average available.'}
         >
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-sky-700/80">Hydration</div>
               <div className="mt-1 text-lg font-semibold text-sky-950">Water per day</div>
               <div className="mt-1 text-sm text-sky-900/80">
-                Average: {Math.round(Number(props.hydrationSummary?.dailyAverageMl ?? 0) || 0)} ml / day
+                {props.hydrationSummary?.dailyAverageMl ? Math.round(props.hydrationSummary.dailyAverageMl)+' ml / recorded day' : 'No daily average available'}
               </div>
             </div>
           </div>
@@ -572,7 +575,7 @@ export default function ReportVisuals(props: {
                   labels: days.map(shortDayLabel),
                   datasets: [
                     {
-                      data: waterSeries,
+                      data: waterSeries.map(value => value > 0 ? value : null),
                       backgroundColor: 'rgba(56, 189, 248, 0.85)',
                       borderRadius: 10,
                     },
@@ -607,22 +610,22 @@ export default function ReportVisuals(props: {
         <ChartDisclosure
           eyebrow="Calories"
           title="Food energy"
-          summary={previousCaloriesAverage > 0 ? calorieAverageChangeLabel : 'Daily calories, with the biggest changes highlighted.'}
+          summary={previousCaloriesAverage > 0 && calorieStats.average > 0 ? calorieAverageChangeLabel : 'Daily calories, with the biggest changes highlighted.'}
         >
           <div>
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-amber-700/80">Calories</div>
-              <div className="mt-1 text-lg font-semibold text-amber-950">Food energy</div>
-              <div className="mt-1 text-sm text-amber-900/80">Daily calories, with the biggest changes highlighted.</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-green-700/80">Calories</div>
+              <div className="mt-1 text-lg font-semibold text-green-950">Food energy</div>
+              <div className="mt-1 text-sm text-green-900/80">Daily calories, with the biggest changes highlighted.</div>
             </div>
           </div>
 
           {calorieStats.average > 0 && (
             <div className="mt-4 grid grid-cols-3 gap-2">
-              <div className="rounded-2xl border border-amber-100 bg-white/75 p-3 shadow-sm">
-                <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Average</div>
-                <div className="mt-1 text-lg font-bold leading-tight text-amber-950">{calorieStats.average.toLocaleString()}</div>
-                <div className="text-[10px] font-semibold text-amber-800">cal / day</div>
+              <div className="rounded-2xl border border-green-100 bg-white/75 p-3 shadow-sm">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-green-700">Average</div>
+                <div className="mt-1 text-lg font-bold leading-tight text-green-950">{calorieStats.average.toLocaleString()}</div>
+                <div className="text-[10px] font-semibold text-green-800">cal / day</div>
               </div>
               <div className="rounded-2xl border border-emerald-100 bg-white/75 p-3 shadow-sm">
                 <div className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Highest</div>
@@ -637,19 +640,19 @@ export default function ReportVisuals(props: {
             </div>
           )}
 
-          {previousCaloriesAverage > 0 && (
-            <div className="mt-3 grid grid-cols-3 gap-2 rounded-2xl border border-amber-100 bg-amber-50/70 p-3">
+          {previousCaloriesAverage > 0 && calorieStats.average > 0 && (
+            <div className="mt-3 grid grid-cols-3 gap-2 rounded-2xl border border-green-100 bg-green-50/70 p-3">
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700">This report</div>
-                <div className="mt-1 text-lg font-bold text-amber-950">{calorieStats.average.toLocaleString()}</div>
+                <div className="text-[10px] font-bold uppercase tracking-wide text-green-700">This report</div>
+                <div className="mt-1 text-lg font-bold text-green-950">{calorieStats.average.toLocaleString()}</div>
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Previous</div>
-                <div className="mt-1 text-lg font-bold text-amber-950">{previousCaloriesAverage.toLocaleString()}</div>
+                <div className="text-[10px] font-bold uppercase tracking-wide text-green-700">Previous</div>
+                <div className="mt-1 text-lg font-bold text-green-950">{previousCaloriesAverage.toLocaleString()}</div>
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Change</div>
-                <div className={`mt-1 text-lg font-bold ${calorieAverageChange > 0 ? 'text-amber-950' : 'text-emerald-800'}`}>
+                <div className="text-[10px] font-bold uppercase tracking-wide text-green-700">Change</div>
+                <div className={`mt-1 text-lg font-bold ${calorieAverageChange > 0 ? 'text-green-950' : 'text-emerald-800'}`}>
                   {calorieAverageChange > 0 ? '+' : calorieAverageChange < 0 ? '-' : ''}
                   {Math.abs(calorieAverageChange).toLocaleString()}
                 </div>
@@ -658,17 +661,17 @@ export default function ReportVisuals(props: {
           )}
 
           {days.length && hasAnyCalories ? (
-            <div className="mt-4 min-w-0 rounded-3xl border border-amber-100 bg-white p-4 shadow-sm">
+            <div className="mt-4 min-w-0 rounded-3xl border border-green-100 bg-white p-4 shadow-sm">
               <div>
                 <div>
-                  <div className="text-xs font-semibold uppercase tracking-wide text-amber-700">Energy rhythm</div>
-                  <div className="mt-1 text-sm leading-5 text-amber-900/80">
-                    A simpler view of which days were heavier or lighter.
+                  <div className="text-xs font-semibold uppercase tracking-wide text-green-700">Energy rhythm</div>
+                  <div className="mt-1 text-sm leading-5 text-green-900/80">
+                    Calories recorded each day. A dash means no entry.
                   </div>
                 </div>
               </div>
 
-              <div className="mt-5 grid h-52 grid-cols-7 items-end gap-2 rounded-2xl bg-gradient-to-b from-amber-50 to-white px-3 pb-3 pt-5">
+              <div style={{gridTemplateColumns: `repeat(${Math.max(1,days.length)},minmax(0,1fr))`}} className="mt-5 grid h-52 items-end gap-1 rounded-2xl bg-gradient-to-b from-green-50 to-white px-3 pb-3 pt-5">
                 {calorieRhythm.map((day) => (
                   <div key={day.day} className="flex h-full min-w-0 flex-col items-center justify-end gap-2">
                     <div className="flex h-32 w-full items-end justify-center">
@@ -678,7 +681,7 @@ export default function ReportVisuals(props: {
                             ? 'bg-emerald-500 shadow-[0_10px_22px_rgba(16,185,129,0.28)]'
                             : day.isLowest
                               ? 'bg-rose-400 shadow-[0_10px_22px_rgba(251,113,133,0.24)]'
-                              : 'bg-amber-400 shadow-[0_10px_22px_rgba(245,158,11,0.20)]'
+                              : 'bg-green-400 shadow-[0_10px_22px_rgba(38,114,69,0.20)]'
                         }`}
                         style={{ height: `${day.height}%` }}
                       >
@@ -689,15 +692,16 @@ export default function ReportVisuals(props: {
                         )}
                       </div>
                     </div>
-                    <div className="text-[11px] font-bold text-amber-950">{day.label}</div>
-                    <div className="text-[10px] font-semibold text-amber-700">{day.value ? Math.round(day.value).toLocaleString() : '-'}</div>
+                    <div className="text-[11px] font-bold text-green-950">{day.label}</div>
+                    <div className="text-[10px] font-semibold text-green-700">{day.value ? Math.round(day.value).toLocaleString() : '-'}</div>
                   </div>
                 ))}
               </div>
 
-              <div className="mt-3 rounded-2xl border border-amber-100 bg-amber-50/70 p-3 text-sm leading-6 text-amber-950">
-                The biggest change was from {calorieStats.lowest?.day ? niceDateLabel(calorieStats.lowest.day) : 'the lowest day'} to{' '}
-                {calorieStats.highest?.day ? niceDateLabel(calorieStats.highest.day) : 'the highest day'}.
+              <div className="mt-3 rounded-2xl border border-green-100 bg-green-50/70 p-3 text-sm leading-6 text-green-950">
+                {calorieStats.lowest && calorieStats.highest && calorieStats.highest.value > calorieStats.lowest.value
+                  ? 'Lowest recorded on ' + niceDateLabel(calorieStats.lowest.day) + '. Highest recorded on ' + niceDateLabel(calorieStats.highest.day) + '.'
+                  : 'No difference between the available daily totals.'}
               </div>
             </div>
           ) : (
@@ -726,7 +730,7 @@ export default function ReportVisuals(props: {
                       borderColor: 'rgba(59, 130, 246, 0.9)',
                       backgroundColor: 'rgba(59, 130, 246, 0.15)',
                       fill: true,
-                      spanGaps: true,
+                      spanGaps: false,
                     },
                   ],
                 }}

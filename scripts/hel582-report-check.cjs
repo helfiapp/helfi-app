@@ -72,7 +72,7 @@ const prisma = {
   $queryRawUnsafe:async()=>[],
 }
 for(const name of ['foodLog','waterLog','healthLog','healthJournalEntry','medicalImageAnalysis','exerciseLog','exerciseEntry','symptomAnalysis','report','labResult']) {
-  prisma[name]={findMany:async()=>[]}
+  prisma[name]={findMany:async()=>flags[name]||[]}
 }
 deps['@/lib/prisma']={prisma}
 deps['next/server']={NextResponse:{json:(data,init)=>({data,status:init?.status||200})}}
@@ -144,6 +144,7 @@ deps.openai=class {constructor(){this.responses={create:provider,cancel:async()=
   if(flags.mismatch)return {...ready,id:'different'}
   return reads===1?{id,status:'in_progress'}:ready
 }}}}
+deps['@/lib/weekly-nutrition'] = load('lib/weekly-nutrition.ts')
 const api=load('app/api/reports/weekly/run/route.ts')
 let count=0
 async function run(scenario,expected){
@@ -192,6 +193,26 @@ async function run(scenario,expected){
   assert.match(JSON.stringify(saved.report),/Saved caution/)
   assert.equal(saved.report.sections.medications.suggested.length,12)
   assert.ok(saved.dataSummary.reviewedTopics.length>50)
+  const record=(ago,props)=>{
+    const createdAt=new Date(Date.now()-ago*86400000)
+    return {createdAt,localDate:createdAt.toISOString().slice(0,10),...props}
+  }
+  await run({async:true,foodLog:[
+    record(2,{name:'Oats',nutrients:{calories:500,protein_g:20,fiber_g:9}}),
+    record(2,{name:'Soup',nutrients:{kcal:300,protein:10}}),
+    record(1,{name:'Toast',nutrients:{calories:400,fiber_g:0}}),
+  ],waterLog:[record(2,{amountMl:600}),record(2,{amountMl:500}),record(1,{amountMl:700})]},'ready')
+  const {nutritionSummary:food,hydrationSummary:water}=saved.dataSummary
+  assert.equal(food.dailyAverages.calories,600)
+  assert.equal(food.dailyAverages.protein_g,30)
+  assert.equal(food.dailyAverages.fiber_g,4.5)
+  assert.equal(food.targets.calories,2200)
+  assert.equal(food.measuredDays.protein_g,1)
+  assert.equal(food.dailyTotals[0].foods[0].name,'Oats')
+  assert.equal(input.nutritionSummary.measuredDays.protein_g,1)
+  assert.equal(input.nutritionSummary.dailyAverages.calories,600)
+  assert.equal(water.dailyAverageMl,900)
+  assert.equal(input.hydrationSummary.dailyAverageMl,900)
   await run({async:true},'ready')
   await run({async:true,revoked:true},'skipped')
   await run({async:true,queueError:true},'FAILED')

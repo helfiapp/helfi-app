@@ -1,3 +1,4 @@
+import { amount, averages, keys as nutrientKeys, readNutrients, waterStats, type MealDay } from '@/lib/weekly-nutrition'
 import { hasAiSharingConsent } from '@/lib/ai-consent'
 import { NextRequest, NextResponse } from 'next/server'
 import { getWeeklyReportRequestUser, isWeeklyReportHealthSetupComplete } from '@/lib/weekly-report-request-auth'
@@ -184,41 +185,11 @@ function buildNutritionSummary(
   }
   let counted = 0
   const foodCount = new Map<string, { name: string; count: number }>()
-  const dayTotals = new Map<
-    string,
-    {
-      date: string
-      entries: number
-      calories: number
-      protein_g: number
-      carbs_g: number
-      fat_g: number
-      fiber_g: number
-      sugar_g: number
-      sodium_mg: number
-      meals: Record<string, number>
-    }
-  >()
-
+  const dayTotals = new Map<string, MealDay & { entries:number, meals: Record<string,number>, samples:NonNullable<MealDay['samples']> }>()
   for (const f of foodLogs) {
-    const n = (f && f.nutrients) || {}
-    const cals = Number(n.calories ?? n.kcal ?? 0) || 0
-    const protein = Number(n.protein_g ?? n.protein ?? 0) || 0
-    const carbs = Number(n.carbs_g ?? n.carbohydrates_g ?? n.carbohydrates ?? 0) || 0
-    const fat = Number(n.fat_g ?? n.total_fat_g ?? 0) || 0
-    const fiber = Number(n.fiber_g ?? n.dietary_fiber_g ?? 0) || 0
-    const sugar = Number(n.sugar_g ?? n.sugars_g ?? 0) || 0
-    const sodium = Number(n.sodium_mg ?? n.salt_mg ?? 0) || 0
-    if (cals || protein || carbs || fat || fiber || sugar || sodium) {
-      totals.calories += cals
-      totals.protein_g += protein
-      totals.carbs_g += carbs
-      totals.fat_g += fat
-      totals.fiber_g += fiber
-      totals.sugar_g += sugar
-      totals.sodium_mg += sodium
-      counted += 1
-    }
+    const values = readNutrients(f.nutrients || {})
+    if (nutrientKeys.some(k => values[k]!=null)) counted++
+    for (const k of nutrientKeys) totals[k] += values[k] ?? 0
     const rawName = String(f.name || '').trim()
     const key = rawName.toLowerCase()
     if (key) {
@@ -229,26 +200,16 @@ function buildNutritionSummary(
 
     const dayKey = resolveDayKey(f.localDate ?? null, f.createdAt)
     if (dayKey) {
-      const existing = dayTotals.get(dayKey) || {
-        date: dayKey,
-        entries: 0,
-        calories: 0,
-        protein_g: 0,
-        carbs_g: 0,
-        fat_g: 0,
-        fiber_g: 0,
-        sugar_g: 0,
-        sodium_mg: 0,
-        meals: {},
+      const existing: NonNullable<ReturnType<typeof dayTotals.get>> = dayTotals.get(dayKey) || {
+        date: dayKey, entries: 0, samples: {}, meals: {}
       }
       existing.entries += 1
-      existing.calories += cals
-      existing.protein_g += protein
-      existing.carbs_g += carbs
-      existing.fat_g += fat
-      existing.fiber_g += fiber
-      existing.sugar_g += sugar
-      existing.sodium_mg += sodium
+      for (const k of nutrientKeys) {
+        const value = values[k]
+        if (value == null) continue
+        existing[k] = (existing[k] ?? 0) + value
+        existing.samples[k] = (existing.samples[k] ?? 0) + 1
+      }
       const mealKey = normalizeMealLabel(f.meal ?? null)
       existing.meals[mealKey] = (existing.meals[mealKey] || 0) + 1
       dayTotals.set(dayKey, existing)
@@ -265,15 +226,7 @@ function buildNutritionSummary(
   return {
     entriesWithNutrients: counted,
     totals,
-    dailyAverages: {
-      calories: counted ? Math.round(totals.calories / 7) : 0,
-      protein_g: counted ? +(totals.protein_g / 7).toFixed(1) : 0,
-      carbs_g: counted ? +(totals.carbs_g / 7).toFixed(1) : 0,
-      fat_g: counted ? +(totals.fat_g / 7).toFixed(1) : 0,
-      fiber_g: counted ? +(totals.fiber_g / 7).toFixed(1) : 0,
-      sugar_g: counted ? +(totals.sugar_g / 7).toFixed(1) : 0,
-      sodium_mg: counted ? Math.round(totals.sodium_mg / 7) : 0,
-    },
+    ...averages({dailyTotals}),
     daysWithLogs: dayTotals.size,
     dailyTotals,
     topFoods,
@@ -331,7 +284,7 @@ function buildHydrationSummary(
   const dayTotals = new Map<string, { date: string; entries: number; totalMl: number }>()
 
   for (const log of waterLogs) {
-    const ml = Number(log?.amountMl ?? 0) || 0
+    const ml = amount(log?.amountMl) ?? 0
     totalMl += ml
     const day = resolveDayKey(log?.localDate ?? null, log?.createdAt ?? null)
     if (day) daySet.add(day)
@@ -361,7 +314,7 @@ function buildHydrationSummary(
   return {
     entries: waterLogs.length,
     totalMl: roundedTotal,
-    dailyAverageMl: Math.round((roundedTotal / 7) * 10) / 10,
+    ...waterStats(Array.from(dayTotals.values())),
     daysWithLogs: daySet.size,
     topDrinks,
     dailyTotals: Array.from(dayTotals.values()).sort((a, b) => a.date.localeCompare(b.date)),
@@ -504,15 +457,16 @@ function buildReportSignals(params: {
     sectionSignals: params.reportContext.sectionSignals,
     nutritionSummary: {
       dailyAverages: params.nutritionSummary?.dailyAverages,
+      measuredDays: params.nutritionSummary?.measuredDays,
       daysWithLogs: params.nutritionSummary?.daysWithLogs,
       topFoods: params.nutritionSummary?.topFoods,
-      dailyTotals: sliceList(params.nutritionSummary?.dailyTotals, 7),
+      dailyTotals: sliceList(params.nutritionSummary?.dailyTotals, 8),
     },
     hydrationSummary: {
       dailyAverageMl: params.hydrationSummary?.dailyAverageMl,
       daysWithLogs: params.hydrationSummary?.daysWithLogs,
       topDrinks: params.hydrationSummary?.topDrinks,
-      dailyTotals: sliceList(params.hydrationSummary?.dailyTotals, 7),
+      dailyTotals: sliceList(params.hydrationSummary?.dailyTotals, 8),
     },
     foodHighlights: params.reportContext.foodHighlights,
     foodLogSample: sliceList(params.reportContext.foodLogSample, 12),
@@ -523,7 +477,7 @@ function buildReportSignals(params: {
     mealTimingSummary: params.mealTimingSummary,
     timeOfDayNutrition: params.timeOfDayNutrition,
     nutritionSignals: params.nutritionSignals,
-    dailyStats: sliceList(params.dailyStats, 7),
+    dailyStats: sliceList(params.dailyStats, 8),
     correlationSignals: params.correlationSignals,
     trendSignals: params.trendSignals,
     riskFlags: sliceList(params.riskFlags, 6),
@@ -642,23 +596,8 @@ function buildTimeOfDayNutritionSummary(
 
 function buildNutritionSignals(dailyStats: Array<any>) {
   const calorieDays = dailyStats.filter((d) => Number(d.calories || 0) > 0)
-  const proteinDays = dailyStats.filter((d) => Number(d.protein_g || 0) > 0)
-  const fiberDays = dailyStats.filter((d) => Number(d.fiber_g || 0) > 0)
-  const sugarDays = dailyStats.filter((d) => Number(d.sugar_g || 0) > 0)
-  const sodiumDays = dailyStats.filter((d) => Number(d.sodium_mg || 0) > 0)
-
-  const avg = (rows: Array<any>, key: string) => {
-    if (!rows.length) return 0
-    const total = rows.reduce((sum, row) => sum + Number(row[key] || 0), 0)
-    return total / rows.length
-  }
-
-  const avgCalories = Math.round(avg(calorieDays, 'calories'))
-  const avgProtein = Math.round(avg(proteinDays, 'protein_g') * 10) / 10
-  const avgFiber = Math.round(avg(fiberDays, 'fiber_g') * 10) / 10
-  const avgSugar = Math.round(avg(sugarDays, 'sugar_g') * 10) / 10
-  const avgSodium = Math.round(avg(sodiumDays, 'sodium_mg'))
-
+  const {dailyAverages} = averages({dailyTotals:dailyStats})
+  const {calories:avgCalories,protein_g:avgProtein,fiber_g:avgFiber,sugar_g:avgSugar,sodium_mg:avgSodium} = dailyAverages
   const highestCalorieDay = calorieDays.reduce(
     (best: any, day: any) => (!best || Number(day.calories || 0) > Number(best.calories || 0) ? day : best),
     null
@@ -797,21 +736,21 @@ function buildRiskFlags(params: {
     const days = dataFlags.lowHydrationDays.map((d: any) => d.date).slice(0, 3).join(', ')
     flags.push({
       name: 'Repeated low hydration days',
-      reason: `Lower water intake shows up on ${days}. This can affect energy and focus.`,
+      reason: `Lower water totals were recorded on ${days}. Entries could be incomplete.`,
     })
   }
   if ((dataFlags.lowActivityDays || []).length >= 3) {
     const days = dataFlags.lowActivityDays.map((d: any) => d.date).slice(0, 3).join(', ')
     flags.push({
       name: 'Low movement streak',
-      reason: `Very little movement shows up on ${days}. This can slow recovery and mood.`,
+      reason: `Fewer minutes of movement were recorded on ${days}.`,
     })
   }
   if ((mealTimingSummary.lateMealDays || []).length >= 3) {
     const days = mealTimingSummary.lateMealDays.slice(0, 3).join(', ')
     flags.push({
       name: 'Late meals pattern',
-      reason: `Late dinners show up on ${days}. This can affect digestion and next-day energy.`,
+      reason: `Late dinners show up on ${days}. Check whether these times reflect logging times or actual meals.`,
     })
   }
   if ((dataFlags.symptomHeavyDays || []).length >= 2) {
@@ -887,22 +826,14 @@ function buildInsightCandidates(params: {
   const dailyStats = Array.isArray(params.dailyStats) ? params.dailyStats : []
   const dailyMap = new Map(dailyStats.map((row) => [row.date, row]))
 
-  if (nutritionSignals.avgProtein && nutritionSignals.avgProtein < 70) {
+  // Compare only with the member's own goal. A partial diary cannot establish a deficiency.
+  if (nutritionSignals.avgFiber != null && nutritionSignals.fiberTarget > 0 && nutritionSignals.fiberDays >= 2) {
     add({
       section: 'nutrition',
       bucket: 'suggested',
-      title: 'Protein looks light',
-      evidence: `Average protein was about ${nutritionSignals.avgProtein}g per day.`,
-      action: 'Add a clear protein source at breakfast or lunch and watch energy and hunger.',
-    })
-  }
-  if (nutritionSignals.avgFiber && nutritionSignals.avgFiber < 20) {
-    add({
-      section: 'nutrition',
-      bucket: 'suggested',
-      title: 'Fiber is low',
-      evidence: `Average fiber was about ${nutritionSignals.avgFiber}g per day.`,
-      action: 'Add beans, oats, berries, or vegetables to steady digestion.',
+      title: 'Fibre and personal goal',
+      evidence: `Recorded fibre averaged ${nutritionSignals.avgFiber} g across ${nutritionSignals.fiberDays} dates. Saved target ${nutritionSignals.fiberTarget} g.`,
+      action: 'Compare two days and their named meals. Tie one practical step to the person’s routine and restrictions.',
     })
   }
   if ((dataFlags.sugarSpikes || []).length) {
@@ -910,9 +841,9 @@ function buildInsightCandidates(params: {
     add({
       section: 'nutrition',
       bucket: 'avoid',
-      title: 'Sugar spikes',
-      evidence: `Sugar was highest on ${days}.`,
-      action: 'Swap the biggest sweet item for protein + fiber and see if energy stays steadier.',
+      title: 'Recorded sugars',
+      evidence: `Higher sugar totals were recorded on ${days}.`,
+      action: 'Check portions and whether any entries are duplicates. Total sugars do not tell us how much was added.',
     })
   }
   if ((dataFlags.sodiumSpikes || []).length) {
@@ -920,9 +851,9 @@ function buildInsightCandidates(params: {
     add({
       section: 'nutrition',
       bucket: 'avoid',
-      title: 'High sodium days',
-      evidence: `Sodium was highest on ${days}.`,
-      action: 'Balance salty meals with water and potassium-rich foods.',
+      title: 'Recorded sodium',
+      evidence: `Higher sodium totals were recorded on ${days}.`,
+      action: 'Compare the recorded serving with the label on the specific food if available.',
     })
   }
 
@@ -932,8 +863,8 @@ function buildInsightCandidates(params: {
       section: 'hydration',
       bucket: 'suggested',
       title: 'Low hydration days',
-      evidence: `Lower intake shows on ${days}.`,
-      action: 'Add a bottle earlier in the day and track how you feel.',
+      evidence: `Less water was recorded on ${days}.`,
+      action: 'Check whether refills were included before comparing these days.',
     })
   }
   if (correlationSignals.hydrationMood && correlationSignals.hydrationMood.diff > 0) {
@@ -942,7 +873,7 @@ function buildInsightCandidates(params: {
       bucket: 'working',
       title: 'Hydration lines up with mood',
       evidence: `Mood averaged ${correlationSignals.hydrationMood.highAvg} on higher-water days vs ${correlationSignals.hydrationMood.lowAvg} on lower-water days.`,
-      action: 'Aim for water closer to the higher days and see if mood stays steadier.',
+      action: 'Compare similar days and consider differences in routine and recording.',
     })
   }
 
@@ -953,7 +884,7 @@ function buildInsightCandidates(params: {
       bucket: 'suggested',
       title: 'Low activity days',
       evidence: `Movement dropped on ${days}.`,
-      action: 'Add a short walk or quick session on those days.',
+      action: 'Compare scheduled rest days with the recorded routine.',
     })
   }
   if (correlationSignals.exerciseMood && correlationSignals.exerciseMood.diff > 0) {
@@ -962,7 +893,7 @@ function buildInsightCandidates(params: {
       bucket: 'working',
       title: 'Movement lines up with mood',
       evidence: `Mood averaged ${correlationSignals.exerciseMood.highAvg} on higher-movement days vs ${correlationSignals.exerciseMood.lowAvg} on lower-movement days.`,
-      action: 'Keep a short session on low-energy days to protect mood.',
+      action: 'Compare similar days in the next week before drawing conclusions.',
     })
   }
 
@@ -1159,8 +1090,9 @@ function buildModelInput(reportSignals: any) {
   const trimTopFoods = (foods: any, max: number) =>
     sliceList(foods, max).map((item: any) => ({ name: clipText(item?.name || '', 60), count: item?.count ?? item?.value ?? null }))
   const trimDailyStats = (daily: any[]) =>
-    sliceList(daily, 7).map((day: any) => ({
+    sliceList(daily, 8).map((day: any) => ({
       date: day?.date,
+      samples: day?.samples, entries: day?.entries,
       calories: day?.calories,
       protein_g: day?.protein_g,
       carbs_g: day?.carbs_g,
@@ -1183,7 +1115,7 @@ function buildModelInput(reportSignals: any) {
     if (!highlights) return null
     return {
       overallTopFoods: trimTopFoods(highlights.overallTopFoods || [], 6),
-      dailyTopFoods: sliceList(highlights.dailyTopFoods, 5).map((day: any) => ({
+      dailyTopFoods: sliceList(highlights.dailyTopFoods, 8).map((day: any) => ({
         date: day?.date,
         foods: trimTopFoods(day?.foods || [], 2),
       })),
@@ -1205,6 +1137,7 @@ function buildModelInput(reportSignals: any) {
     nutritionSummary: reportSignals.nutritionSummary
       ? {
           dailyAverages: reportSignals.nutritionSummary.dailyAverages,
+          measuredDays: reportSignals.nutritionSummary.measuredDays,
           daysWithLogs: reportSignals.nutritionSummary.daysWithLogs,
           topFoods: trimTopFoods(reportSignals.nutritionSummary.topFoods || [], 5),
           dailyTotals: trimDailyStats(reportSignals.nutritionSummary.dailyTotals || []),
@@ -1215,7 +1148,7 @@ function buildModelInput(reportSignals: any) {
           dailyAverageMl: reportSignals.hydrationSummary.dailyAverageMl,
           daysWithLogs: reportSignals.hydrationSummary.daysWithLogs,
           topDrinks: trimTopFoods(reportSignals.hydrationSummary.topDrinks || [], 5),
-          dailyTotals: sliceList(reportSignals.hydrationSummary.dailyTotals, 7),
+          dailyTotals: sliceList(reportSignals.hydrationSummary.dailyTotals, 8),
         }
       : null,
     foodHighlights: trimFoodHighlights(reportSignals.foodHighlights),
@@ -1686,13 +1619,8 @@ function buildDailyStats(params: {
     if (!day) continue
     day.foodEntries += 1
     const n = (log && log.nutrients) || {}
-    day.calories += Number(n.calories ?? n.kcal ?? 0) || 0
-    day.protein_g += Number(n.protein_g ?? n.protein ?? 0) || 0
-    day.carbs_g += Number(n.carbs_g ?? n.carbohydrates_g ?? n.carbohydrates ?? 0) || 0
-    day.fat_g += Number(n.fat_g ?? n.total_fat_g ?? 0) || 0
-    day.fiber_g += Number(n.fiber_g ?? n.dietary_fiber_g ?? 0) || 0
-    day.sugar_g += Number(n.sugar_g ?? n.sugars_g ?? 0) || 0
-    day.sodium_mg += Number(n.sodium_mg ?? n.salt_mg ?? 0) || 0
+    const values = readNutrients(n)
+    for(const key of nutrientKeys) day[key] += values[key] ?? 0
     const name = String(log.name || '').trim().toLowerCase()
     if (name) day.foodNames[name] = (day.foodNames[name] || 0) + 1
   }
@@ -1834,8 +1762,8 @@ function buildDataFlags(dailyStats: Array<any>) {
     sugarSpikes: pickSpikeDays(sugarDays, 1.5).slice(0, 3),
     sodiumSpikes: pickSpikeDays(sodiumDays, 1.5).slice(0, 3),
     calorieSpikes: pickSpikeDays(calorieDays, 1.5).slice(0, 3),
-    lowHydrationDays: pickLowDays(waterDays, 0.5).slice(0, 3),
-    lowActivityDays: pickLowDays(exerciseDays, 0.5).slice(0, 3),
+    lowHydrationDays: pickLowDays(waterDays.filter(d=>d.value>0), 0.5).slice(0, 3),
+    lowActivityDays: pickLowDays(exerciseDays.filter(d=>d.value>0), 0.5).slice(0, 3),
     lowMoodDays: pickLowDays(moodDays, 0.8).slice(0, 3),
     symptomHeavyDays: pickSpikeDays(symptomDays, 1.5).slice(0, 3),
   }
@@ -2371,7 +2299,7 @@ export async function POST(request: NextRequest) {
 
   const timezone = await resolveWeeklyReportTimezone(userId)
 
-  const nutritionSummary = buildNutritionSummary(
+  const loggedNutrition = buildNutritionSummary(
     (user.foodLogs || []).map((f) => ({
       name: f.name,
       nutrients: (f as any).nutrients || null,
@@ -2388,6 +2316,13 @@ export async function POST(request: NextRequest) {
       localDate: (f as any).localDate ?? null,
     }))
   )
+
+  const foodsByDate = new Map(foodHighlights.dailyTopFoods.map(day => [day.date,day.foods]))
+  const nutritionSummary = {
+    ...loggedNutrition,
+    targets: { calories: intake.primaryGoal.goalCalorieTarget, fiber_g: intake.primaryGoal.goalFiberTarget },
+    dailyTotals: loggedNutrition.dailyTotals.map(day => ({ ...day, foods: foodsByDate.get(day.date) || [] })),
+  }
 
   const hydrationSummary = buildHydrationSummary(
     (user.waterLogs || []).map((w) => ({
@@ -2545,7 +2480,10 @@ export async function POST(request: NextRequest) {
   }))
 
   const dataFlags = buildDataFlags(dailyStats)
-  const nutritionSignals = buildNutritionSignals(dailyStats)
+  const nutritionSignals = {
+    ...buildNutritionSignals(nutritionSummary.dailyTotals),
+    fiberTarget: intake.primaryGoal.goalFiberTarget, fiberDays: nutritionSummary.measuredDays.fiber_g,
+  }
   const mealTimingSummary = buildMealTimingSummary(
     (user.foodLogs || []).map((f) => ({
       createdAt: f.createdAt,
@@ -2717,8 +2655,10 @@ export async function POST(request: NextRequest) {
 - Do not recommend adding, stopping, replacing or changing medicines, supplements, doses or timing. Do not advise on treatment. Treat allergies, diabetes, conditions, dietary restrictions, lab results and health notes as constraints on ALL advice. Never encourage a conflicting food, supplement or goal. When in doubt, refer to a qualified clinician.
 - Use sections for additional findings only. Leave unsupported buckets empty. Do not repeat setupReview items. Do not claim sleep patterns without sleep data.
 - Tie each finding to named goals and weekly evidence. Compare actual logs with personal targets where meaningful. Never present days with no entries as zero consumption.
-- Use insightCandidates, correlationSignals, trendSignals, and riskFlags as your primary signals when available.
-- Use nutritionSummary.topFoods, foodHighlights, and dailyStats.topFoods to name actual foods (not just calories).
+- Treat generated candidates, risk flags and trends as unverified leads only. Check each against dated data and personal restrictions. Discard unsupported interpretations or actions.
+- Write each section as a decision for this person. Lead with the most useful difference between two dated examples or a saved goal, explain how it relates to their priorities, then give one feasible action tied to a specific routine and how to evaluate it next week. No filler, generic encouragement or log-count headlines. If evidence is sparse, identify the exact uncertainty instead of guessing.
+- For nutrition prefer nutritionSummary.dailyTotals, dailyAverages and measuredDays over raw signals. Missing values are unknown. Zeros in dailyStats may be placeholders. Only compare recorded amounts, never assume complete intake or describe a deficiency. When available give the nutrient, units, recorded average, coverage and personal target. Contrast specific dates using foodHighlights and named foods with amounts for the entire day. Never attribute daily totals to a single food. Do not infer ingredients. If appropriate, suggest one familiar, practical meal option consistent with every restriction, with an allergy check if relevant. Otherwise choose a non-food action. Do not invent targets.
+- For water, movement, mood and other sections compare like measurements and distinguish partial dates, isolated events, schedule and personal goals. Connect two sections only when their dates and records support it. State how the user can check the observation. Avoid repeating advice across sections.
 - Do not ask the user what they ate or to log meals. Use the foods already in the data.
 - If journal highlights exist, summarise relevant patterns without quoting sensitive notes.
 - If check-in data exists, include at least 1 item that names the goal and ties it to a specific date range or change.
