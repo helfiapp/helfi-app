@@ -3,6 +3,12 @@
 // No application startup, account, network, model, database or wallet.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+// HEL-587 · 18 December 2026. The page lock covers the TSX. Keep the approved styling with it.
+assert.equal(
+  require('node:crypto').createHash('sha256').update(fs.readFileSync('app/onboarding/Onboarding.module.css')).digest('hex'),
+  '0bb3eb8b8dcec9323ef4e3b25f8103e4250d206717e81f38de04a83f86199d83',
+  'Health Setup styling changed. Review the complete screens with the owner before updating this snapshot.'
+)
 const vm = require('node:vm')
 const ts = require('typescript')
 const renderer = require('react-test-renderer')
