@@ -33,7 +33,7 @@ async function screen(initial,history,post,go=false){
   let tree, calls=0, settled=0, requests=0, next
   const {InteractionAnalysisStep:Step} = run('export '+part(page,'function InteractionAnalysisStep(', 'export default function Onboarding()'), {
     ...review, MedicalNotice: run(read('components/MedicalNotice.tsx')).default, window:{}, CreditPurchaseModal:()=>React.createElement('div',{},'Credit options'),
-    fetch:async path=>{if(path.endsWith('history')) return history(); calls++;return post()}
+    fetch:async (path,options)=>{if(path.endsWith('history')) return history(); calls++;return post(JSON.parse(options.body))}
   })
   const props={initial,analysisRequestId:go?1:0,onNext:x=>next=x,onRequestConsumed:()=>requests++,onAnalysisSettled:()=>settled++}
   const view=()=>React.createElement(Step,props)
@@ -46,6 +46,23 @@ async function screen(initial,history,post,go=false){
   }
 }
 async function main(){
+  const action = page.slice(0,page.indexOf('Check supplement and medication interactions'))
+  const button = action.slice(action.lastIndexOf('<button'))+'Check supplement and medication interactions</button>'
+  for(const [name,initial,medications,disabled] of [
+    ['no products',{},[],true], ['supplements only',base,[],false],
+    ['medication only',{},base.medications,false], ['both lists',base,base.medications,false]
+  ]) await check('check button for '+name,async()=>{
+    const view=run('export const action='+button,{initial,medications,handleNext:()=>{}})
+    assert.equal(view.action.props.disabled,disabled)
+  })
+  await check('supplements alone request exactly one review with no medication',async()=>{
+    const data={supplements:base.supplements,medications:[]}
+    let submitted
+    const ui=await screen(data,()=>reply({analyses:[]}),body=>{submitted=body;return reply({success:true,analysis:low})},true)
+    assert.deepEqual(submitted,data)
+    assert.deepEqual(ui.calls(),[1,1,1])
+    assert.match(ui.text(),/Low Risk/)
+  })
   for (const [name,initial,data] of [
     ['empty lists',{},[]],['no history',base,[]],['failed history',base,null],
     ['legacy result',base,[{...row,analysisData:{overallRisk:'low'}}]],

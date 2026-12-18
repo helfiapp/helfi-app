@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const ts = require('typescript')
 const deps = { crypto: require('node:crypto') }
-const env = {}
+const env = {SCHEDULER_SECRET:'synthetic-scheduler'}
 const quiet = { warn(){}, error(){}, log(){} }
 function load(file) {
   const module = { exports: {} }
@@ -14,7 +14,7 @@ function load(file) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
   }).outputText
   vm.runInNewContext(code, {
-    module, exports: module.exports, process: { env }, console: quiet, Date,
+    module, exports: module.exports, process: { env }, console: quiet, Date, setTimeout:fn=>fn(),
     require(name) {
       if (!(name in deps)) throw Error('Unexpected dependency '+name)
       return deps[name]
@@ -25,7 +25,7 @@ function load(file) {
 deps['./health-setup-routine'] = load('lib/health-setup-routine.ts')
 deps['./interaction-review'] = load('lib/interaction-review.ts')
 deps['@/lib/weekly-report-review'] = load('lib/weekly-report-review.ts')
-deps['./cost-meter'] = load('lib/cost-meter.ts')
+deps['@/lib/cost-meter'] = deps['./cost-meter'] = load('lib/cost-meter.ts')
 deps['./ai-models'] = load('lib/ai-models.ts')
 deps['./food-photo-model'] = {}
 deps['./run-context'] = { getRunContext: () => null }
@@ -33,7 +33,7 @@ deps['@/lib/error-reporter'] = { reportCriticalError() {} }
 deps['@/lib/ai-safety'] = { assertAiUsageAllowed: async () => { checks++ } }
 deps['@/lib/metered-openai'] = load('lib/metered-openai.ts')
 deps['@/lib/ai-usage-logger'] = { logAIUsage: async () => {} }
-let flags, checks, input, called, saved, failed, notified, charged, errors
+let pending,queue,ready,reads,flags, checks, input, called, saved, failed, notified, charged, errors
 const row = (name, data) => ({ name, category: JSON.stringify(data), currentRating: 4 })
 const products = name => Array.from({ length: 12 }, (_,i) => ({
   name: i === 11 ? name : name.slice(0,3) + ' item ' + i,
@@ -87,7 +87,14 @@ deps['@/lib/credit-system']={CreditManager:class {
 deps['@/app/api/mood/_db']={ensureMoodTables:async()=>{}}
 deps['@/lib/talk-to-ai-chat-store']={ensureTalkToAITables:async()=>{}}
 deps['@/lib/encryption']={}
+deps['@/lib/qstash']={publishWithQStash:async (path,body)=>{
+  assert.equal(path,'/api/reports/weekly/run')
+  assert.equal(JSON.stringify(body),JSON.stringify({userId:'tester',resumeReportId:'current'}))
+  queue=body; return {ok:!flags.queueError}
+}}
 deps['@/lib/weekly-health-report']={
+  savePendingReview:async (u,id,review)=>{pending={...JSON.parse(JSON.stringify(review)),started:new Date()}},
+  getPendingReview:async (u,id)=>u==='tester'&&id==='current'&&!saved&&!failed?pending:null,
   getWeeklyReportState:async()=>({reportsEnabled:true,nextReportDueAt:new Date().toISOString()}),
   getWeeklyReportByPeriod:async()=>null,
   createWeeklyReportRecord:async()=>({id:'current',status:'RUNNING',alreadyClaimed:flags.busy}),
@@ -108,13 +115,13 @@ async function provider(params){
   called++
   try {
     assert.equal(params.model,'gpt-6.3-astra')
-    assert.equal(params.reasoning_effort,'medium')
+    assert.equal(params.reasoning.effort,'medium')
     assert.equal(params.service_tier,'default')
-    assert.equal(params.messages[0].role,'developer')
+    assert.ok(params.instructions && params.background && params.store===false)
     assert.ok(!('temperature' in params) && !('max_tokens' in params))
-    assert.equal(params.response_format.json_schema.strict,true)
-    input=JSON.parse(params.messages[1].content)
-    const schema=params.response_format.json_schema.schema.properties
+    assert.equal(params.text.format.strict,true)
+    input=JSON.parse(params.input)
+    const schema=params.text.format.schema.properties
     assert.equal(schema.setupReview.required.join(),Object.keys(input.requiredReview).join())
     const sections=Object.fromEntries(schema.sections.required.map(k=>[k,{working:[],suggested:[],avoid:[]}]))
     const setupReview={}
@@ -126,18 +133,41 @@ async function provider(params){
     if(flags.wrong)setupReview['supplements[0]'].name='Other product'
     if(flags.bad)sections.nutrition.working=[{}]
     const content=flags.invalid?'not-json':JSON.stringify({summary:'Your week',wins:[],gaps:[],sections,setupReview})
-    return {model:flags.other?'other':params.model,choices:[{
-      message:{content,refusal:flags.refused?'refused':null},finish_reason:flags.cut?'length':'stop',
-    }],usage:flags.noUsage?{}:{prompt_tokens:10000,completion_tokens:1000,prompt_tokens_details:{cached_tokens:5000}}}
+    ready={id:'resp_test',model:flags.other?'other':params.model,status:flags.cut?'incomplete':'completed',output:[{
+      type:'message',status:'completed',content:[{type:flags.refused?'refusal':'output_text',text:content}]
+    }],usage:flags.noUsage?{}:{input_tokens:10000,output_tokens:1000,input_tokens_details:{cached_tokens:5000}}}
+    return flags.async?{id:'resp_test',status:'queued'}:ready
   } catch(e){errors.push(e);throw e}
 }
-deps.openai=class {constructor(){this.chat={completions:{create:provider}}}}
+deps.openai=class {constructor(){this.responses={create:provider,cancel:async()=>{},retrieve:async id=>{
+  reads++;assert.equal(id,ready.id)
+  if(flags.mismatch)return {...ready,id:'different'}
+  return reads===1?{id,status:'in_progress'}:ready
+}}}}
 const api=load('app/api/reports/weekly/run/route.ts')
 let count=0
 async function run(scenario,expected){
-  flags=scenario;checks=called=charged=notified=0;saved=input=failed=null;errors=[]
-  const res=await api.POST({headers:new Headers(),json:async()=>({triggerSource:'manual'})})
+  flags=scenario;pending=queue=ready=null;reads=0;checks=called=charged=notified=0;saved=input=failed=null;errors=[]
+  let res=await api.POST({headers:new Headers(),json:async()=>({triggerSource:'manual'})})
   if(errors.length)throw errors[0]
+  if(flags.async && !flags.queueError){
+    const resume=(auth=true,body=queue)=>api.POST({headers:new Headers(auth?{authorization:'Bearer '+env.SCHEDULER_SECRET}:{}),json:async()=>body})
+    assert.equal(res.data.status,'running')
+    assert.equal(charged+notified,0)
+    assert.equal((await resume(false)).data.error,'Unauthorized')
+    assert.equal((await resume(true,{...queue,userId:'other'})).data.status,'skipped')
+    assert.equal(reads,0)
+    if(flags.expired)pending.started=0
+    res=await resume()
+    if(!flags.expired&&!flags.mismatch){
+      assert.equal(res.data.status,'running')
+      assert.equal(charged+notified,0)
+      res=await resume()
+      assert.equal((await resume()).data.status,'skipped')
+      assert.equal(reads,2)
+    }
+    assert.equal(called,1)
+  }
   assert.equal(res.data.status||failed,expected,JSON.stringify(scenario))
   assert.equal(called,checks)
   assert.equal(charged,expected==='ready'?17:0)
@@ -162,6 +192,13 @@ async function run(scenario,expected){
   assert.match(JSON.stringify(saved.report),/Saved caution/)
   assert.equal(saved.report.sections.medications.suggested.length,12)
   assert.ok(saved.dataSummary.reviewedTopics.length>50)
+  await run({async:true},'ready')
+  await run({async:true,revoked:true},'skipped')
+  await run({async:true,queueError:true},'FAILED')
+  await run({async:true,expired:true},'skipped')
+  await run({async:true,mismatch:true},'FAILED')
+  await run({async:true,wrong:true},'FAILED')
+  await run({async:true,noUsage:true},'FAILED')
   await run({stale:true},'ready')
   assert.doesNotMatch(JSON.stringify(saved.report),/Saved caution/)
   assert.match(JSON.stringify(saved.report),/Interaction check needed/)

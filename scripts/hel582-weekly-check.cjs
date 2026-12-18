@@ -84,7 +84,7 @@ const prefs = load('app/api/reports/weekly/preferences/route.ts')
 const status = load('app/api/reports/weekly/status/route.ts')
 const getStatus = () => status.GET({url:'https://example.invalid/api/reports/weekly/status'})
 // Exercise the real generation endpoint up to its credit check.
-for (const name of ['openai', '@/lib/ai-usage-logger', '@/app/api/mood/_db', '@/lib/metered-openai', '@/lib/encryption', '@/lib/weekly-report-review']) {
+for (const name of ['openai', '@/lib/ai-usage-logger', '@/app/api/mood/_db', '@/lib/ai-safety', '@/lib/cost-meter', '@/lib/encryption', '@/lib/weekly-report-review']) {
   deps[name] = new Proxy({}, { get: (_, key) => { if (key === '__esModule') return true; throw Error('Unexpected provider dependency: ' + name) } })
 }
 const endpoint = load('app/api/reports/weekly/run/route.ts')
@@ -247,6 +247,11 @@ async function run() {
     failedScheduleWrite = false
     assert.equal(await balance(), 600)
     assert.equal((await lookup(report)).status, 'RUNNING')
+    await reports.savePendingReview(uid,report.id,{responseId:'private-response'})
+    assert.equal((await reports.getPendingReview(uid,report.id)).responseId,'private-response')
+    assert.equal(await reports.getPendingReview('other',report.id),null)
+    assert.ok(!JSON.stringify(await lookup(report)).includes('private-response'))
+    await assert.rejects(reports.savePendingReview(uid,report.id,{responseId:'second'}))
   })
   await check('the report and debit commit together once, stale failure cannot overwrite ready state', async () => {
     const competed = await Promise.allSettled([finalize(report), finalize(report)])
