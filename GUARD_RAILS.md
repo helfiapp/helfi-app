@@ -1,3 +1,7 @@
+## Expiring diary previews · HEL-585 · 18 December 2026
+
+Prior live baseline d3b49650. Only explicit web diary opt-in may create a seven-day encrypted preview. Authorise the account on every read and enforce expiry before fetching bytes even when cleanup is delayed. Keep notes and nutrients. No raw analysis image in a meal write or the prepared food analysis state. The daily photo schedule must use authenticated GET with no body. Keep pre-existing photos under separate incident review. See scripts/diary-photo-check.cjs.
+
 ## Privacy, business agreement and interaction notices · HEL-583 · 18 December 2026
 
 Previous production baseline de721085 (18 December 2026). A completed interaction check with no pairs cannot establish low clinical risk. Keep fixed warnings in results and history. Keep versioned, account-specific business receipts before publishing or checkout, manual review without both screening permissions, encrypted label uploads and private signed storage reads. Never enable anonymous bucket reads to address a broken image. Test with scripts/hel582-screen-check.cjs, scripts/practitioner-agreement-check.cjs and scripts/private-photo-check.cjs.
@@ -2241,7 +2245,7 @@ Before modifying macros progress bars or remaining calories ring, agents must te
 
 ## 3.8 Food Diary Photo Storage (Dec 2025 – locked)
 
-Food diary photos now live in **Vercel Blob** and must not be stored in Neon.
+The old provider description below is historical. HEL-585 supersedes it. New optional diary previews are encrypted in private AWS storage. Never save the image bytes in the diary record.
 
 **Protected files:**
 - `app/api/food-log/route.ts`
@@ -2256,7 +2260,7 @@ Food diary photos now live in **Vercel Blob** and must not be stored in Neon.
 - `imageUrl` stored in `FoodLog` is always a **remote Blob URL** (no base64 stored long-term).
 - When a diary entry is deleted, its photo is deleted **immediately** if no other entry still uses it.
 - A daily cleanup job removes photos older than the retention window and clears `imageUrl`.
-- Retention is controlled by `FOOD_PHOTO_RETENTION_DAYS` (default 7). Do not change the default without approval.
+- New preview access expires after seven days. Never extend it on an edit, copy or new signed link.
 - If Blob storage is not configured, the system must fail softly (do not break saving entries).
 
 **Why locked:**
