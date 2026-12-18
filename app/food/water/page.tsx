@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Cog6ToothIcon } from '@heroicons/react/24/outline'
@@ -1087,6 +1088,7 @@ export default function WaterIntakePage() {
                       {entryCount} {entryCount === 1 ? 'entry' : 'entries'} logged today
                       {goalLoading ? ' - loading goal' : ''}
                     </p>
+                    <MedicalNotice kind="hydration" />
                     {goalSource === 'custom' && (
                       <p className="text-xs text-[#62b763] mt-1">Custom goal active</p>
                     )}
@@ -1551,7 +1553,7 @@ export default function WaterIntakePage() {
       )}
       {showGoalEditor && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40">
-          <div className="w-full max-w-md bg-[#f6f7f6] dark:bg-[#151d15] rounded-t-[32px] shadow-2xl">
+          <div className="w-full max-w-md bg-[#f6f7f6] dark:bg-[#151d15] rounded-t-[32px] shadow-2xl max-h-[100dvh] overflow-y-auto">
             <div className="flex flex-col items-center pt-3 pb-2">
               <div className="h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700"></div>
             </div>
@@ -1617,7 +1619,7 @@ export default function WaterIntakePage() {
               </div>
               <div className="flex flex-col items-center gap-1">
                 <p className="text-slate-500 dark:text-slate-400 text-sm font-normal leading-relaxed text-center max-w-[280px]">
-                  Based on your profile. Exercise adds a daily bonus from logged calories.
+                  Profile and exercise estimates are not medical advice. Follow your clinician’s fluid limits.
                 </p>
                 <button type="button" onClick={resetGoal} className="text-[#62b763] text-sm font-semibold mt-2 hover:underline">
                   Reset to recommended
