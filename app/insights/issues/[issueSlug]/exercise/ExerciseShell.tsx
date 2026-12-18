@@ -149,9 +149,9 @@ export default function ExerciseShell({ children, initialResult, issueSlug }: Ex
   }, [result])
 
   const tabs: Array<{ key: TabKey; label: string; href: string }> = [
-    { key: 'working', label: "Exercise That's Working", href: `/insights/issues/${issueSlug}/exercise/working` },
-    { key: 'suggested', label: 'Suggested Exercise', href: `/insights/issues/${issueSlug}/exercise/suggested` },
-    { key: 'avoid', label: 'Exercise to Avoid', href: `/insights/issues/${issueSlug}/exercise/avoid` },
+    { key: 'working', label: 'Logged activities', href: `/insights/issues/${issueSlug}/exercise/working` },
+    { key: 'suggested', label: 'Activity ideas', href: `/insights/issues/${issueSlug}/exercise/suggested` },
+    { key: 'avoid', label: 'Possible concerns', href: `/insights/issues/${issueSlug}/exercise/avoid` },
   ]
 
   const contextValue = useMemo<ExerciseContextValue>(() => {
