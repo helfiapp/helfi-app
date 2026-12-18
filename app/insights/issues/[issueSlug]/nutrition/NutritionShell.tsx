@@ -215,9 +215,9 @@ export default function NutritionShell({ children, initialResult, issueSlug }: N
   }, [result])
 
   const tabs: Array<{ key: TabKey; label: string; href: string }> = [
-    { key: 'working', label: 'Foods That Are Working', href: `/insights/issues/${issueSlug}/nutrition/working` },
-    { key: 'suggested', label: 'Suggested Foods', href: `/insights/issues/${issueSlug}/nutrition/suggested` },
-    { key: 'avoid', label: 'Foods to Avoid', href: `/insights/issues/${issueSlug}/nutrition/avoid` },
+    { key: 'working', label: 'Logged foods', href: `/insights/issues/${issueSlug}/nutrition/working` },
+    { key: 'suggested', label: 'Food ideas', href: `/insights/issues/${issueSlug}/nutrition/suggested` },
+    { key: 'avoid', label: 'Possible concerns', href: `/insights/issues/${issueSlug}/nutrition/avoid` },
   ]
 
   const contextValue = useMemo<NutritionContextValue>(() => {
