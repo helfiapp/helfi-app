@@ -11,7 +11,7 @@ export default function SupplementsAvoidPage() {
   if (!items.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        No supplements in your current stack are flagging as risky for this issue. Keep logging any changes so we can continue monitoring.
+        No supplement cautions are listed here. Interactions can still occur. Ask a pharmacist to check your list.
       </div>
     )
   }
@@ -24,11 +24,11 @@ export default function SupplementsAvoidPage() {
           <p className="text-sm text-rose-700 mt-1 leading-relaxed">{supplement.reason}</p>
           <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-rose-700">
             <div>
-              <dt className="text-xs uppercase tracking-wide">Dose</dt>
+              <dt className="text-xs uppercase tracking-wide">Logged dose</dt>
               <dd>{supplement.dosage || 'Not logged'}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase tracking-wide">Timing</dt>
+              <dt className="text-xs uppercase tracking-wide">Logged timing</dt>
               <dd>
                 {Array.isArray(supplement.timing) && supplement.timing.length
                   ? supplement.timing.join(', ')
