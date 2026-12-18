@@ -134,6 +134,7 @@ export default function PractitionerProfilePage({ params }: { params: { slug: st
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
+          <p className="rounded-lg bg-green-50 p-3 text-sm text-green-950">Independent listing. The information here is not medical advice or an endorsement by Helfi. Check qualifications, registration and fees directly before booking.</p>
           {listing.description && <p className="text-sm text-gray-700">{listing.description}</p>}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-gray-700">
