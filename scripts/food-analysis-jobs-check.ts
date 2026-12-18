@@ -414,7 +414,7 @@ async function main() {
   let allowed = true
   let rateUses = 0
   let legacyCalls = 0
-  const context: any = { ...jobApi, NextRequest, NextResponse, Headers, console, Date, RATE_LIMIT_MAX_REQUESTS: 3, RATE_LIMIT_WINDOW_MS: 60_000,
+  const context: any = { ...jobApi, GOOGLE_FOOD_MODEL: 'gemini-3.8-flash', NextRequest, NextResponse, Headers, console, Date, RATE_LIMIT_MAX_REQUESTS: 3, RATE_LIMIT_WINDOW_MS: 60_000,
     aiConsentRequiredResponse: async () => !identity ? NextResponse.json({ error: 'Please sign in.' }, { status: 401 }) : !allowed ? NextResponse.json({ error: 'AI permission required.' }, { status: 403 }) : null,
     getAiConsentRequestUserId: async () => identity,
     consumeRateLimit: async () => { rateUses++; return { allowed: true, retryAfterMs: 0 } },
@@ -431,7 +431,7 @@ async function main() {
   const form = new FormData(); form.set('image', new Blob(['offline-private-photo'], { type: 'image/jpeg' }), 'private-photo.jpg'); form.set('analysisRequestId', crypto.randomUUID()); form.set('forceFresh', '1')
   const makePost = () => new NextRequest('https://helfi.ai/api/analyze-food', { method: 'POST', body: form })
   const initial = await context.post(makePost()); assert.equal(initial.status, 202)
-  const body = await initial.json(); assert.match(body.pollUrl, /^\/api\/analyze-food\/jobs\/[A-Za-z0-9_-]+$/)
+  const body = await initial.json(); assert.equal(body.retryAfterMs,1500); assert.match(body.pollUrl, /^\/api\/analyze-food\/jobs\/[A-Za-z0-9_-]+$/)
   assert.equal((await context.post(makePost())).status, 202)
   assert.equal(jobs.size, 1); assert.equal(starts, 1); assert.equal(rateUses, 1, 'retries and polling do not consume analysis rate limit')
   const pollRequest = () => new NextRequest('https://helfi.ai' + body.pollUrl)
