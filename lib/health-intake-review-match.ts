@@ -70,6 +70,9 @@ function getCachedResults(key: string) {
 }
 
 function setCachedResults(key: string, data: ReferenceResult[]) {
+  // A timeout is indistinguishable from no matches. Let a retry reach the provider.
+  if (!data.length) return
+  if (externalCache.size >= 500) externalCache.delete(externalCache.keys().next().value!)
   externalCache.set(key, { ts: Date.now(), data })
 }
 
@@ -92,7 +95,7 @@ async function fetchJsonWithTimeout(url: string, init: RequestInit = {}, timeout
   try {
     const response = await fetch(url, { ...init, signal: controller.signal, cache: 'no-store' })
     if (!response.ok) return null
-    return response.json().catch(() => null)
+    return await response.json().catch(() => null)
   } finally {
     clearTimeout(timeout)
   }
@@ -117,11 +120,11 @@ export async function searchMedicationReferenceNames(query: string, limit = 10):
       const name = cleanText(candidate?.name, 180)
       if (name) results.push({ name, source: 'rxnorm' })
     })
-  } catch (error) {
-    console.warn('[health intake review match] RxNorm approximate search skipped', error)
+  } catch {
+    console.warn('[health intake review match] RxNorm approximate search skipped')
   }
 
-  if (results.length < 5) {
+  if (dedupeReferenceResults(results).length < Math.min(5, limit)) {
     try {
       const rxDrugUrl = `https://rxnav.nlm.nih.gov/REST/drugs.json?name=${encodeURIComponent(safeQuery)}`
       const rxDrugData = await fetchJsonWithTimeout(rxDrugUrl, { headers })
@@ -133,12 +136,12 @@ export async function searchMedicationReferenceNames(query: string, limit = 10):
           if (name) results.push({ name, source: 'rxnorm' })
         })
       })
-    } catch (error) {
-      console.warn('[health intake review match] RxNorm drug search skipped', error)
+    } catch {
+      console.warn('[health intake review match] RxNorm drug search skipped')
     }
   }
 
-  if (results.length < 5) {
+  if (dedupeReferenceResults(results).length < Math.min(5, limit)) {
     try {
       const safe = safeQuery.replace(/"/g, '').trim()
       const termQuery = safe.includes(' ') ? `"${safe}"` : `${safe}*`
@@ -152,8 +155,8 @@ export async function searchMedicationReferenceNames(query: string, limit = 10):
         const name = brand && generic ? `${brand} (${generic})` : brand || generic
         if (name) results.push({ name, source: 'openfda' })
       })
-    } catch (error) {
-      console.warn('[health intake review match] openFDA search skipped', error)
+    } catch {
+      console.warn('[health intake review match] openFDA search skipped')
     }
   }
 
@@ -179,7 +182,7 @@ function buildSupplementReferenceName(source: any) {
     source?.supplement_name ||
     null
   if (brand && product) return `${brand} - ${product}`
-  return product || brand || null
+  return product || null
 }
 
 export async function searchSupplementReferenceNames(query: string, limit = 10): Promise<ReferenceResult[]> {
@@ -203,8 +206,8 @@ export async function searchSupplementReferenceNames(query: string, limit = 10):
     const deduped = dedupeReferenceResults(results).slice(0, limit)
     setCachedResults(cacheKey, deduped)
     return deduped
-  } catch (error) {
-    console.warn('[health intake review match] NIH DSLD search skipped', error)
+  } catch {
+    console.warn('[health intake review match] NIH DSLD search skipped')
     return []
   }
 }
@@ -229,11 +232,12 @@ function bestScoredMatch(matches: ScoredMatch[]) {
   return best ? { name: best.name, source: best.source, confidence: best.confidence } : null
 }
 
-async function findLocalCatalogMatch(itemType: HealthIntakeReviewItemType, queryTokens: string[]) {
+async function findLocalCatalogMatch(userId: string, itemType: HealthIntakeReviewItemType, queryTokens: string[]) {
   if (itemType === 'supplement') {
     await ensureSupplementCatalogSchema()
     const rows = await prisma.supplementCatalog.findMany({
       where: {
+        userId,
         OR: queryTokens.map((token) => ({
           OR: [
             { fullName: { contains: token, mode: 'insensitive' as const } },
@@ -270,10 +274,10 @@ async function findLocalCatalogMatch(itemType: HealthIntakeReviewItemType, query
   const rows = await prisma.$queryRawUnsafe<Array<{ fullName: string; brand: string | null; product: string | null }>>(
     `SELECT DISTINCT ON ("fullName") "fullName", "brand", "product", "updatedAt"
      FROM "MedicationCatalog"
-     WHERE ${tokenConditions}
+     WHERE "userId" = $${params.length + 1} AND (${tokenConditions})
      ORDER BY "fullName", "updatedAt" DESC
      LIMIT 24`,
-    ...params,
+    ...params, userId,
   )
   return bestScoredMatch(
     rows
@@ -299,22 +303,23 @@ async function findExternalReferenceMatch(itemType: HealthIntakeReviewItemType, 
   )
 }
 
-export async function findHealthIntakeReviewMatch(itemType: HealthIntakeReviewItemType, name: string): Promise<HealthIntakeReviewMatch | null> {
+export async function findHealthIntakeReviewMatch(itemType: HealthIntakeReviewItemType, name: string, userId: string): Promise<HealthIntakeReviewMatch | null> {
+  if (!userId) return null
   const query = normalizeSearchText(name)
   const tokens = query.split(' ').filter(Boolean).slice(0, 6)
   if (tokens.length === 0) return null
 
   try {
-    const localMatch = await findLocalCatalogMatch(itemType, tokens)
+    const localMatch = await findLocalCatalogMatch(userId, itemType, tokens)
     if (localMatch) return localMatch
-  } catch (error) {
-    console.warn('[health intake review match] local catalog search skipped', error)
+  } catch {
+    console.warn('[health intake review match] local catalog search skipped')
   }
 
   try {
     return await findExternalReferenceMatch(itemType, tokens, name)
-  } catch (error) {
-    console.warn('[health intake review match] external reference search skipped', error)
+  } catch {
+    console.warn('[health intake review match] external reference search skipped')
     return null
   }
 }

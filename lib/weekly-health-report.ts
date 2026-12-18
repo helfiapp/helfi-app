@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/prisma'
-import { publishWithQStash, scheduleWeeklyReportNotificationWithQStash } from '@/lib/qstash'
+import type { Prisma } from '@prisma/client'
+import type { CreditManager } from '@/lib/credit-system'
+import { scheduleWeeklyReportNotificationWithQStash } from '@/lib/qstash'
 import { randomUUID } from 'crypto'
 import { ensureTalkToAITables } from '@/lib/talk-to-ai-chat-store'
 
@@ -254,16 +256,20 @@ function normalizeStateRow(row: any): WeeklyReportState | null {
     reportsEnabledRaw === 1 ||
     reportsEnabledRaw === '1' ||
     reportsEnabledRaw === 't'
+  const lastStatus = readRowValue(row, 'lastStatus') ?? null
+  // The legacy toggle left a date behind when switched off. Never treat a
+  // stale date as permission to resume spending credits.
   const hasSchedule = nextReportDueAt != null || reportsEnabledAt != null
+  const optedOut = lastStatus === 'disabled' || (reportsEnabledRaw != null && !enabledFlag && hasSchedule)
   return {
     userId: readRowValue(row, 'userId'),
     onboardingCompletedAt: onboardingCompletedAt ? new Date(onboardingCompletedAt).toISOString() : null,
-    nextReportDueAt: nextReportDueAt ? new Date(nextReportDueAt).toISOString() : null,
+    nextReportDueAt: !optedOut && nextReportDueAt ? new Date(nextReportDueAt).toISOString() : null,
     lastReportAt: lastReportAt ? new Date(lastReportAt).toISOString() : null,
     lastAttemptAt: lastAttemptAt ? new Date(lastAttemptAt).toISOString() : null,
-    lastStatus: readRowValue(row, 'lastStatus') ?? null,
-    reportsEnabled: enabledFlag || hasSchedule,
-    reportsEnabledAt: reportsEnabledAt ? new Date(reportsEnabledAt).toISOString() : null,
+    lastStatus: optedOut ? 'disabled' : lastStatus,
+    reportsEnabled: !optedOut && (enabledFlag || hasSchedule),
+    reportsEnabledAt: !optedOut && reportsEnabledAt ? new Date(reportsEnabledAt).toISOString() : null,
   }
 }
 
@@ -274,7 +280,7 @@ export function getNextDueAt(fromDate: Date) {
 export async function ensureReadyWeeklyReportNextDueInFuture(
   userId: string,
   state: WeeklyReportState | null,
-  latestReport: Pick<WeeklyReportRecord, 'status'> | null | undefined,
+  latestReport: Pick<WeeklyReportRecord, 'status' | 'readyAt'> | null | undefined,
   now = new Date()
 ): Promise<WeeklyReportState | null> {
   const hasReadyReport = latestReport?.status === 'READY' || latestReport?.status === 'LOCKED'
@@ -283,10 +289,13 @@ export async function ensureReadyWeeklyReportNextDueInFuture(
   const dueAt = new Date(state.nextReportDueAt)
   if (Number.isNaN(dueAt.getTime()) || dueAt.getTime() > now.getTime()) return state
 
+  // A prior week's report is not evidence that this due cycle completed.
+  const readyAt = latestReport.readyAt ? new Date(latestReport.readyAt) : null
+  if (!readyAt || !(readyAt >= dueAt)) return state
   return upsertWeeklyReportState(userId, {
-    nextReportDueAt: getNextDueAt(now).toISOString(),
-    lastStatus: state.lastStatus ?? latestReport.status,
-  })
+    nextReportDueAt: getNextDueAt(readyAt).toISOString(),
+    lastStatus: latestReport.status,
+  }, { expectedDueAt: state.nextReportDueAt })
 }
 
 export async function getWeeklyReportState(userId: string, options?: { readOnly?: boolean }): Promise<WeeklyReportState | null> {
@@ -305,33 +314,55 @@ export async function getWeeklyReportState(userId: string, options?: { readOnly?
   }
 }
 
+type WeeklyTransaction = Prisma.TransactionClient
+
+async function lockWeeklyUser(tx: WeeklyTransaction, userId: string) {
+  // Match the wallet lock. Never hold this across provider/network calls.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`
+}
+
+async function readLockedState(tx: WeeklyTransaction, userId: string) {
+  const rows: any[] = await tx.$queryRawUnsafe(
+    'SELECT * FROM WeeklyHealthReportState WHERE userId = $1 FOR UPDATE', userId
+  )
+  return normalizeStateRow(rows[0])
+}
+
 export async function upsertWeeklyReportState(
   userId: string,
-  updates: Partial<WeeklyReportState>
+  updates: Partial<WeeklyReportState>,
+  options: { explicit?: boolean; expectedDueAt?: string | null } = {}
 ): Promise<WeeklyReportState | null> {
   await ensureWeeklyReportTables()
-  const existing = await getWeeklyReportState(userId)
-  const nextReportDueAt = updates.nextReportDueAt ?? existing?.nextReportDueAt ?? null
-  const reportsEnabled =
-    typeof updates.reportsEnabled === 'boolean'
-      ? updates.reportsEnabled
-      : Boolean(existing?.reportsEnabled) || nextReportDueAt != null || updates.reportsEnabledAt != null
-  const merged: WeeklyReportState = {
-    userId,
-    onboardingCompletedAt: updates.onboardingCompletedAt ?? existing?.onboardingCompletedAt ?? null,
-    nextReportDueAt,
-    lastReportAt: updates.lastReportAt ?? existing?.lastReportAt ?? null,
-    lastAttemptAt: updates.lastAttemptAt ?? existing?.lastAttemptAt ?? null,
-    lastStatus: updates.lastStatus ?? existing?.lastStatus ?? null,
-    reportsEnabled,
-    reportsEnabledAt: updates.reportsEnabledAt ?? existing?.reportsEnabledAt ?? null,
-  }
-
-  try {
-    await prisma.$executeRawUnsafe(
-      `DELETE FROM WeeklyHealthReportState WHERE userId = $1`,
-      merged.userId
-    )
+  return prisma.$transaction(async (prisma) => {
+    await lockWeeklyUser(prisma, userId)
+    const existing = await readLockedState(prisma, userId)
+    // Self-healing an absent schedule must not undo an explicit opt-out,
+    // move an existing deadline, or replace a newer state after a stale read.
+    if (!options.explicit && existing?.lastStatus === 'disabled') return existing
+    if (options.expectedDueAt !== undefined && (existing?.nextReportDueAt ?? null) !== options.expectedDueAt) return existing
+    const merged: WeeklyReportState = {
+      userId,
+      onboardingCompletedAt: null,
+      nextReportDueAt: null,
+      lastReportAt: null,
+      lastAttemptAt: null,
+      lastStatus: null,
+      reportsEnabled: false,
+      reportsEnabledAt: null,
+      ...existing,
+      ...updates,
+    }
+    if (existing) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE WeeklyHealthReportState SET onboardingCompletedAt = $2::timestamptz,
+           nextReportDueAt = $3::timestamptz, lastReportAt = $4::timestamptz, lastAttemptAt = $5::timestamptz,
+           lastStatus = $6, reportsEnabled = $7, reportsEnabledAt = $8::timestamptz WHERE userId = $1`,
+        userId, merged.onboardingCompletedAt, merged.nextReportDueAt, merged.lastReportAt,
+        merged.lastAttemptAt, merged.lastStatus, merged.reportsEnabled, merged.reportsEnabledAt
+      )
+      return merged
+    }
     // PROTECTED: WEEKLY_STATE_INSERT_CASTS START
     await prisma.$executeRawUnsafe(
       `INSERT INTO WeeklyHealthReportState (userId, onboardingCompletedAt, nextReportDueAt, lastReportAt, lastAttemptAt, lastStatus, reportsEnabled, reportsEnabledAt)
@@ -347,10 +378,7 @@ export async function upsertWeeklyReportState(
     )
     // PROTECTED: WEEKLY_STATE_INSERT_CASTS END
     return merged
-  } catch (error) {
-    console.warn('[weekly-report] Failed to upsert state', error)
-    return existing ?? null
-  }
+  })
 }
 
 export async function markWeeklyReportOnboardingComplete(
@@ -358,82 +386,158 @@ export async function markWeeklyReportOnboardingComplete(
   completedAt = new Date(),
   options?: { schedule?: boolean }
 ) {
-  await ensureWeeklyReportTables()
   const existing = await getWeeklyReportState(userId)
-  if (existing?.onboardingCompletedAt && !options?.schedule) return existing
-  const shouldSchedule = Boolean(options?.schedule)
-  const nextDueAtRaw = shouldSchedule ? getNextDueAt(completedAt) : existing?.nextReportDueAt ?? null
-  const nextDueAt =
-    nextDueAtRaw && typeof nextDueAtRaw === 'string'
-      ? new Date(nextDueAtRaw)
-      : nextDueAtRaw instanceof Date
-        ? nextDueAtRaw
-        : null
-  const nextDueIso = nextDueAt && !Number.isNaN(nextDueAt.getTime()) ? nextDueAt.toISOString() : null
+  if (existing?.nextReportDueAt || existing?.lastStatus === 'disabled') return existing
+  // A full save can include only medicines. Confirm the actual persisted
+  // profile and visible goal before starting the paid plan's first week.
+  const { isWeeklyReportHealthSetupComplete } = await import('@/lib/weekly-report-request-auth')
+  if (!(await isWeeklyReportHealthSetupComplete(userId))) return existing
+  const { isSubscriptionActive } = await import('@/lib/subscription-utils')
+  const subscription = await prisma.subscription.findUnique({
+    where: { userId }, select: { plan: true, endDate: true },
+  })
+  const schedule = options?.schedule ?? isSubscriptionActive(subscription)
+  if (schedule) return setWeeklyReportsEnabled(userId, true, { scheduleFrom: completedAt })
+  if (existing?.onboardingCompletedAt) return existing
   return upsertWeeklyReportState(userId, {
     onboardingCompletedAt: completedAt.toISOString(),
-    nextReportDueAt: nextDueIso,
-    lastStatus: shouldSchedule ? 'scheduled' : existing?.lastStatus ?? null,
-  })
+  }, { expectedDueAt: null })
 }
 
 export async function setWeeklyReportsEnabled(
   userId: string,
   enabled: boolean,
-  options?: { scheduleFrom?: Date }
+  options?: { scheduleFrom?: Date; explicit?: boolean }
 ): Promise<WeeklyReportState | null> {
-  await ensureWeeklyReportTables()
   const now = new Date()
-  const scheduleFrom = options?.scheduleFrom ?? now
   const existing = await getWeeklyReportState(userId)
-  const nextDueAt = enabled ? getNextDueAt(scheduleFrom).toISOString() : null
+  if (enabled && existing?.reportsEnabled && existing.nextReportDueAt) return existing
+  if (enabled && !options?.explicit) {
+    if (existing?.lastStatus === 'disabled') return existing
+    const { hasAiSharingConsent } = await import('@/lib/ai-consent')
+    if (!(await hasAiSharingConsent(userId))) return existing
+  }
   return upsertWeeklyReportState(userId, {
     onboardingCompletedAt: existing?.onboardingCompletedAt ?? now.toISOString(),
     reportsEnabled: enabled,
-    reportsEnabledAt: enabled ? now.toISOString() : existing?.reportsEnabledAt ?? null,
-    nextReportDueAt: nextDueAt,
+    reportsEnabledAt: enabled ? now.toISOString() : null,
+    nextReportDueAt: enabled ? getNextDueAt(options?.scheduleFrom ?? now).toISOString() : null,
     lastStatus: enabled ? 'scheduled' : 'disabled',
-  })
+  }, { explicit: options?.explicit || !enabled, expectedDueAt: enabled ? null : undefined })
 }
 
 export async function createWeeklyReportRecord(params: {
   userId: string
   periodStart: string
   periodEnd: string
-  status: WeeklyReportStatus
-  summary?: string | null
-  dataSummary?: Record<string, unknown> | null
-  report?: Record<string, unknown> | null
-  model?: string | null
-  creditsCharged?: number | null
-  error?: string | null
-  readyAt?: string | null
-}): Promise<WeeklyReportRecord | null> {
+  status: 'RUNNING'
+  manual?: boolean
+}): Promise<(WeeklyReportRecord & { alreadyClaimed?: true }) | null> {
   await ensureWeeklyReportTables()
-  const reportId = randomUUID()
-  try {
-    await prisma.$executeRawUnsafe(
-      `INSERT INTO WeeklyHealthReports (id, userId, periodStart, periodEnd, status, summary, dataSummary, report, model, creditsCharged, error, readyAt)
-       VALUES ($1,$2,$3::date,$4::date,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12::timestamptz)`,
-      reportId,
-      params.userId,
-      params.periodStart,
-      params.periodEnd,
-      params.status,
-      params.summary ?? null,
-      JSON.stringify(params.dataSummary ?? null),
-      JSON.stringify(params.report ?? null),
-      params.model ?? null,
-      params.creditsCharged ?? null,
-      params.error ?? null,
-      params.readyAt ?? null
+  const { userId, periodStart, periodEnd } = params
+  return prisma.$transaction(async (tx) => {
+    await lockWeeklyUser(tx, userId)
+    const state = await readLockedState(tx, userId)
+    if (!state?.reportsEnabled || !state.nextReportDueAt) throw new Error('Reports disabled')
+    const rows: any[] = await tx.$queryRawUnsafe(
+      `SELECT * FROM WeeklyHealthReports WHERE userId = $1
+       AND ((periodStart = $2::date AND periodEnd = $3::date) OR status = 'RUNNING')
+       AND status IN ('RUNNING','READY','LOCKED')
+       ORDER BY createdAt DESC LIMIT 1 FOR UPDATE`, userId, periodStart, periodEnd
     )
-    const row = await getWeeklyReportById(params.userId, reportId)
-    return row
-  } catch (error) {
-    console.warn('[weekly-report] Failed to create report', error)
-    return null
-  }
+    const previous = normalizeReportRow(rows[0])
+    if (previous) {
+      if (previous.status !== 'RUNNING' || Date.now() - Date.parse(previous.createdAt) < 15 * 60_000) {
+        return { ...previous, alreadyClaimed: true as const }
+      }
+      // A timed-out request must no longer be able to finalize its charge.
+      await tx.$executeRawUnsafe(
+        "UPDATE WeeklyHealthReports SET status = 'FAILED', error = 'timeout', updatedAt = NOW() WHERE id = $1 AND userId = $2 AND status = 'RUNNING'",
+        previous.id, userId
+      )
+    }
+    if (!params.manual && (Date.parse(state.nextReportDueAt) > Date.now() ||
+      (state.lastAttemptAt && Date.now() - Date.parse(state.lastAttemptAt) < 20 * 3_600_000))) {
+      throw new Error('Weekly report is not due')
+    }
+    await tx.$executeRawUnsafe(
+      "UPDATE WeeklyHealthReportState SET lastAttemptAt = NOW(), lastStatus = 'RUNNING' WHERE userId = $1", userId
+    )
+    const inserted: any[] = await tx.$queryRawUnsafe(
+      `INSERT INTO WeeklyHealthReports (id, userId, periodStart, periodEnd, status)
+       VALUES ($1,$2,$3::date,$4::date,'RUNNING') RETURNING *`,
+      randomUUID(), userId, periodStart, periodEnd
+    )
+    return normalizeReportRow(inserted[0])
+  })
+}
+
+async function saveWeeklyResult(
+  userId: string,
+  reportId: string,
+  updates: Partial<WeeklyReportRecord>,
+  wallet?: Pick<CreditManager, 'chargeFoodJobInTransaction'>
+): Promise<WeeklyReportRecord | null> {
+  await ensureWeeklyReportTables()
+  const { AI_SHARING_CONSENT_VERSION } = await import('@/lib/ai-consent-text')
+  return prisma.$transaction(async (tx) => {
+    await lockWeeklyUser(tx, userId)
+    const state = await readLockedState(tx, userId)
+    const records: any[] = await tx.$queryRawUnsafe(
+      'SELECT * FROM WeeklyHealthReports WHERE id = $1 AND userId = $2 FOR UPDATE', reportId, userId
+    )
+    const current = normalizeReportRow(records[0])
+    if (current?.status !== 'RUNNING') throw new Error('Weekly report claim expired')
+    if (updates.status !== 'FAILED') {
+      if (!state?.reportsEnabled) throw new Error('Reports disabled')
+      const consent = await tx.aiDataSharingConsent.findUnique({ where: { userId } })
+      if (!consent?.granted || consent.version !== AI_SHARING_CONSENT_VERSION) {
+        throw Object.assign(new Error('AI permission withdrawn'), { code: 'ai_consent_required' })
+      }
+    }
+    const cost = updates.creditsCharged ?? 0
+    if (updates.status === 'READY') {
+      if (!wallet || !Number.isSafeInteger(cost) || cost <= 0 || !updates.report || !updates.readyAt) {
+        throw new Error('Invalid weekly report settlement')
+      }
+      // This existing wallet method only debits credits. No food counters are involved.
+      if (!(await wallet.chargeFoodJobInTransaction(cost, tx))) return null
+    } else if (cost || updates.report || !['LOCKED', 'FAILED'].includes(updates.status ?? '')) {
+      throw new Error('Invalid weekly report state')
+    }
+    const updated: any[] = await tx.$queryRawUnsafe(
+      `UPDATE WeeklyHealthReports SET status = $3, summary = $4, dataSummary = $5::jsonb, report = $6::jsonb,
+       model = $7, creditsCharged = $8, error = $9, readyAt = $10::timestamptz, updatedAt = NOW()
+       WHERE id = $1 AND userId = $2 AND status = 'RUNNING' RETURNING *`,
+      reportId, userId, updates.status, updates.summary ?? null, JSON.stringify(updates.dataSummary ?? null),
+      JSON.stringify(updates.report ?? null), updates.model ?? null, cost, updates.error ?? null, updates.readyAt ?? null
+    )
+    const result = normalizeReportRow(updated[0])
+    if (!result) throw new Error('Weekly report write failed')
+    if (result.status === 'FAILED') {
+      await tx.$executeRawUnsafe(
+        "UPDATE WeeklyHealthReportState SET lastStatus = 'FAILED' WHERE userId = $1 AND reportsEnabled = TRUE", userId
+      )
+    } else {
+      const readyAt = result.readyAt ? new Date(result.readyAt) : new Date()
+      const count = await tx.$executeRawUnsafe(
+        `UPDATE WeeklyHealthReportState SET lastStatus = $2, lastReportAt = $3::timestamptz,
+         nextReportDueAt = $4::timestamptz WHERE userId = $1`,
+        userId, result.status, readyAt, getNextDueAt(readyAt)
+      )
+      if (count !== 1) throw new Error('Weekly schedule write failed')
+    }
+    return result
+  }, { maxWait: 10000, timeout: 20000 })
+}
+
+export async function finalizeWeeklyReport(
+  userId: string,
+  reportId: string,
+  updates: Partial<WeeklyReportRecord> & { status: 'READY' },
+  wallet: Pick<CreditManager, 'chargeFoodJobInTransaction'>
+) {
+  return saveWeeklyResult(userId, reportId, updates, wallet)
 }
 
 export async function updateWeeklyReportRecord(
@@ -441,60 +545,20 @@ export async function updateWeeklyReportRecord(
   reportId: string,
   updates: Partial<WeeklyReportRecord>
 ): Promise<WeeklyReportRecord | null> {
+  if (updates.status) return saveWeeklyResult(userId, reportId, updates)
   await ensureWeeklyReportTables()
-  const existing = await getWeeklyReportById(userId, reportId)
-  if (!existing) return null
-
-  const merged: WeeklyReportRecord = {
-    ...existing,
-    ...updates,
-    id: existing.id,
-    userId: existing.userId,
-  }
-
-  try {
-    await prisma.$executeRawUnsafe(
-      `UPDATE WeeklyHealthReports
-       SET status = $3,
-           summary = $4,
-           dataSummary = $5::jsonb,
-           report = $6::jsonb,
-           model = $7,
-           creditsCharged = $8,
-           error = $9,
-           readyAt = $10::timestamptz,
-           notifyAt = $11::timestamptz,
-           emailSentAt = $12::timestamptz,
-           pushSentAt = $13::timestamptz,
-           updatedAt = NOW(),
-           lastShownAt = $14::timestamptz,
-           dismissedAt = $15::timestamptz,
-           dontShowAt = $16::timestamptz,
-           viewedAt = $17::timestamptz
-       WHERE id = $1 AND userId = $2`,
-      reportId,
-      userId,
-      merged.status,
-      merged.summary ?? null,
-      JSON.stringify(merged.dataSummary ?? null),
-      JSON.stringify(merged.report ?? null),
-      merged.model ?? null,
-      merged.creditsCharged ?? null,
-      merged.error ?? null,
-      merged.readyAt ?? null,
-      merged.notifyAt ?? null,
-      merged.emailSentAt ?? null,
-      merged.pushSentAt ?? null,
-      merged.lastShownAt ?? null,
-      merged.dismissedAt ?? null,
-      merged.dontShowAt ?? null,
-      merged.viewedAt ?? null
-    )
-    return merged
-  } catch (error) {
-    console.warn('[weekly-report] Failed to update report', error)
-    return existing
-  }
+  // Notification bookkeeping may race a save or another notification.
+  // Only set new timestamps, never restore stale data from a previous read.
+  const rows: any[] = await prisma.$queryRawUnsafe(
+    `UPDATE WeeklyHealthReports SET notifyAt = COALESCE(notifyAt, $3::timestamptz),
+      emailSentAt = COALESCE(emailSentAt, $4::timestamptz), pushSentAt = COALESCE(pushSentAt, $5::timestamptz),
+      lastShownAt = COALESCE($6::timestamptz, lastShownAt), dismissedAt = COALESCE(dismissedAt, $7::timestamptz),
+      dontShowAt = COALESCE(dontShowAt, $8::timestamptz), viewedAt = COALESCE(viewedAt, $9::timestamptz), updatedAt = NOW()
+     WHERE id = $1 AND userId = $2 RETURNING *`,
+    reportId, userId, updates.notifyAt ?? null, updates.emailSentAt ?? null, updates.pushSentAt ?? null,
+    updates.lastShownAt ?? null, updates.dismissedAt ?? null, updates.dontShowAt ?? null, updates.viewedAt ?? null
+  )
+  return normalizeReportRow(rows[0])
 }
 
 export async function getWeeklyReportById(userId: string, reportId: string): Promise<WeeklyReportRecord | null> {
@@ -535,7 +599,7 @@ export async function getWeeklyReportByPeriod(
   await ensureWeeklyReportTables()
   try {
     const rows: any[] = await prisma.$queryRawUnsafe(
-      'SELECT * FROM WeeklyHealthReports WHERE userId = $1 AND periodStart = $2 AND periodEnd = $3 ORDER BY createdAt DESC LIMIT 1',
+      'SELECT * FROM WeeklyHealthReports WHERE userId = $1 AND periodStart = $2::date AND periodEnd = $3::date ORDER BY createdAt DESC LIMIT 1',
       userId,
       periodStart,
       periodEnd
@@ -577,61 +641,53 @@ export async function listWeeklyReports(userId: string, limit = 8, status?: Week
   }
 }
 
+// Filter incomplete and non-consenting accounts before applying the batch
+// limit, so a handful of overdue ineligible accounts cannot starve the queue.
+const weeklyEligibilitySql = `
+  JOIN "AiDataSharingConsent" c ON c."userId" = u.id AND c.granted AND c.version = $2
+  WHERE u.gender IS NOT NULL AND u.weight <> 0 AND u.height <> 0
+    AND EXISTS (
+      SELECT 1 FROM "HealthGoal" g WHERE g."userId" = u.id
+        AND BTRIM(g.name) <> '' AND LEFT(BTRIM(g.name), 2) <> '__'
+    )`
+
 export async function listDueWeeklyReportUsers(limit = 25): Promise<Array<{ userId: string; nextReportDueAt: string | null }>> {
   await ensureWeeklyReportTables()
-  try {
-    const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT userId, nextReportDueAt
-       FROM WeeklyHealthReportState
-       WHERE nextReportDueAt IS NOT NULL
-         AND nextReportDueAt <= NOW()
-         AND (lastAttemptAt IS NULL OR lastAttemptAt <= NOW() - INTERVAL '20 hours')
-       ORDER BY nextReportDueAt ASC
-       LIMIT $1`,
-      limit
-    )
-    return rows.map((row) => ({
-      userId: row.userId,
-      nextReportDueAt: row.nextReportDueAt ? new Date(row.nextReportDueAt).toISOString() : null,
-    }))
-  } catch (error) {
-    console.warn('[weekly-report] Failed to list due users', error)
-    return []
-  }
+  const { AI_SHARING_CONSENT_VERSION } = await import('@/lib/ai-consent-text')
+  const rows: any[] = await prisma.$queryRawUnsafe(
+    `SELECT s.userId AS "userId", s.nextReportDueAt AS "nextReportDueAt"
+     FROM WeeklyHealthReportState s JOIN "User" u ON s.userId = u.id
+     ${weeklyEligibilitySql}
+       AND s.reportsEnabled IS TRUE AND s.lastStatus IS DISTINCT FROM 'disabled'
+       AND s.nextReportDueAt <= NOW()
+       AND (s.lastAttemptAt IS NULL OR s.lastAttemptAt <= NOW() - INTERVAL '20 hours')
+     ORDER BY s.nextReportDueAt ASC LIMIT $1`,
+    limit, AI_SHARING_CONSENT_VERSION
+  )
+  return rows.map(row => ({
+    userId: row.userId,
+    nextReportDueAt: new Date(row.nextReportDueAt).toISOString(),
+  }))
 }
 
 export async function backfillWeeklyReportState(limit = 50) {
   await ensureWeeklyReportTables()
-  const now = new Date()
-  try {
-    const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT u.id AS userId
-       FROM "User" u
-       WHERE u.gender IS NOT NULL
-         AND u.weight IS NOT NULL
-         AND u.height IS NOT NULL
-         AND (
-           EXISTS (
-             SELECT 1 FROM "HealthGoal" g
-             WHERE g."userId" = u.id AND g.name NOT LIKE '\\_\\_%' ESCAPE '\\'
-           )
-         )
-         AND NOT EXISTS (
-           SELECT 1 FROM WeeklyHealthReportState s WHERE s.userId = u.id
-         )
-       LIMIT $1`,
-      limit
-    )
-    for (const row of rows) {
-      await upsertWeeklyReportState(row.userId, {
-        onboardingCompletedAt: now.toISOString(),
-        nextReportDueAt: null,
-        reportsEnabled: false,
-        lastStatus: 'disabled',
-      })
-    }
-  } catch (error) {
-    console.warn('[weekly-report] Failed to backfill state', error)
+  const { AI_SHARING_CONSENT_VERSION } = await import('@/lib/ai-consent-text')
+  const rows: any[] = await prisma.$queryRawUnsafe(
+    `SELECT u.id AS "userId"
+     FROM "User" u JOIN "Subscription" p ON p."userId" = u.id
+     ${weeklyEligibilitySql}
+       AND (p."endDate" IS NULL OR p."endDate" > NOW())
+       AND NOT EXISTS (
+         SELECT 1 FROM WeeklyHealthReportState s WHERE s.userId = u.id
+           AND (s.nextReportDueAt IS NOT NULL OR s.lastStatus = 'disabled'
+                OR (s.reportsEnabled = FALSE AND s.reportsEnabledAt IS NOT NULL))
+       )
+     ORDER BY u.id LIMIT $1`,
+    limit, AI_SHARING_CONSENT_VERSION
+  )
+  for (const row of rows) {
+    await setWeeklyReportsEnabled(row.userId, true)
   }
 }
 
@@ -684,84 +740,30 @@ export async function resolveWeeklyReportTimezone(userId: string): Promise<strin
   return 'UTC'
 }
 
-function getBaseUrl() {
-  let base = process.env.PUBLIC_BASE_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '')
-  if (!base) return ''
-  base = base.trim()
-  if (!/^https?:\/\//i.test(base)) base = `https://${base}`
-  return base.replace(/\/+$/, '')
-}
-
 export async function queueWeeklyReportNotification(
   report: WeeklyReportRecord | null
 ): Promise<{ scheduled: boolean; timezone: string; notifyAt?: string; reason?: string }> {
-  if (!report) {
+  if (!report || (report.status !== 'READY' && report.status !== 'LOCKED')) {
     return { scheduled: false, timezone: 'UTC', reason: 'missing_report' }
   }
-
-  if (report.notifyAt || report.pushSentAt || report.emailSentAt) {
-    return { scheduled: false, timezone: 'UTC', reason: 'already_scheduled' }
-  }
-
   const timezone = await resolveWeeklyReportTimezone(report.userId)
   const notifyAt = new Date().toISOString()
-
-  const immediate = await publishWithQStash('/api/reports/weekly/dispatch', {
-    userId: report.userId,
-    reportId: report.id,
-    timezone,
-  }).catch((error) => {
-    console.warn('[weekly-report] Failed to dispatch notification', error)
-    return { ok: false, reason: 'dispatch_error' }
-  })
-
-  if (immediate?.ok) {
-    await updateWeeklyReportRecord(report.userId, report.id, { notifyAt })
-    return { scheduled: true, timezone, notifyAt }
-  }
-
-  const base = getBaseUrl()
-  const schedulerSecret = process.env.SCHEDULER_SECRET || ''
-  if (base && schedulerSecret) {
-    try {
-      const res = await fetch(`${base}/api/reports/weekly/dispatch`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${schedulerSecret}`,
-        },
-        body: JSON.stringify({ userId: report.userId, reportId: report.id, timezone }),
-      })
-      if (res.ok) {
-        await updateWeeklyReportRecord(report.userId, report.id, { notifyAt })
-        return { scheduled: true, timezone, notifyAt }
-      }
-    } catch (error) {
-      console.warn('[weekly-report] Direct dispatch failed', error)
-    }
-  }
-
-  const fallback = await scheduleWeeklyReportNotificationWithQStash(report.userId, timezone, report.id, '12:00')
-    .catch((error) => {
-      console.warn('[weekly-report] Failed to schedule notification', error)
-      return { scheduled: false, reason: 'schedule_error' }
-    })
-
-  if (fallback?.scheduled) {
-    await updateWeeklyReportRecord(report.userId, report.id, { notifyAt })
-  }
-
-  const immediateReason =
-    immediate && 'responseBody' in immediate && typeof immediate.responseBody === 'string'
-      ? immediate.responseBody
-      : immediate?.reason
-
-  return {
-    scheduled: !!fallback?.scheduled,
-    timezone,
-    notifyAt: fallback?.scheduled ? notifyAt : undefined,
-    reason: immediateReason || fallback?.reason || 'dispatch_failed',
-  }
+  const claimed = await prisma.$executeRawUnsafe(
+    `UPDATE WeeklyHealthReports SET notifyAt = $3::timestamptz
+     WHERE id = $1 AND userId = $2 AND status IN ('READY','LOCKED')
+     AND notifyAt IS NULL AND pushSentAt IS NULL AND emailSentAt IS NULL`,
+    report.id, report.userId, notifyAt
+  )
+  if (claimed !== 1) return { scheduled: false, timezone, reason: 'already_scheduled' }
+  const result = await scheduleWeeklyReportNotificationWithQStash(report.userId, timezone, report.id, '12:00')
+    .catch(() => ({ scheduled: false, reason: 'schedule_error' }))
+  if (result.scheduled) return { scheduled: true, timezone, notifyAt }
+  await prisma.$executeRawUnsafe(
+    `UPDATE WeeklyHealthReports SET notifyAt = NULL WHERE id = $1 AND userId = $2
+       AND notifyAt = $3::timestamptz AND pushSentAt IS NULL AND emailSentAt IS NULL`,
+    report.id, report.userId, notifyAt
+  )
+  return { scheduled: false, timezone, reason: result.reason }
 }
 
 export function summarizeCoverage(stats: {

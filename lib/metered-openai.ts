@@ -59,6 +59,7 @@ export async function chatCompletionWithCost(
   }
   const requestedModel = String((params as any).model || '').trim()
   const keepRequestedModel =
+    (mergedContext.feature === 'reports:weekly' && requestedModel === 'gpt-6.3-astra') ||
     mergedContext.feature === 'admin:food-benchmark' ||
     (mergedContext.feature === FOOD_PHOTO_MODEL_FEATURE && requestedModel === HELFI_FOOD_PHOTO_MODEL) ||
     isSpecialistOpenAIModel(requestedModel)
@@ -117,7 +118,10 @@ export async function chatCompletionWithCost(
 
     let costCents = 0;
     if (promptTokens > 0 || completionTokens > 0) {
-      costCents = costCentsForTokens(model, { promptTokens, completionTokens });
+      costCents = costCentsForTokens(model, {
+        promptTokens, completionTokens,
+        cachedPromptTokens: mergedContext.feature === 'reports:weekly' ? usage.prompt_tokens_details?.cached_tokens : undefined,
+      });
     } else {
       // Fallback: estimate from message text and max_tokens
       const promptText = extractPromptText(params.messages);
