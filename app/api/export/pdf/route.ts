@@ -189,6 +189,9 @@ export async function GET(request: NextRequest) {
 
     h1('Helfi — Your Health Summary')
     drawText(`Generated for ${user.email} • Range: ${dateRangeText}`, 10, false, rgb(0.45,0.47,0.50))
+    cursorY -= 6
+    drawText('Private health information. This summary is not medical advice or a complete medical record.', 11, true)
+    drawText('Entries and targets may be inaccurate or missing. Check medicines, doses and targets with your doctor or pharmacist before making changes. In an emergency, call local emergency services immediately.', 11)
 
     h2('Profile')
     drawText(`Name: ${user.name || ''}`)
@@ -204,6 +207,7 @@ export async function GET(request: NextRequest) {
       .forEach((g:any)=> drawText(`• ${g.name}${g.category?` (${g.category})`:''}${Number.isFinite(g.currentRating)?` — rating ${g.currentRating}`:''}`))
 
     h2('Medications & Supplements')
+    drawText('These entries are not prescribing instructions. Confirm names and doses with your pharmacist.', 10, true)
     ;(user.medications || []).slice(0, 12).forEach((m:any)=> drawText(`• Medication: ${m.name || ''}${m.dosage?` — ${m.dosage}`:''}${(m.timing&&m.timing.length)?` — ${(m.timing||[]).join(', ')}`:''}`))
     ;(user.supplements || []).slice(0, 12).forEach((s:any)=> drawText(`• Supplement: ${s.name || ''}${s.dosage?` — ${s.dosage}`:''}${(s.timing&&s.timing.length)?` — ${(s.timing||[]).join(', ')}`:''}`))
 
@@ -246,6 +250,7 @@ export async function GET(request: NextRequest) {
 
     h2('Hydration')
     drawText(`Daily hydration target: ${formatMl(hydrationTarget)}`)
+    drawText('This tracking target is not medical advice. Follow any fluid limits set by your clinician.', 10, true)
     const waterLogs = (user as any).waterLogs || []
     if (!waterLogs.length) {
       drawText('No water entries logged in this period.')
@@ -279,6 +284,8 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
+        'Cache-Control': 'private, no-store',
+        'Referrer-Policy': 'no-referrer',
         'Content-Disposition': `attachment; filename="helfi-health-summary.pdf"`
       }
     })
