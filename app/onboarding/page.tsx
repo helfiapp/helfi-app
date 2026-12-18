@@ -8620,7 +8620,10 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
   const analysisResult = review?.reviewVersion === 2 && review.reviewComplete === true &&
     Array.isArray(review.interactions) && ['low', 'medium', 'high'].includes(review.overallRisk) &&
     interactionReviewMatches(candidate, supplements, medications) ? review : null;
-  const pendingCautions = analysisResult ? [] : knownInteractionCautions(supplements, medications);
+  const incomplete = !analysisResult && freshReview?.incomplete &&
+    interactionReviewMatches(freshReview, supplements, medications) ? freshReview.incomplete : null;
+  const pendingCautions: ReturnType<typeof knownInteractionCautions> = analysisResult ? []
+    : incomplete?.cautions ?? knownInteractionCautions(supplements, medications);
 
   const loadPreviousAnalyses = async () => {
     const request = ++historyRequest.current;
@@ -8673,7 +8676,13 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.details || `Analysis failed: ${response.status}`);
+        if (errorData.error === 'Incomplete interaction check' && Array.isArray(errorData.cautions)) {
+          setFreshReview({
+            incomplete: errorData, supplementsAnalyzed: currentSupplements, medicationsAnalyzed: currentMedications,
+          });
+          return;
+        }
+        throw new Error('Check failed');
       }
 
       const result = await response.json();
@@ -8859,11 +8868,11 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
             <h2 className="text-xl font-bold text-gray-900">Check needed</h2>
             <MedicalNotice kind="interactions" />
             <p className="text-gray-700">
-              {error || (supplements.length || medications.length
+              {incomplete?.details || error || (supplements.length || medications.length
                 ? 'There is no complete check for this list, including doses, times and days. Go back to Medications to run a check.'
                 : 'There are no medicines or supplements to check. You can go back to add them or continue.')}
             </p>
-            {error && <button type="button" onClick={handleRetry} className="font-semibold text-[#267245] underline">Try again</button>}
+            {(error || (incomplete && !incomplete.unclear?.length)) && <button type="button" onClick={handleRetry} className="font-semibold text-[#267245] underline">Try again</button>}
             {pendingCautions.map((pair, index) => (
               <div key={index} className="rounded-lg border border-gray-300 p-3 text-gray-900">
                 <h3 className="font-semibold">{pair.substance1} + {pair.substance2}</h3>

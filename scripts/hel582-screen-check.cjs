@@ -84,6 +84,16 @@ async function main(){
     assert.match(ui.text(),message)
     assert.deepEqual(ui.calls(),[1,1,1])
   })
+  await check('incomplete label details and reviewed cautions stay bound to the submitted products',async()=>{
+    const partial={error:'Incomplete interaction check',details:'Confirm active ingredients. No credits were used.',unclear:['Blend'],cautions:pairs}
+    const ui=await screen(base,()=>reply({analyses:[row]}),()=>reply(partial,502),true)
+    assert.match(ui.text(),/Check needed/)
+    assert.match(ui.text(),/No credits were used/)
+    assert.match(ui.text(),/Caution 4/)
+    assert.doesNotMatch(ui.text(),/Try again|Low Risk|Latest Analysis Results/)
+    await ui.update({initial:{...base,supplements:[]}})
+    assert.doesNotMatch(ui.text(),/Caution 4|Confirm active ingredients/)
+  })
   await check('new, deferred, partial and complete dashboard and Insights gates',async()=>{
     const helpers=run(read('lib/health-setup-completion.ts'))
     const dashboard=part(read('app/dashboard/page.tsx'),'const hasBasicProfile = hasBasicProfileData(data)','// Load device interest flags')

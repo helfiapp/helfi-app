@@ -26,7 +26,7 @@ class AiConsentError extends Error { code = 'ai_consent_required' }
 const next = { NextResponse: { json: (body, init) => ({ status: init?.status || 200, body }) } }
 const item = name => ({ name, dosage: '1 unit', timing: ['morning: 1 unit'], scheduleInfo: 'Mon, Wed' })
 const inputs = { supplements: [item('Vitamin K2')], medications: [item('Warfarin')] }
-const output = { complete: true, reviewedIds: [1, 2], interactions: [] }
+const output = { complete: true, products: { p1: 'reviewed', p2: 'reviewed' }, interactions: [] }
 const choice = (body = output) => ({ finish_reason: 'stop', message: { content: JSON.stringify(body) } })
 
 for (const [a, b, severity] of [
@@ -63,7 +63,7 @@ test('Partial, malformed, truncated, refused or ungrounded results do not become
     {}, choice(null), choice('No risk'), choice({}), { ...choice(), finish_reason: 'length' },
     { ...choice(), message: { ...choice().message, refusal: 'declined' } },
     { ...choice(), message: { content: '{' } },
-    ...[{ overallRisk: "high" }, { reviewedIds: [1] }, { reviewedIds: [2, 2] }, { complete: false }, { interactions: null },
+    ...[{ overallRisk: "high" }, { products: {p1:'reviewed'} }, { products:{p1:'reviewed',p3:'reviewed'} }, { products:{p1:'reviewed',p2:'unclear'} }, { complete: false }, { interactions: null },
       ...[{ firstId: 1 }, { secondId: 3 }, { severity: 'important' }, { description: '' }].map(change => ({
         interactions: [{ firstId: 2, secondId: 1, severity: 'high', description: 'Possible interaction', ...change }],
       }))].map(change => choice({ ...output, ...change })),
@@ -410,4 +410,37 @@ for (const kind of ['medication','supplement']) test(kind+' labels reject guesse
   assert.equal((await scan('paid')).body.success,true)
   assert.equal((await scan('paid')).body.success,true)
   assert.deepEqual([free,paid,events.length],[0,2,3])
+})
+
+test('Every one of 14 products is required, without examples that encourage a two-item answer', async () => {
+  const {state,post}=fixture()
+  const body={supplements:Array.from({length:13},(_,i)=>item('Ingredient '+i)),medications:[item('Medication')]}
+  const products=Object.fromEntries(Array.from({length:14},(_,i)=>['p'+(i+1),'reviewed']))
+  state.output=choice({...output,products})
+  assert.equal((await post(body)).status,200)
+  const format=state.params.response_format.json_schema
+  assert.equal(format.strict,true)
+  assert.equal(format.schema.properties.products.required.length,14)
+  assert.equal(state.rows[0].supplementsAnalyzed.length,13)
+  delete products.p10
+  assert.equal(review.parseReview(choice({...output,products}),body.supplements,body.medications),null)
+})
+test('Unclear items are named without billing, while valid pairs remain visible', async () => {
+  for(const complete of [true,false]) {
+    const {state,post}=fixture()
+    const body={supplements:[item('Vitamin K2'),item('Unknown blend'),item('Other ingredient')],medications:[item('Warfarin')]}
+    state.output=choice({complete,products:{p1:'reviewed',p2:'unclear',p3:'reviewed',p4:'reviewed'},interactions:[
+      {firstId:2,secondId:4,severity:'high',description:'Not grounded'},
+      {firstId:3,secondId:4,severity:'medium',description:'Potential concern'}
+    ]})
+    const res=await post(body)
+    assert.equal(res.status,502)
+    assert.match(res.body.details,/Unknown blend/)
+    assert.equal(res.body.cautions.length,2)
+    assert.match(res.body.cautions[0].description,/vitamin K/)
+    assert.equal(res.body.cautions[1].description,'Potential concern')
+    assert.equal(state.wallet,10)
+    assert.equal(state.rows.length,0)
+    assert.equal(state.free,1)
+  }
 })

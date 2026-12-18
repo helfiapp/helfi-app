@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T02:05:38.683Z",
+  "generatedAt": "2026-12-18T02:31:08.525Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "41e141e75fa19323d09af85839116df2cfa320e8e6f830077ecc33e7c1f28bc1",
@@ -116,7 +116,7 @@
     "app/notifications/page.tsx": "6a10926fef3bae803d135c7ceeaf9eb0246f25c59014ae5a02ae5dfa5a9e5722",
     "app/notifications/quiet-hours/page.tsx": "e43f350422fb26336e8e7608b57f2f8624b2ae277085ae175a94572382204ebe",
     "app/notifications/reminders/page.tsx": "6d0bf6d08e3dd1b93f33b95ea92ac486453170912f1e422b3a712b887999b623",
-    "app/onboarding/page.tsx": "5ec9afdf09f410caa9de71a8b98205a4c867125dfcf2a5c0aa71f0bd4c313eb8",
+    "app/onboarding/page.tsx": "b73637510b10bdd5a5128672d1f666eafcb7805066fcfe5ef609da379d31a751",
     "app/page.tsx": "e3f883991553b9e6051e0bc21ebfe552c55abc56aaced09e41d67945a0215728",
     "app/practitioner/page.tsx": "91820f362b93547fc91145e67f1baff32122bceb019d1a1e353b6c18a624de9e",
     "app/practitioners/[slug]/layout.tsx": "387410273273ad940f5087f68bb1a43c77d83e808886bab627d34a73b44d11f9",
