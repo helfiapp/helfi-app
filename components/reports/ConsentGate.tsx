@@ -1,116 +1,60 @@
 'use client';
 
 import React, { useState } from 'react';
+import { passwordConsentText, reportConsent, reportConsentVersion } from '@/lib/report-consent';
 
 interface ConsentGateProps {
-  onConsent: (consent: ConsentData) => void;
+  onConsent: (consent: ConsentData | null) => void;
   isPasswordProtected: boolean;
 }
 
 export interface ConsentData {
+  version: string;
+  processingConsent: boolean;
   decryptionConsent: boolean;
   passwordConsent: boolean;
   retentionConsent: boolean;
 }
 
 export default function ConsentGate({ onConsent, isPasswordProtected }: ConsentGateProps) {
-  const [decryptionConsent, setDecryptionConsent] = useState(false);
-  const [passwordConsent, setPasswordConsent] = useState(false);
-
+  const [processing, setProcessing] = useState(false);
+  const [password, setPassword] = useState(false);
+  const canProceed = processing && (!isPasswordProtected || password);
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (isPasswordProtected && (!decryptionConsent || !passwordConsent)) {
-      return;
-    }
-    
+    if (!canProceed) return;
     onConsent({
-      decryptionConsent,
-      passwordConsent,
+      version: reportConsentVersion,
+      processingConsent: true,
+      decryptionConsent: isPasswordProtected && password,
+      passwordConsent: isPasswordProtected && password,
       retentionConsent: false,
     });
   };
 
-  const canProceed = isPasswordProtected 
-    ? (decryptionConsent && passwordConsent)
-    : true;
-
   return (
-    <div className="bg-white rounded-lg shadow-md p-6 max-w-2xl mx-auto">
-      <h2 className="text-2xl font-bold text-gray-900 mb-4">
-        Consent Required for PDF Processing
-      </h2>
-      
-      <div className="space-y-4 mb-6">
-        <p className="text-gray-700 leading-relaxed">
-          Before we can process your laboratory report PDF, we need your explicit consent for how we handle your data.
-        </p>
-
-        {isPasswordProtected && (
-          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-            <p className="text-yellow-800 font-medium mb-2">
-              ⚠️ Password-Protected PDF Detected
-            </p>
-            <p className="text-yellow-700 text-sm">
-              Your PDF is password-protected. You will need to provide the password to proceed.
-            </p>
-          </div>
-        )}
-
-        <div className="space-y-4">
-          {/* Required Consent 1 */}
-          <label className="flex items-start space-x-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={decryptionConsent}
-              onChange={(e) => setDecryptionConsent(e.target.checked)}
-              className="mt-1 h-5 w-5 text-green-600 focus:ring-green-500 border-gray-300 rounded"
-              required
-            />
-            <div className="flex-1">
-              <span className="text-gray-900 font-medium">
-                I authorize Helfi to decrypt my uploaded PDF using the password I provide, only once, to extract my laboratory test results for analysis within my account.
-              </span>
-              <span className="text-red-600 ml-1">*</span>
-            </div>
-          </label>
-
-          {/* Required Consent 2 */}
-          <label className="flex items-start space-x-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={passwordConsent}
-              onChange={(e) => setPasswordConsent(e.target.checked)}
-              className="mt-1 h-5 w-5 text-green-600 focus:ring-green-500 border-gray-300 rounded"
-              required
-            />
-            <div className="flex-1">
-              <span className="text-gray-900 font-medium">
-                I understand Helfi will not store my password and will permanently delete the original PDF after extraction.
-              </span>
-              <span className="text-red-600 ml-1">*</span>
-            </div>
-          </label>
-        </div>
-      </div>
-
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-        <h3 className="text-blue-900 font-semibold mb-2">Security & Privacy</h3>
-        <ul className="text-blue-800 text-sm space-y-1 list-disc list-inside">
-          <li>Your password is used only once for decryption and is never stored</li>
-          <li>All lab values are encrypted at rest using industry-standard encryption</li>
-          <li>Original PDFs are deleted automatically after extraction</li>
-          <li>Full audit trail is maintained for compliance</li>
-        </ul>
-      </div>
-
+    <div className="bg-white rounded-lg shadow-md p-5 max-w-2xl mx-auto text-gray-900">
+      <h2 className="text-xl font-bold mb-3">Permission to process your report</h2>
+      <p className="text-sm mb-4">Only upload your own records. Keep your original. AI sharing requires separate permission.</p>
+      <label className="flex items-start gap-3 mb-4">
+        <input type="checkbox" checked={processing} className="mt-1 h-5 w-5 shrink-0 accent-[#267245]"
+          onChange={e => { setProcessing(e.target.checked); onConsent(null); }} />
+        <span>{reportConsent}</span>
+      </label>
+      {isPasswordProtected && (
+        <label className="flex items-start gap-3 mb-4">
+          <input type="checkbox" checked={password} className="mt-1 h-5 w-5 shrink-0 accent-[#267245]"
+            onChange={e => { setPassword(e.target.checked); onConsent(null); }} />
+          <span>{passwordConsentText}</span>
+        </label>
+      )}
       <form onSubmit={handleSubmit}>
         <button
           type="submit"
           disabled={!canProceed}
           className={`w-full py-3 px-4 rounded-lg font-medium transition-colors ${
             canProceed
-              ? 'bg-green-600 hover:bg-green-700 text-white'
+              ? 'bg-[#267245] hover:bg-green-900 text-white'
               : 'bg-gray-300 text-gray-500 cursor-not-allowed'
           }`}
         >
@@ -119,7 +63,7 @@ export default function ConsentGate({ onConsent, isPasswordProtected }: ConsentG
       </form>
 
       <p className="text-xs text-gray-500 mt-4 text-center">
-        By proceeding, you agree to our{' '}
+        Read our{' '}
         <a href="/terms" className="text-green-600 hover:underline">
           Terms of Use
         </a>{' '}
