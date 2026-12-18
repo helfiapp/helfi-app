@@ -45,8 +45,8 @@ const InteractionAnalysis: React.FC<InteractionAnalysisProps> = ({
 
   const getRiskColor = (risk: 'low' | 'medium' | 'high') => {
     switch (risk) {
-      case 'low': return 'text-green-600 bg-green-50 border-green-200';
-      case 'medium': return 'text-orange-600 bg-orange-50 border-orange-200';
+      case 'low': return 'text-gray-900 bg-gray-50 border-gray-200';
+      case 'medium': return 'text-[#267245] bg-green-50 border-green-200';
       case 'high': return 'text-red-600 bg-red-50 border-red-200';
       default: return 'text-gray-600 bg-gray-50 border-gray-200';
     }
@@ -54,8 +54,8 @@ const InteractionAnalysis: React.FC<InteractionAnalysisProps> = ({
 
   const getRiskIcon = (risk: 'low' | 'medium' | 'high') => {
     switch (risk) {
-      case 'low': return '🟢';
-      case 'medium': return '🟠';
+      case 'low': return 'ⓘ';
+      case 'medium': return '◆';
       case 'high': return '🔴';
       default: return '⚪';
     }
@@ -63,9 +63,9 @@ const InteractionAnalysis: React.FC<InteractionAnalysisProps> = ({
 
   const getRiskText = (risk: 'low' | 'medium' | 'high') => {
     switch (risk) {
-      case 'low': return 'Low Risk';
-      case 'medium': return 'Medium Risk';
-      case 'high': return 'High Risk';
+      case 'low': return 'Safety unconfirmed';
+      case 'medium': return 'Medium priority';
+      case 'high': return 'High priority';
       default: return 'Unknown Risk';
     }
   };
@@ -99,7 +99,7 @@ const InteractionAnalysis: React.FC<InteractionAnalysisProps> = ({
           <span className="text-2xl">{getRiskIcon(analysis.overallRisk)}</span>
           <div>
             <h3 className="text-lg font-semibold">
-              Caution level: {getRiskText(analysis.overallRisk)}
+              {getRiskText(analysis.overallRisk)}
             </h3>
             <p className="text-sm opacity-80">
               Based on this supplement and medication check
@@ -112,12 +112,9 @@ const InteractionAnalysis: React.FC<InteractionAnalysisProps> = ({
       <div className="mb-8">
         <h3 className="text-xl font-semibold mb-4">Potential Interactions</h3>
         {analysis.interactions.length === 0 ? (
-          <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-            <div className="flex items-center gap-2">
-              <span className="text-green-600">✅</span>
-              <span className="text-green-800 font-medium">No significant interactions detected</span>
-            </div>
-          </div>
+          <p className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-gray-900">
+            No pair was flagged. Ask a pharmacist to check your full list before making changes.
+          </p>
         ) : (
           <div className="space-y-4">
             {analysis.interactions.map((interaction, index) => (
