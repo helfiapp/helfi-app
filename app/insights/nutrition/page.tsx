@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 
@@ -34,6 +35,7 @@ export default function NutritionInsights() {
         </div>
       </div>
       <div className="max-w-4xl mx-auto px-4 py-6 space-y-4">
+        <MedicalNotice kind="nutrition" />
         <div className="flex items-center justify-between mb-2">
           <Link href="/insights" className="text-helfi-green text-lg">← Back</Link>
           <button onClick={async()=>{ fetch('/api/insights/generate?preview=1', { method: 'POST' }).catch(()=>{}); await load() }} className="px-3 py-2 bg-helfi-green text-white rounded-md text-sm">Refresh</button>
