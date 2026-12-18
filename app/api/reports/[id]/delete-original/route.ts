@@ -79,12 +79,11 @@ export async function POST(
       success: true,
       message: 'Original PDF deleted successfully',
     });
-  } catch (error) {
-    console.error('❌ Delete original PDF error:', error);
+  } catch {
+    console.error('❌ Delete original PDF error.');
     return NextResponse.json(
       {
         error: 'Failed to delete original PDF',
-        details: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500 }
     );
