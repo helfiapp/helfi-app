@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -1086,6 +1087,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
                 <h1 className="mt-3 max-w-[21rem] text-3xl font-bold tracking-tight text-slate-950 sm:max-w-2xl sm:text-5xl">
                   7-day health report
                 </h1>
+                <MedicalNotice kind="report" />
                 <p className="mt-4 max-w-[21rem] break-words text-base leading-7 text-slate-600 sm:max-w-2xl">
                   {summaryPoints[0] || replaceIsoDates(summaryText)}
                 </p>

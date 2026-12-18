@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import {
@@ -486,6 +487,15 @@ export default function WeeklyDataExplorer(props: ExplorerProps) {
             </button>
           </div>
           <div className="mt-5">
+            <MedicalNotice kind={
+              selected === 'images' || selected === 'symptoms' ? 'clinical'
+                : selected === 'labs' ? 'labs'
+                : selected === 'mood' || selected === 'journal' ? 'mood'
+                : selected === 'water' || selected === 'hydration' ? 'hydration'
+                : selected === 'food' ? 'nutrition'
+                : selected === 'exercise' ? 'exercise'
+                : 'report'
+            } />
             <DetailContent {...props} selected={selected} />
           </div>
         </div>
