@@ -3098,7 +3098,7 @@ CRITICAL REQUIREMENTS:
     let primary;
     const googlePhoto = imageDataUrl && googleConsent === GOOGLE_FOOD_CONSENT &&
       !isReanalysis && !analysisHint.trim() && !feedbackDown && !feedbackMissing && !feedbackItems.length &&
-      !barcode && !barcodeName && !barcodeBrand && googleFoodPhotosEnabled(currentUser.id)
+      !barcode && !barcodeName && !barcodeBrand && await googleFoodPhotosEnabled(currentUser.id)
       ? (runId?: string, timeoutMs?: number) => readGoogleMeal({
           userId: currentUser.id, consent: googleConsent, imageDataUrl: imageDataUrl!, label: labelScan || packagedMode,
           maxTokens: Math.min(maxTokens, 4096), runId, timeoutMs,
