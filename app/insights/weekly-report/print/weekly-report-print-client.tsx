@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import { useEffect, useMemo, useState } from 'react'
 import type { WeeklyReportChatActivity, WeeklyReportRecord } from '@/lib/weekly-health-report'
 import ReportVisuals from '../ReportVisuals'
@@ -258,6 +259,8 @@ export default function WeeklyReportPrintClient({ report, verifiedChatActivity }
             <p className="mt-1 text-sm text-slate-600">{formatDateRange(report.periodStart, report.periodEnd)}</p>
           </div>
         </div>
+
+        <MedicalNotice kind="report" />
 
         <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 print-avoid-break">
           <h2 className="text-lg font-semibold">Data used this week</h2>
