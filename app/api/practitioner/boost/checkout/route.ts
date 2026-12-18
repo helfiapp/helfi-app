@@ -1,3 +1,4 @@
+import { practitionerReceipt } from '@/lib/practitioner-agreement'
 import { NextRequest, NextResponse } from 'next/server'
 import Stripe from 'stripe'
 import { getServerSession } from 'next-auth'
@@ -61,6 +62,12 @@ export async function POST(request: NextRequest) {
   if (!geoKey) {
     return NextResponse.json({ error: 'Listing location is incomplete.' }, { status: 400 })
   }
+
+  const receipt = practitionerReceipt(body?.agreement, 'boost', session.user.id, listing.id)
+  if (!receipt) {
+    return NextResponse.json({ error: 'Please review and accept the current practitioner terms.' }, { status: 400 })
+  }
+  await prisma.consentRecord.create({ data: receipt })
 
   const stripe = new Stripe(stripeSecretKey, { apiVersion: '2024-06-20' })
   const origin = new URL(request.url).origin
