@@ -8,19 +8,16 @@ import { savePrivateBarcodeCorrection } from '@/lib/food/barcode-corrections'
 import { foodNumberOrNull } from '@/lib/food/openfoodfacts'
 import { triggerBackgroundRegeneration } from '@/lib/insights/regeneration-service'
 import { Prisma } from '@prisma/client'
-import { isObjectStorageConfigured, put } from '@/lib/object-storage'
 import { deleteFoodPhotosIfUnused } from '@/lib/food-photo-storage'
-import { extractScopedBlobPath, mapToSignedBlobUrl } from '@/lib/blob-access'
+import { diaryPhotoInfo, extractScopedBlobPath, mapToSignedBlobUrl } from '@/lib/blob-access'
 import { createWriteGuard, hashPayload } from '@/lib/write-guard'
 import { deleteSmartCoachNotificationsByCategories } from '@/lib/notification-inbox'
 import { normalizeMealCategory } from '@/lib/food-log-categories'
 import { validateNativeVoiceResolvedFood } from '@/lib/native-voice-resolved-food'
 
-const FOOD_PHOTO_PREFIX = 'food-photos'
 const FOOD_PHOTO_SCOPE = 'food-photo'
 const FOOD_PHOTO_URL_TTL_SECONDS = 60 * 60
 
-const isDataUrl = (value: string) => /^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(value)
 const isRemoteUrl = (value: string) => /^https?:\/\//i.test(value)
 const HOT_CHOCOLATE_KEY = 'hot chocolate'
 
@@ -236,21 +233,6 @@ const normalizeSugarFreeHotChocolatePayload = (input: {
   return { nutrition: normalizedNutrition, items: normalizedItems, changed: true }
 }
 
-const dataUrlToBuffer = (value: string) => {
-  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(value)
-  if (!match) return null
-  const contentType = match[1]
-  const buffer = Buffer.from(match[2], 'base64')
-  return { contentType, buffer }
-}
-
-const contentTypeToExt = (contentType: string) => {
-  if (contentType === 'image/png') return 'png'
-  if (contentType === 'image/webp') return 'webp'
-  if (contentType === 'image/gif') return 'gif'
-  return 'jpg'
-}
-
 const buildFoodLogGuardPayload = (input: {
   name: string
   description: any
@@ -269,51 +251,22 @@ const buildFoodLogGuardPayload = (input: {
   category: input.category || null,
 })
 
-const withSignedFoodPhoto = <T extends { imageUrl?: any }>(log: T): T => {
-  const raw = typeof log?.imageUrl === 'string' ? log.imageUrl : ''
-  const signed = raw
-    ? mapToSignedBlobUrl(raw, FOOD_PHOTO_SCOPE, FOOD_PHOTO_URL_TTL_SECONDS)
-    : null
-  return {
-    ...log,
-    imageUrl: signed || raw || null,
-  }
-}
-
-const uploadFoodPhoto = async (userId: string, imageDataUrl: string) => {
-  if (!isObjectStorageConfigured()) {
-    console.warn('⚠️ Food photo upload skipped: BLOB_READ_WRITE_TOKEN missing')
-    return imageDataUrl
-  }
-  const parsed = dataUrlToBuffer(imageDataUrl)
-  if (!parsed) return imageDataUrl
-  const ext = contentTypeToExt(parsed.contentType)
-  const filename = `${Date.now()}.${ext}`
-  const pathname = `${FOOD_PHOTO_PREFIX}/${userId}/${filename}`
-  try {
-    const blob = await put(pathname, parsed.buffer, {
-      access: 'public',
-      contentType: parsed.contentType,
-      addRandomSuffix: true,
-    })
-    return blob.pathname
-  } catch (error) {
-    console.error('❌ Food photo upload failed, keeping original imageUrl', error)
-    return imageDataUrl
-  }
-}
-
-const normalizeFoodPhotoInput = async (userId: string, imageValue: string) => {
+// The meal write never accepts inline image bytes. Only the separately requested, expiring preview can be attached.
+const normalizeFoodPhotoInput = (userId: string, imageValue: string) => {
   const trimmed = imageValue.trim()
   if (!trimmed) return ''
-  if (isDataUrl(trimmed)) {
-    const uploaded = await uploadFoodPhoto(userId, trimmed)
-    return isDataUrl(uploaded) ? '' : uploaded
-  }
-  const blobPath = extractScopedBlobPath(trimmed, FOOD_PHOTO_SCOPE)
-  if (blobPath) return blobPath
-  if (isRemoteUrl(trimmed)) return trimmed
-  return ''
+  const path = extractScopedBlobPath(trimmed, FOOD_PHOTO_SCOPE)
+  if (!path) return isRemoteUrl(trimmed) ? trimmed : ''
+  const info = path ? diaryPhotoInfo(path) : null
+  return info && info.owner === userId && info.expires > Date.now() ? path : ''
+}
+
+const withSignedFoodPhoto = <T extends { userId?: string; imageUrl?: any }>(log: T) => {
+  const raw = typeof log.imageUrl === 'string' ? log.imageUrl : ''
+  const path = normalizeFoodPhotoInput(log.userId || '', raw)
+  const info = path ? diaryPhotoInfo(path) : null
+  const imageUrl = info ? mapToSignedBlobUrl(path, FOOD_PHOTO_SCOPE, FOOD_PHOTO_URL_TTL_SECONDS) : path || null
+  return { ...log, imageUrl }
 }
 
 const stripNutritionFromServingSize = (raw: string) => {
@@ -875,7 +828,7 @@ export async function POST(request: NextRequest) {
     
     let storedImageUrl = typeof imageUrl === 'string' ? imageUrl.trim() : ''
     if (storedImageUrl) {
-      storedImageUrl = await normalizeFoodPhotoInput(user.id, storedImageUrl)
+      storedImageUrl = normalizeFoodPhotoInput(user.id, storedImageUrl)
     }
 
     const drinkLink = typeof safeNutrition?.__waterLogId === 'string' ? safeNutrition.__waterLogId.trim() : ''
@@ -1125,7 +1078,7 @@ export async function PUT(request: NextRequest) {
         ? existing.imageUrl
         : ''
     if (storedImageUrl) {
-      storedImageUrl = await normalizeFoodPhotoInput(user.id, storedImageUrl)
+      storedImageUrl = normalizeFoodPhotoInput(user.id, storedImageUrl)
     }
 
     const name = foodLogTitle(bodyName, description, existing.name || 'Food item')
