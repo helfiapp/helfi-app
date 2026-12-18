@@ -9,6 +9,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { del, head, getObjectStorageProviderName } from '@/lib/object-storage';
+import { reportPermissionText } from '@/lib/report-consent';
 import { processPDF } from '@/lib/pdf-processor';
 import { encryptFieldsBatch, verifyPasswordHash } from '@/lib/encryption';
 import { decryptBuffer } from '@/lib/file-encryption';
@@ -85,6 +86,11 @@ export async function POST(
 
     if (report.status === 'PROCESSING') {
       return NextResponse.json({ error: 'Report is already processing' }, { status: 409 });
+    }
+
+    if (!report.consentRecord || report.consentRecord.userId !== user.id ||
+        report.consentRecord.consentText !== reportPermissionText(report.isPasswordProtected)) {
+      return NextResponse.json({ error: 'Please start a new upload and confirm permission.' }, { status: 403 });
     }
 
     // Only password-protected PDFs require the decryption/password consent pair.
@@ -286,7 +292,7 @@ export async function POST(
         where: { id: reportId },
         data: {
           status: 'FAILED',
-          processingError: error instanceof Error ? error.message : 'Unknown error',
+          processingError: 'Unable to extract results. Check the file and try again.',
           processingCompletedAt: new Date(),
         },
       });
@@ -295,20 +301,16 @@ export async function POST(
         reportId,
         userId: user.id,
         eventType: AuditEventType.PDF_PROCESSING_FAILED,
-        eventDescription: `PDF processing failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        metadata: {
-          error: error instanceof Error ? error.message : 'Unknown error',
-        },
+        eventDescription: 'PDF processing failed',
       });
 
       throw error;
     }
-  } catch (error) {
-    console.error('❌ PDF processing error:', error);
+  } catch {
+    console.error('❌ PDF processing error.');
     return NextResponse.json(
       {
         error: 'Failed to process PDF',
-        details: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500 }
     );
