@@ -54,7 +54,15 @@ export default function Settings() {
   // Settings states with automatic saving
   const [darkMode, setDarkMode] = useState(false)
   const [profileVisibility, setProfileVisibility] = useState('private')
-  const [dataAnalytics, setDataAnalytics] = useState(true)
+  // Do not inherit the old default-on device flag or another account’s choice.
+  const analyticsKey = session?.user?.id ? 'helfi:optional-settings:v2:' + session.user.id : ''
+  const [analyticsOwner, setAnalyticsOwner] = useState('')
+  const dataAnalytics = Boolean(analyticsKey) && analyticsOwner === analyticsKey
+  useEffect(() => {
+    try {
+      setAnalyticsOwner(analyticsKey && localStorage.getItem(analyticsKey) === 'yes' ? analyticsKey : '')
+    } catch { setAnalyticsOwner('') }
+  }, [analyticsKey])
   const [hapticsEnabled, setHapticsEnabled] = useState(true)
   const [isIOS, setIsIOS] = useState(false)
   const [showInstallGuide, setShowInstallGuide] = useState(false)
@@ -78,12 +86,10 @@ export default function Settings() {
     try {
       const savedDarkMode = localStorage.getItem('darkMode')
       const savedProfileVisibility = localStorage.getItem('profileVisibility')
-      const savedDataAnalytics = localStorage.getItem('dataAnalytics')
       const savedHaptics = localStorage.getItem('hapticsEnabled')
 
       if (savedDarkMode !== null) setDarkMode(savedDarkMode === 'true')
       if (savedProfileVisibility) setProfileVisibility(savedProfileVisibility)
-      if (savedDataAnalytics !== null) setDataAnalytics(savedDataAnalytics === 'true')
       if (savedHaptics !== null) setHapticsEnabled(savedHaptics === 'true')
     } catch {
       // If storage is blocked/unavailable, keep defaults
@@ -187,43 +193,6 @@ export default function Settings() {
   }, [profileVisibility, localPrefsLoaded])
 
   // Auto-save data analytics with comprehensive tracking
-  useEffect(() => {
-    if (!localPrefsLoaded) return
-    localStorage.setItem('dataAnalytics', dataAnalytics.toString())
-    
-    // Track analytics events if user has opted in
-    if (dataAnalytics && session?.user?.email) {
-      const analyticsEvent = {
-        userId: session.user.email,
-        action: 'settings_page_interaction',
-        timestamp: new Date().toISOString(),
-        page: '/settings',
-        userAgent: navigator.userAgent,
-        viewport: {
-          width: window.innerWidth,
-          height: window.innerHeight
-        },
-        settings: {
-          darkMode,
-          profileVisibility,
-          dataAnalytics
-        },
-        deviceInfo: {
-          platform: navigator.platform,
-          language: navigator.language,
-          cookieEnabled: navigator.cookieEnabled
-        }
-      }
-      
-      // Send to analytics API
-      fetch('/api/analytics', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(analyticsEvent)
-      }).catch(err => console.log('📊 Analytics tracking error:', err))
-    }
-  }, [dataAnalytics, session, darkMode, profileVisibility, localPrefsLoaded])
-
   const handleWeeklyReportsToggle = async (enabled: boolean) => {
     setWeeklyReportsSaving(true)
     setWeeklyReportsError(null)
@@ -250,28 +219,16 @@ export default function Settings() {
     }
   }
 
-  // Track individual setting changes
-  const trackSettingChange = (settingName: string, newValue: any) => {
-    if (dataAnalytics && session?.user?.email) {
-      const changeEvent = {
-        userId: session.user.email,
-        action: `setting_changed_${settingName}`,
-        timestamp: new Date().toISOString(),
-        page: '/settings',
-        data: {
-          setting: settingName,
-          newValue,
-          previousValue: settingName === 'darkMode' ? !newValue :
-                        settingName === 'dataAnalytics' ? !newValue : 'unknown'
-        }
-      }
-      
-      fetch('/api/analytics', {
+  const trackSettingChange = (settingName: 'darkMode' | 'hapticsEnabled' | 'profileVisibility') => {
+    if (!dataAnalytics) return
+    try {
+      if (localStorage.getItem(analyticsKey) !== 'yes') return
+      void fetch('/api/analytics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(changeEvent)
-      }).catch(err => console.log('📊 Setting change tracking error:', err))
-    }
+        body: JSON.stringify({ action: 'setting_changed_' + settingName, optionalSettings: true }),
+      }).catch(() => {})
+    } catch { /* No analytics if storage is unavailable. */ }
   }
 
   // Profile data - prefer real photos; fall back to professional icon
@@ -385,7 +342,7 @@ export default function Settings() {
                     checked={darkMode}
                                           onChange={(e) => {
                         setDarkMode(e.target.checked)
-                        trackSettingChange('darkMode', e.target.checked)
+                        trackSettingChange('darkMode')
                       }}
                   />
                   <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-helfi-green/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-helfi-green"></div>
@@ -406,7 +363,7 @@ export default function Settings() {
                       checked={hapticsEnabled}
                       onChange={(e) => {
                         setHapticsEnabled(e.target.checked)
-                        trackSettingChange('hapticsEnabled', e.target.checked)
+                        trackSettingChange('hapticsEnabled')
                       }}
                     />
                     <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-helfi-green/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-helfi-green"></div>
@@ -681,7 +638,7 @@ export default function Settings() {
                   value={profileVisibility}
                   onChange={(e) => {
                     setProfileVisibility(e.target.value)
-                    trackSettingChange('profileVisibility', e.target.value)
+                    trackSettingChange('profileVisibility')
                   }}
                 >
                   <option value="private">Private</option>
@@ -693,17 +650,24 @@ export default function Settings() {
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-medium text-gray-900 dark:text-white">Data Analytics</h3>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Help us improve by sharing anonymous usage data</p>
+                  <p className="text-sm text-gray-600 dark:text-gray-400">Optional on this browser. Count changes to appearance, vibration and profile visibility without saving your email or selected values in the event. Essential security and service logs are separate.</p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input 
                     type="checkbox" 
                     aria-label="Data analytics"
                     className="sr-only peer" 
+                    disabled={!analyticsKey}
                     checked={dataAnalytics}
                     onChange={(e) => {
-                      setDataAnalytics(e.target.checked)
-                      trackSettingChange('dataAnalytics', e.target.checked)
+                      try {
+                        if (e.target.checked) localStorage.setItem(analyticsKey, 'yes')
+                        else localStorage.removeItem(analyticsKey)
+                        setAnalyticsOwner(e.target.checked ? analyticsKey : '')
+                      } catch {
+                        setAnalyticsOwner('')
+                        window.alert('Could not save this preference. Optional analytics are off for this visit.')
+                      }
                     }}
                   />
                   <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-helfi-green/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-helfi-green"></div>
