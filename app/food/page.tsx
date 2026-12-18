@@ -766,7 +766,7 @@ const getSweetenedWaterCalories = (label?: string | null) => {
 }
 
 const isInlineImageSrc = (src: string | null | undefined) =>
-  typeof src === 'string' && (src.startsWith('data:') || src.startsWith('blob:'))
+  typeof src === 'string' && (src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('/api/blob?'))
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -3314,6 +3314,9 @@ export default function FoodDiary() {
   const [showAnalysisExitConfirm, setShowAnalysisExitConfirm] = useState(false)
   const [pendingPhotoPicker, setPendingPhotoPicker] = useState(false)
   const [photoFile, setPhotoFile] = useState<File | null>(null)
+  const [photoForHistory, setPhotoForHistory] = useState<File | null>(null)
+  const savingDiaryPreview = useRef(false)
+  useEffect(() => { setPhotoForHistory(null) }, [photoFile])
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [aiDescription, setAiDescription] = useState('')
   const [showAiResult, setShowAiResult] = useState(false)
@@ -12312,6 +12315,29 @@ Please add nutritional information manually if needed.`);
 	      : analyzedTotal || null
 	    const finalNutrition = applyDrinkMetaToTotals(finalNutritionBase, drinkMeta)
 	    const finalTotal = applyDrinkMetaToTotals(finalTotalBase, drinkMeta)
+    let diaryPreview: string | null = null
+    if (method === 'photo' && photoFile && photoForHistory === photoFile && photoPreview && !manualMealBuildMode) {
+      if (savingDiaryPreview.current) return
+      savingDiaryPreview.current = true
+      setIsSavingEntry(true)
+      try {
+        const body = new FormData()
+        body.append('photo', photoFile, 'meal')
+        const response = await fetch('/api/blob', {
+          method: 'POST', headers: { 'X-Helfi-Diary-Photo': 'keep-seven-days' }, body,
+          signal: AbortSignal.timeout(15000),
+        })
+        if (!response.ok) throw Error('Photo unavailable')
+        const saved = await response.json()
+        if (typeof saved?.url !== 'string' || !saved.url.startsWith('/api/blob?')) throw Error('Photo unavailable')
+        diaryPreview = saved.url
+      } catch {
+        showQuickToast('The photo could not be saved. Saving your meal without it.')
+      } finally {
+        savingDiaryPreview.current = false
+        setIsSavingEntry(false)
+      }
+    }
 	    const newEntry = ensureEntryLoggedAt(
       applyEntryClientId(
         {
@@ -12323,7 +12349,7 @@ Please add nutritional information manually if needed.`);
           description: finalDescription,
           time: displayTime,
           method,
-          photo: method === 'photo' ? photoPreview : null,
+          photo: diaryPreview,
           nutrition: finalNutrition,
           items: finalItems, // Store structured items
           total: finalTotal, // Store total nutrition
@@ -12992,7 +13018,7 @@ Please add nutritional information manually if needed.`);
       localDate: editingEntry.localDate || selectedDate,
       createdAt: newCreatedAt,
       description: finalDescription,
-      photo: photoPreview || editingEntry.photo,
+      photo: editingEntry.photo || null,
       nutrition: mergedNutrition,
       items: updatedItems,
       total: mergedTotal || (editingEntry.total || null)
@@ -22902,9 +22928,17 @@ Please add nutritional information manually if needed.`);
                 className="w-full bg-transparent border-0 shadow-none rounded-none"
               >
                 {photoPreview && !editingEntry && (
-                  <p role="note" className="mx-4 my-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                    Photo nutrition is an estimate. Check the food and portion amounts before saving.
-                  </p>
+                  <div className="mx-4 my-3 rounded-lg bg-green-50 px-3 py-3 text-sm text-gray-900">
+                    <p role="note">Photo nutrition is an estimate. Check the food and portion amounts before saving.</p>
+                    {photoFile && !manualMealBuildMode && (
+                      <label className="mt-2 flex items-start gap-2">
+                        <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#267245]"
+                          checked={photoForHistory === photoFile} disabled={isSavingEntry}
+                          onChange={e => setPhotoForHistory(e.target.checked ? photoFile : null)} />
+                        <span>Keep a small encrypted photo with this meal for 7 days. Your nutrition record stays after the photo expires. Leave this off to save the meal only.</span>
+                      </label>
+                    )}
+                  </div>
                 )}
                 {editingEntry && (
                   <div className="flex items-center justify-end gap-3 px-4 pt-4">
