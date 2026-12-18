@@ -41,7 +41,7 @@ import OpenAI from 'openai';
 import { chatCompletionWithCost } from '@/lib/metered-openai';
 import { calculateFoodItemTotals } from '@/lib/food-item-totals';
 import { googleFoodPhotosEnabled, GOOGLE_FOOD_CONSENT } from '@/lib/google-food-availability';
-import { GoogleFoodSafetyError } from '@/lib/google-food-photo';
+import { GOOGLE_FOOD_MODEL, GoogleFoodSafetyError } from '@/lib/google-food-photo';
 import { readGoogleMeal } from '@/lib/google-meal-photo';
 import { FOOD_PHOTO_COMPLETION_TOKENS, buildFoodPhotoPrompt, isMealPhotoAnalysis, mapFoodNutritionChecks, prepareFoodPhotoCompletion, selectFoodAnalysisModel } from '@/lib/food-photo-model';
 import { capMaxTokensToBudget } from '@/lib/cost-meter';
@@ -2263,7 +2263,15 @@ async function advanceFoodJob(req: NextRequest, job: FoodJobRecord): Promise<Nex
     }
     return response
   } catch (error) {
-    if (error instanceof FoodJobPending) return NextResponse.json(foodJobPendingBody(job), { status: 202, headers: { 'Cache-Control': 'private, no-store' } })
+    if (error instanceof FoodJobPending) {
+      // Resume a ready checkpoint promptly. Keep normal polling for an active provider.
+      const stage = execution?.state.stages.at(-1)
+      const ready = execution?.job.status === 'prepared' || stage?.status === 'sol_backup' ||
+        (stage?.status === 'completed' && stage.result?.completion?.model === GOOGLE_FOOD_MODEL)
+      const pending = foodJobPendingBody(job)
+      if (ready) pending.retryAfterMs = 1000
+      return NextResponse.json(pending, { status: 202, headers: { 'Cache-Control': 'private, no-store' } })
+    }
     const code = error instanceof FoodJobError ? error.code : typeof (error as any)?.code === 'string' && /^food_background_[a-z_]+$/.test((error as any).code) ? (error as any).code : 'food_job_failed'
     const status = error instanceof FoodJobError ? error.status : Number((error as any)?.status) >= 400 && Number((error as any)?.status) < 600 ? Number((error as any)?.status) : 503
     if (execution) {
@@ -2372,7 +2380,7 @@ async function analyzeFood(req: NextRequest, foodJob?: FoodJobExecution) {
     };
 
     // Find user
-    const user = await findOrCreateUser({ subscription: true });
+    const user = foodJobUser ?? await findOrCreateUser({ subscription: true });
 
     if (user?.id && (!foodJob || foodJob.state.stages.length === 0)) {
       logServerCall({
@@ -2942,10 +2950,6 @@ CRITICAL REQUIREMENTS:
       (topUp: any) => topUp.expiresAt > now && (topUp.amountCents - topUp.usedCents) > 0
     );
 
-    // Check if user has free credits remaining
-    const hasFreeFoodCredits = await hasFreeCredits(currentUser.id, 'FOOD_ANALYSIS');
-    const hasFreeFoodReanalysisCredits = await hasFreeCredits(currentUser.id, 'FOOD_REANALYSIS');
-
     // Billing is now stable again – enforce credit checks for Food Analysis.
     // This controls wallet pre-checks and charges; free credits are consumed first.
     const BILLING_ENFORCED = true;
@@ -2955,7 +2959,7 @@ CRITICAL REQUIREMENTS:
     let allowViaFreeUse = false;
     if (!isPremium && !hasPurchasedCredits) {
       if (isReanalysis) {
-        if (hasFreeFoodReanalysisCredits) {
+        if (await hasFreeCredits(currentUser.id, 'FOOD_REANALYSIS')) {
           allowViaFreeUse = true;
         } else if (BILLING_ENFORCED) {
           return NextResponse.json(
@@ -2968,7 +2972,7 @@ CRITICAL REQUIREMENTS:
             { status: 402 }
           );
         }
-      } else if (hasFreeFoodCredits) {
+      } else if (await hasFreeCredits(currentUser.id, 'FOOD_ANALYSIS')) {
         // Has free credits - allow free use
         allowViaFreeUse = true;
       } else if (BILLING_ENFORCED) {
