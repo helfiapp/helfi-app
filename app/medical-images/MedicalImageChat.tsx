@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { formatChatContent } from '@/lib/chatFormatting'
@@ -954,6 +955,7 @@ export default function MedicalImageChat({ analysisResult }: MedicalImageChatPro
                   </span>
                 )}
               </div>
+              <MedicalNotice kind="chat" />
               <form
                 className="relative flex w-full flex-col rounded-2xl border border-gray-200 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.04)] transition-all focus-within:shadow-lg focus-within:border-gray-300"
                 onSubmit={handleSubmit}
