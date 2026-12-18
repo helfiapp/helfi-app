@@ -233,6 +233,10 @@ export default function AccountPage() {
             </div>
           </div>
 
+          <aside className="mb-5 rounded-lg bg-green-50 p-4 text-sm leading-6 text-green-950">
+            <strong>Updated 18 December 2026.</strong> Review the <Link href="/terms" className="underline">Terms of Use</Link> and <Link href="/privacy" className="underline">Privacy Policy</Link> for medical limits, consumer rights, AI choices and file retention. See our <Link href="/consumer-health-data" className="underline">Consumer Health Data Privacy Policy</Link> to request access or deletion.
+          </aside>
+
           {/* Auto-save Notice */}
           <div className="bg-green-50 border border-green-200 rounded-xl p-4 mb-6">
             <div className="flex items-center">
@@ -312,7 +316,7 @@ export default function AccountPage() {
               <div className="p-4 border border-red-200 rounded-lg bg-red-50">
                 <div className="mb-3">
                   <h4 className="font-medium text-red-900">Delete Account</h4>
-                  <p className="text-sm text-red-700">Permanently delete your account and all data</p>
+                  <p className="text-sm text-red-700">Delete your account and associated records</p>
                 </div>
                 <button
                   onClick={() => setShowDeleteConfirm(true)}
@@ -539,7 +543,7 @@ export default function AccountPage() {
             <h3 className="text-lg font-semibold text-red-900 mb-4">Delete Account</h3>
             <div className="mb-4">
               <p className="text-gray-600 mb-4">
-                ⚠️ This action is irreversible. All your data will be permanently deleted including:
+                ⚠️ This cannot be undone. Export your records and cancel store subscriptions separately. Some legal, billing and audit records may remain as explained in the Privacy Policy. Deletion covers the following records.
               </p>
               <ul className="text-gray-600 text-sm space-y-1 mb-4">
                 <li>• Profile information</li>
