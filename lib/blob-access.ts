@@ -37,3 +37,11 @@ export const mapToSignedBlobUrl = (
 }
 
 export { BLOB_SCOPE_PREFIXES, normalizeBlobPath }
+
+export const diaryLifetime = 7 * 24 * 60 * 60 * 1000
+const pattern = /^food-photos\/([A-Za-z0-9_-]+)\/diary-v1-(\d{13})-([a-f0-9-]{36})\.bin$/
+
+export function diaryPhotoInfo(path: string) {
+  const match = pattern.exec(path)
+  return match ? { owner: match[1], expires: Number(match[2]) + diaryLifetime } : null
+}

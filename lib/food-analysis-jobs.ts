@@ -326,7 +326,7 @@ export class FoodJobExecution {
     this.state.prepared = { result: { ...result, jobId: this.job.id }, freeUse, isReanalysis, events }
     const saved = await (prisma as any).foodAnalysisJob.updateMany({ where: {
       id: this.job.id, userId: this.job.userId, leaseOwner: this.leaseOwner, status: 'pending', expiresAt: { gt: new Date() }, leaseUntil: { gt: new Date() },
-    }, data: { status: 'prepared', encryptedState: encryptFoodJobState(this.state, this.job.userId, this.job.id) } })
+    }, data: { status: 'prepared', encryptedState: encryptFoodJobState({ stages: [], prepared: this.state.prepared }, this.job.userId, this.job.id) } })
     if (saved.count !== 1) throw new FoodJobPending()
     this.job.status = 'prepared'
   }

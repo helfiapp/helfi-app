@@ -5591,24 +5591,6 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
   const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const timingId = (time: string) => `photo-timing-${time.toLowerCase().replace(/\s+/g, '-')}`;
 
-  const uploadSupplementImage = async (file: File) => {
-    const formData = new FormData();
-    formData.append('image', file);
-    const response = await fetch('/api/upload-supplement-image', {
-      method: 'POST',
-      body: formData,
-    });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData?.error || 'Upload failed');
-    }
-    const data = await response.json().catch(() => ({}));
-    if (!data?.imageUrl) {
-      throw new Error('Upload failed');
-    }
-    return data.imageUrl as string;
-  };
-
   const toggleTiming = (time: string, isPhoto: boolean = false) => {
     const currentTiming = isPhoto ? photoTiming : timing;
     const setCurrentTiming = isPhoto ? setPhotoTiming : setTiming;
@@ -5730,8 +5712,8 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
 
       // Only analyze image if it's a new supplement or if new images are provided
       let supplementName = isEditing ? supplements[editingIndex].name : 'Unknown Supplement';
-      let frontUrl = existingImages.frontUrl;
-      let backUrl = existingImages.backUrl;
+      const frontUrl = frontImage ? null : existingImages.frontUrl;
+      const backUrl = backImage ? null : existingImages.backUrl;
       
       const frontForUpload = frontImage ? await compressImageFile(frontImage) : null;
       const backForUpload = backImage ? await compressImageFile(backImage) : null;
@@ -5765,29 +5747,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
         return;
       }
 
-      try {
-        if (frontForUpload && backForUpload) {
-          const [frontUploaded, backUploaded] = await Promise.all([
-            uploadSupplementImage(frontForUpload),
-            uploadSupplementImage(backForUpload),
-          ]);
-          frontUrl = frontUploaded;
-          backUrl = backUploaded;
-        } else {
-          if (frontForUpload) {
-            frontUrl = await uploadSupplementImage(frontForUpload);
-          }
-          if (backForUpload) {
-            backUrl = await uploadSupplementImage(backForUpload);
-          }
-        }
-      } catch (error) {
-        console.error('Error uploading supplement images:', error);
-        setUploadError(error instanceof Error ? error.message : 'Photo upload failed. Please try again.');
-        setIsUploadingImages(false);
-        return;
-      }
-
+      // Keep the extracted name and any existing saved links. Never upload a new label for history.
       const imageUrl = buildImageValue(frontUrl, backUrl);
       const supplementData = { 
         id: isEditing ? supplements[editingIndex].id : Date.now().toString(),
@@ -7000,24 +6960,6 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
     }
   };
 
-  const uploadMedicationImage = async (file: File) => {
-    const formData = new FormData();
-    formData.append('image', file);
-    const response = await fetch('/api/upload-medication-image', {
-      method: 'POST',
-      body: formData,
-    });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData?.error || 'Upload failed');
-    }
-    const data = await response.json().catch(() => ({}));
-    if (!data?.imageUrl) {
-      throw new Error('Upload failed');
-    }
-    return data.imageUrl as string;
-  };
-
   const addMedication = async () => {
     const currentDate = new Date().toISOString();
     const isEditing = editingIndex !== null;
@@ -7103,8 +7045,8 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
 
       // Only analyze image if it's a new medication or if new images are provided
       let medicationName = isEditing ? medications[editingIndex].name : 'Unknown Medication';
-      let frontUrl = existingImages.frontUrl;
-      let backUrl = existingImages.backUrl;
+      const frontUrl = frontImage ? null : existingImages.frontUrl;
+      const backUrl = backImage ? null : existingImages.backUrl;
 
       const frontForUpload = frontImage ? await compressImageFile(frontImage) : null;
       const backForUpload = backImage ? await compressImageFile(backImage) : null;
@@ -7138,29 +7080,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
         return;
       }
 
-      try {
-        if (frontForUpload && backForUpload) {
-          const [frontUploaded, backUploaded] = await Promise.all([
-            uploadMedicationImage(frontForUpload),
-            uploadMedicationImage(backForUpload),
-          ]);
-          frontUrl = frontUploaded;
-          backUrl = backUploaded;
-        } else {
-          if (frontForUpload) {
-            frontUrl = await uploadMedicationImage(frontForUpload);
-          }
-          if (backForUpload) {
-            backUrl = await uploadMedicationImage(backForUpload);
-          }
-        }
-      } catch (error) {
-        console.error('Error uploading medication images:', error);
-        setUploadError(error instanceof Error ? error.message : 'Photo upload failed. Please try again.');
-        setIsUploadingImages(false);
-        return;
-      }
-
+      // Keep the extracted name and any existing saved links. Never upload a new label for history.
       const imageUrl = buildImageValue(frontUrl, backUrl);
       const medicationData = { 
         id: isEditing ? medications[editingIndex].id : Date.now().toString(),

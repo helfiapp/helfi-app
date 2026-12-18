@@ -99,6 +99,9 @@ const addSuffix = (pathname: string) => {
 }
 
 export async function put(pathname: string, body: any, options: PutOptions) {
+  if (pathname.startsWith('food-photos/') && options.access !== 'private') {
+    throw new Error('Diary photos require the private preview flow')
+  }
   const provider = getObjectStorageProviderName()
   if (provider === 'vercel-blob') {
     if (options.access === 'private') throw new Error('Private storage unavailable')
