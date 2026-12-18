@@ -41,10 +41,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Enforce paid access: require either a premium plan or available credits.
-    // Soft-allow if wallet lookup fails to avoid blocking paid users.
     const cm = new CreditManager(requestUser.id)
     const wallet = await cm.getWalletStatus().catch(() => null)
-    const totalAvailable = wallet?.totalAvailableCents ?? 0
+    if (!wallet) return NextResponse.json({ error: 'wallet_unavailable' }, { status: 503 })
+    const totalAvailable = wallet.totalAvailableCents ?? 0
     const hasCredits = Number.isFinite(totalAvailable) && totalAvailable > 0
     const hasPlan = !!wallet?.plan
     if (!hasPlan && !hasCredits) {
@@ -52,8 +52,16 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // A purchase may start a first schedule, but it is not a user request
+  // to override a previous opt-out. Older web builds omit the source.
+  let checkout = body?.source === 'checkout'
+  const referrer = request.headers.get('referer')
+  if (referrer) {
+    try { checkout ||= /^\/billing(?:\/|$)/.test(new URL(referrer).pathname) } catch {}
+  }
   const state = await setWeeklyReportsEnabled(requestUser.id, enabled, {
     scheduleFrom: new Date(),
+    explicit: !checkout,
   })
 
   return NextResponse.json({

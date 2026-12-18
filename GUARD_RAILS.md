@@ -1,3 +1,9 @@
+## Health Intake and seven-day reports · HEL-582 · 18 December 2026
+
+Previous release a5340f7e. Preserve actual days, doses, timing and unknown values for both product lists. Never let an empty supplement list skip the medication save. Keep the real-goal and complete-profile checks, current AI permission, opt-outs and wallet enforcement. Reuse a review only for matching products, doses, times and schedules. Product directories identify names. They cannot certify safety. An unavailable or incomplete review cannot be saved as low risk.
+
+Weekly reports use GPT-6.3 Astra Medium with verified usage. Every supplied health topic and each listed product needs a review item. Keep known cautions even if the model omits them. Never bill a generic fallback. Commit a usable report and its charge together once. Repeated reads and delivery attempts cannot move a due week forward. Run scripts/hel582-{setup,interaction,report,weekly}-check.cjs (see weekly test header for test-only PostgreSQL). Use --public on the interaction check for live public name lookups. Step 8 must say Check needed without a matching complete review. Opening history must not trigger a new check. Run scripts/hel582-screen-check.cjs with its test-only dependencies. The weekly timer may only deliver existing, explicitly enabled schedules for eligible users and must never enroll users.
+
 ## Google meal-photo pilot · HEL-580 · 18 December 2026
 
 Previous live 0894dce7, 17 December 2026. Keep the paid credential in AWS Secrets Manager with read access limited to the Helfi server. No provider key in client code or build files. Require an explicit paid flag, one matching test account and per-upload consent. A missing trial account, missing secret or timeout must leave standard Sol available. Run scripts/google-food-photo-check.ts, scripts/ai-consent-check.ts and the diary tests before release.

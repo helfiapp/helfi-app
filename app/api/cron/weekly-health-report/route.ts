@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { backfillWeeklyReportState, listDueWeeklyReportUsers } from '@/lib/weekly-health-report'
+import { listDueWeeklyReportUsers } from '@/lib/weekly-health-report'
 import { publishWithQStash } from '@/lib/qstash'
 import { hasAiSharingConsent } from '@/lib/ai-consent'
 
@@ -9,9 +9,7 @@ export const runtime = 'nodejs'
 function isAuthorized(request: NextRequest) {
   const authHeader = request.headers.get('authorization') || ''
   const expected = process.env.SCHEDULER_SECRET || ''
-  const vercelCronHeader = request.headers.get('x-vercel-cron')
-  const isVercelCron = vercelCronHeader !== null
-  return isVercelCron || (expected && authHeader === `Bearer ${expected}`)
+  return !!expected && authHeader === `Bearer ${expected}`
 }
 
 function getBaseUrl() {
@@ -22,12 +20,16 @@ function getBaseUrl() {
   return base.replace(/\/+$/, '')
 }
 
+export async function GET(request: NextRequest) {
+  return POST(request)
+}
+
 export async function POST(request: NextRequest) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  await backfillWeeklyReportState(50)
+  // Delivery must never enroll an account. Only process an existing enabled schedule.
   const dueUsers = await listDueWeeklyReportUsers(20)
   if (dueUsers.length === 0) {
     return NextResponse.json({ processed: 0, scheduled: 0 })
@@ -69,5 +71,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ processed: dueUsers.length, scheduled: results.length, results })
+  const scheduled = results.filter(result => result.ok).length
+  const failed = results.some(result => !result.ok && result.reason !== 'ai_consent_required')
+  return NextResponse.json({ processed: dueUsers.length, scheduled }, { status: failed ? 503 : 200 })
 }

@@ -1,3 +1,6 @@
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth'
+import { getUserIdFromNativeAuth } from '@/lib/native-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { ensureMedicationCatalogSchema } from '@/lib/medication-catalog-db'
@@ -23,6 +26,9 @@ const isPlaceholderName = (value: string) => {
 
 export async function GET(request: NextRequest) {
   try {
+    const session = await getServerSession(authOptions)
+    const userId = session?.user?.id || await getUserIdFromNativeAuth(request)
+    if (!userId) return NextResponse.json({ results: [] }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
     const { searchParams } = new URL(request.url)
     const query = String(searchParams.get('q') || '').trim()
     if (query.length < 2) {
@@ -55,10 +61,10 @@ export async function GET(request: NextRequest) {
     }>>(
       `SELECT DISTINCT ON ("fullName") "fullName", "brand", "product", "updatedAt"
        FROM "MedicationCatalog"
-       WHERE ${tokenConditions}
+       WHERE "userId" = $${params.length + 1} AND (${tokenConditions})
        ORDER BY "fullName", "updatedAt" DESC
        LIMIT 60`,
-      ...params
+      ...params, userId
     )
 
     const scored = rows
@@ -84,8 +90,8 @@ export async function GET(request: NextRequest) {
     }))
 
     return NextResponse.json({ results }, { headers: { 'Cache-Control': 'no-store' } })
-  } catch (error) {
-    console.error('Medication catalog search failed:', error)
+  } catch {
+    console.error('Medication catalog search failed.')
     return NextResponse.json({ results: [] }, { headers: { 'Cache-Control': 'no-store' } })
   }
 }

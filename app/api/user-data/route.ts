@@ -6,6 +6,8 @@ import { prisma } from '@/lib/prisma'
 import { precomputeIssueSectionsForUser, precomputeQuickSectionsForUser } from '@/lib/insights/issue-engine'
 import { triggerBackgroundRegeneration } from '@/lib/insights/regeneration-service'
 import { CreditManager, CREDIT_COSTS } from '@/lib/credit-system'
+import { isHealthSetupComplete } from '@/lib/health-setup-completion'
+import { readHealthSetupRoutine, saveHealthSetupRoutine, StaleRoutineError, validIntakeList } from '@/lib/health-setup-routine'
 import { computeHydrationGoal } from '@/lib/hydration-goal'
 import { ensureFreeCreditColumns, NEW_USER_FREE_CREDITS } from '@/lib/free-credits'
 import { ensureSupplementCatalogSchema } from '@/lib/supplement-catalog-db'
@@ -1090,6 +1092,7 @@ export async function GET(request: NextRequest) {
       healthSetupUpdatedAt = null
     }
 
+    const routine = readHealthSetupRoutine(user.healthGoals)
     const onboardingData = {
       gender: user.gender?.toLowerCase() || '',
       weight: user.weight?.toString() || '',
@@ -1098,6 +1101,7 @@ export async function GET(request: NextRequest) {
       birthdate: profileInfoData.dateOfBirth || '',
       exerciseFrequency: exerciseData.exerciseFrequency || '',
       exerciseTypes: exerciseData.exerciseTypes || [],
+      exerciseDurations: routine.exerciseDurations,
       goals: selectedGoals.length
         ? selectedGoals
         : user.healthGoals.filter((goal: any) => !goal.name.startsWith('__')).map((goal: any) => goal.name),
@@ -1109,7 +1113,7 @@ export async function GET(request: NextRequest) {
         timing: supp.timing,
         dateAdded: supp.dateAdded || supp.createdAt || new Date().toISOString(),
         method: supp.method || 'manual',
-        scheduleInfo: supp.scheduleInfo || 'Daily',
+        scheduleInfo: routine.schedules[supp.id] || '',
         imageUrl: supp.imageUrl || null
       }))),
       medications: dedupeItems(user.medications.map((med: any) => ({
@@ -1118,7 +1122,7 @@ export async function GET(request: NextRequest) {
         timing: med.timing,
         dateAdded: med.dateAdded || med.createdAt || new Date().toISOString(),
         method: med.method || 'manual',
-        scheduleInfo: med.scheduleInfo || 'Daily',
+        scheduleInfo: routine.schedules[med.id] || '',
         imageUrl: med.imageUrl || null
       }))),
       profileImage: user.image || null,
@@ -1261,6 +1265,11 @@ export async function POST(request: NextRequest) {
         ? Math.round(incomingHealthSetupUpdatedAtRaw)
         : 0
     const hasIncomingHealthSetupStamp = incomingHealthSetupUpdatedAt > 0
+    for (const key of ['medications', 'supplements']) {
+      if (data[key] !== undefined && !validIntakeList(data[key])) {
+        return NextResponse.json({ error: 'Check the name, dose and timing for each medicine and supplement.' }, { status: 400 })
+      }
+    }
     const healthSetupKeys = new Set([
       'gender',
       'termsAccepted',
@@ -1298,6 +1307,7 @@ export async function POST(request: NextRequest) {
     const touchesProtectedProfileFields =
       data && typeof data === 'object' && Object.keys(data as any).some((key) => PROTECTED_PROFILE_TARGET_KEYS.has(key))
     let storedHealthSetupUpdatedAt = 0
+    let pendingSetupHash = ''
 
     // #region agent log
 	    try {
@@ -1368,11 +1378,29 @@ export async function POST(request: NextRequest) {
 	      }
 	    }
 
+    // Classify stale writes before checking for duplicate saves.
+    if (touchesHealthSetup) {
+      try {
+        const storedMeta = await prisma.healthGoal.findFirst({
+          where: { userId: user.id, name: '__HEALTH_SETUP_META__' },
+          orderBy: { updatedAt: 'desc' },
+        })
+        storedHealthSetupUpdatedAt = storedMeta?.category ? Number(JSON.parse(storedMeta.category)?.updatedAt) : 0
+      } catch (metaError) {
+        console.warn('Failed to read __HEALTH_SETUP_META__', metaError)
+      }
+    }
+
 	    if (touchesHealthSetup && !manualSync) {
 	      try {
 	        const writeGuard = createWriteGuard(prisma)
 	        const guardPayload = buildWriteGuardPayload(data)
-	        const payloadHash = hashPayload(guardPayload)
+        // Repeated unversioned empty defaults and old payloads still count toward
+        // loop protection, but must not suppress the next genuine edit.
+        const versionState = !hasIncomingHealthSetupStamp ? 'missing'
+          : incomingHealthSetupUpdatedAt < storedHealthSetupUpdatedAt ? 'stale' : 'current'
+        const payloadHash = hashPayload({ guardPayload, versionState })
+        pendingSetupHash = payloadHash
 	        const guardResult = await writeGuard.readGuard({
           ownerKey: user.id,
           scope: 'user-data:health-setup',
@@ -1425,18 +1453,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Health setup saves always win; we store a server-side timestamp for sync.
-    if (touchesHealthSetup) {
-      try {
-        const storedMeta = await prisma.healthGoal.findFirst({
-          where: { userId: user.id, name: '__HEALTH_SETUP_META__' },
-        })
-        storedHealthSetupUpdatedAt = storedMeta?.category ? Number(JSON.parse(storedMeta.category)?.updatedAt) : 0
-      } catch (metaError) {
-        console.warn('Failed to read __HEALTH_SETUP_META__', metaError)
-      }
-    }
-
     // PROTECTED: HEALTH_SETUP_STAMP_GUARD START
     // Guard rail: profile target writes must carry a fresh health-setup version stamp.
     if (touchesProtectedProfileFields && !manualSync && !hasIncomingHealthSetupStamp) {
@@ -1481,6 +1497,19 @@ export async function POST(request: NextRequest) {
       })
     }
     // PROTECTED: HEALTH_SETUP_STAMP_GUARD END
+
+    // A failed write must be retryable even when the user submits identical details.
+    const setupSaveFailed = async (stale = false) => {
+      if (pendingSetupHash) {
+        await prisma.$executeRaw`UPDATE WriteGuard SET lastSeenAt = to_timestamp(0)
+          WHERE userId = ${user.id} AND scope = 'user-data:health-setup' AND payloadHash = ${pendingSetupHash}`
+          .catch(() => {})
+      }
+      if (stale) {
+        return NextResponse.json({ error: 'Your health details changed. Please reload before saving.' }, { status: 409 })
+      }
+      return NextResponse.json({ error: 'Health setup could not be saved. Please try again.' }, { status: 500 })
+    }
 
     // Load existing profile info record for merging purposes (date of birth, etc.)
     let existingProfileInfoData: Record<string, any> | null = null
@@ -1571,7 +1600,8 @@ export async function POST(request: NextRequest) {
       const updateData: any = {}
       
       if (data.gender) {
-        updateData.gender = data.gender.toUpperCase() === 'MALE' ? 'MALE' : 'FEMALE'
+        const gender = String(data.gender).toUpperCase()
+        if (gender === 'MALE' || gender === 'FEMALE') updateData.gender = gender
       }
       if (data.termsAccepted === true) {
         updateData.termsAccepted = true
@@ -1615,7 +1645,7 @@ export async function POST(request: NextRequest) {
       }
     } catch (error) {
       console.error('❌ Error updating user basic data:', error)
-      // Continue with other updates even if this fails
+      if (touchesHealthSetup) return setupSaveFailed()
     }
     console.timeEnd('⏱️ Basic User Data Update')
 
@@ -1789,86 +1819,24 @@ export async function POST(request: NextRequest) {
       }
     } catch (error) {
       console.error('❌ Error updating health goals:', error)
-      // Continue with other updates
+      return setupSaveFailed()
     }
     console.timeEnd('⏱️ Health Goals Update')
 
-    // 3. Handle health situations data (Step 5) - store as special health goal
-    try {
-      if (data.healthSituations) {
-        // Remove existing health situations data
-        await prisma.healthGoal.deleteMany({
-          where: {
-            userId: user.id,
-            name: '__HEALTH_SITUATIONS_DATA__'
-          }
-        })
-        
-        // Store new health situations data
-        await prisma.healthGoal.create({
-          data: {
-            userId: user.id,
-            name: '__HEALTH_SITUATIONS_DATA__',
-            category: JSON.stringify(data.healthSituations),
-            currentRating: 0,
-          }
-        })
-        console.log('Stored health situations data successfully')
-      }
-    } catch (error) {
-      console.error('Error storing health situations data:', error)
-      // Continue with other updates
-    }
+    // Commit these safety constraints with the lists used for interaction checks.
+    const snapshots = new Map<string, unknown>()
+    if (data.healthSituations) snapshots.set('__HEALTH_SITUATIONS_DATA__', data.healthSituations)
+    if (data.bloodResults) snapshots.set('__BLOOD_RESULTS_DATA__', data.bloodResults)
 
-    // 3.1. Handle allergies + diabetes type (Step 2) - store as special health goal
-    try {
-      const hasIncomingAllergies = Array.isArray(data.allergies)
-      const hasIncomingDiabetes = typeof data.diabetesType === 'string'
-      if (hasIncomingAllergies || hasIncomingDiabetes) {
-        let existingAllergyPayload: { allergies: string[]; diabetesType?: string } = { allergies: [], diabetesType: '' }
-        try {
-          const existingAllergies = await prisma.healthGoal.findFirst({
-            where: { userId: user.id, name: '__ALLERGIES_DATA__' },
-          })
-          if (existingAllergies?.category) {
-            const parsed = JSON.parse(existingAllergies.category)
-            existingAllergyPayload = {
-              allergies: Array.isArray(parsed?.allergies) ? parsed.allergies : [],
-              diabetesType: typeof parsed?.diabetesType === 'string' ? parsed.diabetesType : '',
-            }
-          }
-        } catch (error) {
-          console.warn('⚠️ Failed to load existing allergy data:', error)
-        }
-
-        const normalizedAllergies = hasIncomingAllergies
-          ? (data.allergies as any[])
-              .filter((a) => typeof a === 'string')
-              .map((a) => (a as string).trim())
-              .filter((a) => a.length > 0)
-          : existingAllergyPayload.allergies || []
-
-        const payload = {
-          allergies: normalizedAllergies,
-          diabetesType: hasIncomingDiabetes ? data.diabetesType : existingAllergyPayload.diabetesType || '',
-        }
-
-        await prisma.healthGoal.deleteMany({
-          where: { userId: user.id, name: '__ALLERGIES_DATA__' },
-        })
-        await prisma.healthGoal.create({
-          data: {
-            userId: user.id,
-            name: '__ALLERGIES_DATA__',
-            category: JSON.stringify(payload),
-            currentRating: 0,
-          },
-        })
-        console.log('Stored allergy + diabetes data successfully')
-      }
-    } catch (error) {
-      console.error('Error storing allergy data:', error)
-      // Continue with other updates
+    // Merge partial allergy and diabetes edits under the same account lock.
+    if (Array.isArray(data.allergies) || typeof data.diabetesType === 'string') {
+      snapshots.set('__ALLERGIES_DATA__', {
+        ...(Array.isArray(data.allergies) ? {
+          allergies: data.allergies.filter((a: unknown) => typeof a === 'string')
+            .map((a: string) => a.trim()).filter(Boolean),
+        } : {}),
+        ...(typeof data.diabetesType === 'string' ? { diabetesType: data.diabetesType } : {}),
+      })
     }
 
     // 3.15. Handle diet preference (Step 2) - store as special health goal
@@ -1888,26 +1856,10 @@ export async function POST(request: NextRequest) {
           ? [raw.trim()]
           : []
 
-        // Clear if blank, otherwise upsert the preference.
-        await prisma.healthGoal.deleteMany({
-          where: { userId: user.id, name: '__DIET_PREFERENCE__' },
-        })
-
-        if (normalizedDietTypes.length > 0) {
-          await prisma.healthGoal.create({
-            data: {
-              userId: user.id,
-              name: '__DIET_PREFERENCE__',
-              category: JSON.stringify({ dietTypes: Array.from(new Set(normalizedDietTypes)).sort() }),
-              currentRating: 0,
-            },
-          })
-        }
-        console.log('Stored diet preference successfully')
+        snapshots.set('__DIET_PREFERENCE__', { dietTypes: Array.from(new Set(normalizedDietTypes)).sort() })
       }
-    } catch (error) {
-      console.error('Error storing diet preference:', error)
-      // Continue with other updates
+    } catch {
+      return setupSaveFailed()
     }
 
     // 3.2. Handle food diary health check settings
@@ -1939,22 +1891,10 @@ export async function POST(request: NextRequest) {
           },
         }
 
-        await prisma.healthGoal.deleteMany({
-          where: { userId: user.id, name: '__FOOD_HEALTH_CHECK_PREFS__' },
-        })
-        await prisma.healthGoal.create({
-          data: {
-            userId: user.id,
-            name: '__FOOD_HEALTH_CHECK_PREFS__',
-            category: JSON.stringify(normalized),
-            currentRating: 0,
-          },
-        })
-        console.log('Stored health check settings successfully')
+        snapshots.set('__FOOD_HEALTH_CHECK_PREFS__', normalized)
       }
-    } catch (error) {
-      console.error('Error storing health check settings:', error)
-      // Continue with other updates
+    } catch {
+      return setupSaveFailed()
     }
 
     // 3.25. Handle primary goal + intensity (Step 2) - store as special health goal
@@ -2109,156 +2049,51 @@ export async function POST(request: NextRequest) {
       }
     } catch (error) {
       console.error('Error storing primary goal data:', error)
-      // Continue with other updates
+      return setupSaveFailed()
     }
 
-    // 3.5. Handle blood results data (Step 7) - store as special health goal
+    // Empty lists clear a previously loaded, versioned form only. An omitted
+    // list or an unversioned empty default must never erase saved information.
+    const listUpdate = (items: any[]) => Array.isArray(items) && (items.length || hasIncomingHealthSetupStamp)
+      ? dedupeItems(items)
+      : undefined
+    const dedupedSupplements = listUpdate(data.supplements)
+    const dedupedMeds = listUpdate(data.medications)
+    if (dedupedSupplements) {
+      snapshots.set('__SUPPLEMENTS_BACKUP_DATA__', {
+        supplements: dedupedSupplements,
+        timestamp: new Date().toISOString(),
+      })
+    }
     try {
-      if (data.bloodResults) {
-        // Remove existing blood results data
-        await prisma.healthGoal.deleteMany({
-          where: {
-            userId: user.id,
-            name: '__BLOOD_RESULTS_DATA__'
-          }
-        })
-        
-        // Store new blood results data
-        await prisma.healthGoal.create({
-          data: {
-            userId: user.id,
-            name: '__BLOOD_RESULTS_DATA__',
-            category: JSON.stringify(data.bloodResults),
-            currentRating: 0,
-          }
-        })
-        console.log('Stored blood results data successfully')
-      }
+      await saveHealthSetupRoutine(prisma, user.id, {
+        supplements: dedupedSupplements,
+        medications: dedupedMeds,
+        exerciseDurations: data.exerciseDurations,
+        exerciseTypes: data.exerciseTypes,
+        snapshots,
+        version: incomingHealthSetupUpdatedAt,
+      })
     } catch (error) {
-      console.error('Error storing blood results data:', error)
-      // Continue with other updates
+      return setupSaveFailed(error instanceof StaleRoutineError)
     }
 
-    // 4. Handle supplements - optimized bulk replace (deleteMany + createMany)
-    console.time('⏱️ Supplements Update')
-    try {
-      console.log('🔍 SUPPLEMENT DEBUG - Raw data.supplements:', JSON.stringify(data.supplements, null, 2))
-      
-      if (data.supplements && Array.isArray(data.supplements)) {
-        console.log('💊 Processing', data.supplements.length, 'supplements for user:', user.id)
-        
-        // Validate supplement data before processing
-        const validSupplements = data.supplements.filter((supp: any) => {
-          const isValid = supp && supp.name && typeof supp.name === 'string' && supp.name.trim().length > 0
-          if (!isValid) {
-            console.warn('⚠️ Invalid supplement data:', supp)
-          }
-          return isValid
-        })
-        const dedupedSupplements = dedupeItems(validSupplements)
-        
-        console.log('✅ Valid supplements to process:', dedupedSupplements.length)
-        
-        if (dedupedSupplements.length === 0) {
-          console.log('⚠️ No valid supplements to save - all supplement data was invalid')
-          return NextResponse.json({ 
-            success: true, 
-            warning: 'No valid supplements to save',
-            debug: { originalSupplements: data.supplements }
-          })
-        }
-        
-        // Bulk replace for performance: delete all then insert all
-        await prisma.$transaction([
-          prisma.supplement.deleteMany({ where: { userId: user.id } }),
-          prisma.supplement.createMany({
-            data: dedupedSupplements.map((supp: any) => ({
-              userId: user.id,
-              name: supp.name,
-              dosage: supp.dosage || '',
-              timing: Array.isArray(supp.timing) ? supp.timing : [supp.timing || 'morning'],
-              imageUrl: supp.imageUrl || null
-            }))
-          })
-        ])
-        console.log('✅ Replaced supplements via bulk operation:', dedupedSupplements.length)
-
-        // Store photo-based supplements in the catalog for future search
-        try {
-          const catalogRows = buildSupplementCatalogRows(dedupedSupplements, user.id)
-          if (catalogRows.length > 0) {
-            await ensureSupplementCatalogSchema()
-            await prisma.supplementCatalog.createMany({
-              data: catalogRows,
-              skipDuplicates: true,
-            })
-            console.log('📚 Stored supplement catalog entries:', catalogRows.length)
-          }
-        } catch (catalogError) {
-          console.error('❌ Failed to store supplement catalog entries:', catalogError)
-        }
-        
-        // BACKUP: Also store supplements as JSON in health goals as failsafe
-        try {
-          await prisma.healthGoal.deleteMany({
-            where: {
-              userId: user.id,
-              name: '__SUPPLEMENTS_BACKUP_DATA__'
-            }
-          })
-          
-          await prisma.healthGoal.create({
-            data: {
-              userId: user.id,
-              name: '__SUPPLEMENTS_BACKUP_DATA__',
-              category: JSON.stringify({ supplements: dedupedSupplements, timestamp: new Date().toISOString() }),
-              currentRating: 0,
-            }
-          })
-          console.log('💾 Created supplements backup in health goals')
-        } catch (backupError) {
-          console.error('❌ Failed to create supplements backup:', backupError)
-        }
-        
-      } else {
-        console.log('ℹ️ No supplements to update - data.supplements is:', typeof data.supplements, data.supplements)
-      }
-    } catch (error) {
-      console.error('❌ Error updating supplements:', error)
-      console.error('❌ Error stack:', error instanceof Error ? error.stack : 'No stack available')
-      
-      // EMERGENCY BACKUP: If supplement save fails completely, store in health goals
+    if (dedupedSupplements?.length) {
+      // Store photo-based supplements in the catalog for future search
       try {
-        if (data.supplements && Array.isArray(data.supplements) && data.supplements.length > 0) {
-          console.log('🚨 EMERGENCY: Saving supplements to health goals as backup')
-          await prisma.healthGoal.deleteMany({
-            where: {
-              userId: user.id,
-              name: '__SUPPLEMENTS_EMERGENCY_BACKUP__'
-            }
+        const catalogRows = buildSupplementCatalogRows(dedupedSupplements, user.id)
+        if (catalogRows.length > 0) {
+          await ensureSupplementCatalogSchema()
+          await prisma.supplementCatalog.createMany({
+            data: catalogRows,
+            skipDuplicates: true,
           })
-          
-          await prisma.healthGoal.create({
-            data: {
-              userId: user.id,
-              name: '__SUPPLEMENTS_EMERGENCY_BACKUP__',
-              category: JSON.stringify({ 
-                supplements: data.supplements, 
-                timestamp: new Date().toISOString(),
-                error: error instanceof Error ? error.message : 'Unknown error'
-              }),
-              currentRating: 0,
-            }
-          })
-          console.log('🚨 EMERGENCY backup created successfully')
+          console.log('📚 Stored supplement catalog entries:', catalogRows.length)
         }
-      } catch (emergencyError) {
-        console.error('💥 CRITICAL: Emergency backup also failed:', emergencyError)
+      } catch (catalogError) {
+        console.error('❌ Failed to store supplement catalog entries:', catalogError)
       }
-      
-      // Continue with other updates
     }
-    console.timeEnd('⏱️ Supplements Update')
 
     // Save device interest if present (hidden goal record)
     try {
@@ -2275,62 +2110,33 @@ export async function POST(request: NextRequest) {
       console.log('Device interest save skipped:', e)
     }
 
-    // 5. Handle medications - optimized bulk replace (deleteMany + createMany)
-    console.time('⏱️ Medications Update')
-    try {
-      if (data.medications && Array.isArray(data.medications)) {
-        console.log('💉 Processing', data.medications.length, 'medications')
-        
-        // Bulk replace for performance: delete all then insert all
-        const validMeds = (data.medications || []).filter((m: any) => m && typeof m.name === 'string' && m.name.trim().length > 0)
-        const dedupedMeds = dedupeItems(validMeds)
-        await prisma.$transaction([
-          prisma.medication.deleteMany({ where: { userId: user.id } }),
-          prisma.medication.createMany({
-            data: dedupedMeds.map((med: any) => ({
-              userId: user.id,
-              name: med.name,
-              dosage: med.dosage || '',
-              timing: Array.isArray(med.timing) ? med.timing : [med.timing || 'morning'],
-              imageUrl: med.imageUrl || null
-            }))
-          })
-        ])
-        console.log('✅ Replaced medications via bulk operation:', dedupedMeds.length)
-
-        // Store medications in the catalog for future search (both photo and manual entries)
-        try {
-          await ensureMedicationCatalogSchema()
-          const catalogRows = buildMedicationCatalogRows(dedupedMeds, user.id)
-          if (catalogRows.length > 0) {
-            for (const row of catalogRows) {
-              await prisma.$executeRawUnsafe(`
-                INSERT INTO "MedicationCatalog" ("id", "userId", "brand", "product", "fullName", "dosage", "source", "createdAt", "updatedAt")
-                VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                ON CONFLICT ("userId", "fullName", "dosage", "source") DO NOTHING
-              `,
-                `med-cat-${user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-                row.userId || null,
-                row.brand || null,
-                row.product || null,
-                row.fullName,
-                row.dosage || '',
-                row.source
-              )
-            }
-            console.log('📚 Stored medication catalog entries:', catalogRows.length)
+    if (dedupedMeds?.length) {
+      // Store medications in the catalog for future search (both photo and manual entries)
+      try {
+        await ensureMedicationCatalogSchema()
+        const catalogRows = buildMedicationCatalogRows(dedupedMeds, user.id)
+        if (catalogRows.length > 0) {
+          for (const row of catalogRows) {
+            await prisma.$executeRawUnsafe(`
+              INSERT INTO "MedicationCatalog" ("id", "userId", "brand", "product", "fullName", "dosage", "source", "createdAt", "updatedAt")
+              VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              ON CONFLICT ("userId", "fullName", "dosage", "source") DO NOTHING
+            `,
+              `med-cat-${user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+              row.userId || null,
+              row.brand || null,
+              row.product || null,
+              row.fullName,
+              row.dosage || '',
+              row.source
+            )
           }
-        } catch (catalogError) {
-          console.error('❌ Failed to store medication catalog entries:', catalogError)
+          console.log('📚 Stored medication catalog entries:', catalogRows.length)
         }
-      } else {
-        console.log('ℹ️ No medications to update')
+      } catch (catalogError) {
+        console.error('❌ Failed to store medication catalog entries:', catalogError)
       }
-    } catch (error) {
-      console.error('❌ Error updating medications:', error)
-      // Continue with other updates
     }
-    console.timeEnd('⏱️ Medications Update')
 
     // 6. Handle today's foods data - store as special health goal
     try {
@@ -2740,8 +2546,12 @@ export async function POST(request: NextRequest) {
 
     if (user?.id) {
       // Determine whether this payload represents a complete onboarding submission
-      const isFullOnboarding = !!(data.gender && data.weight && data.height && 
-        (data.goals?.length || data.supplements?.length || data.medications?.length))
+      const isFullOnboarding = isHealthSetupComplete({
+        gender: ['male', 'female'].includes(String(data.gender).toLowerCase()),
+        weight: Number(data.weight) > 0,
+        height: Number(data.height) > 0,
+        goals: data.goals,
+      })
 
       const changedTypes: Array<
         'supplements' | 'medications' | 'food' | 'exercise' | 'health_goals' | 'health_situations' | 'profile' | 'blood_results'
@@ -2875,8 +2685,8 @@ export async function POST(request: NextRequest) {
     
     const shouldStoreHealthSetupMeta = touchesHealthSetup
     const metaUpdatedAt = Math.max(
-      Date.now(),
-      hasIncomingHealthSetupStamp ? incomingHealthSetupUpdatedAt : 0,
+      // A slow save must not invalidate an edit already queued behind it.
+      hasIncomingHealthSetupStamp ? incomingHealthSetupUpdatedAt : Date.now(),
       storedHealthSetupUpdatedAt || 0,
     )
     if (shouldStoreHealthSetupMeta) {

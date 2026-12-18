@@ -25,7 +25,7 @@ const envNumber = (key: string, fallback: number): number => {
 };
 
 const DEFAULT_PRICES: Record<string, ModelPrices> = {
-  // Astra 6.3 Standard, short context. Admin food comparison only.
+  // Astra 6.3 Standard, short context. Weekly reports and admin food comparison.
   // https://developers.openai.com/api/docs/pricing (17 December 2026)
   'gpt-6.3-astra': { inputCentsPer1k: 0.8, outputCentsPer1k: 4 },
   // GPT-6.1 Sol standard short-context pricing, verified 4 October 2026.
@@ -96,6 +96,7 @@ export type TokenUsage = {
   promptTokens: number;
   completionTokens: number;
   totalTokens?: number;
+  cachedPromptTokens?: number;
 };
 
 function normalizeModelKey(model: string): string {
@@ -138,7 +139,9 @@ export function openaiCostCentsForTokens(model: string, usage: TokenUsage): numb
 
 export function costCentsForTokens(model: string, usage: TokenUsage): number {
   const { inputCentsPer1k, outputCentsPer1k } = getModelPrices(model);
-  const inCost = (usage.promptTokens / 1000) * inputCentsPer1k;
+  const cached = normalizeModelKey(model) === 'gpt-6.3-astra' ? usage.cachedPromptTokens ?? 0 : 0
+  if (!Number.isSafeInteger(cached) || cached < 0 || cached > usage.promptTokens) throw new Error('Invalid cache usage')
+  const inCost = ((usage.promptTokens - cached) * inputCentsPer1k + cached * 0.04) / 1000
   const outCost = (usage.completionTokens / 1000) * outputCentsPer1k;
   const base = inCost + outCost;
   // Apply global markup and round up to avoid undercharging
