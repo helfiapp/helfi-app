@@ -11,7 +11,7 @@ export default function MedicationsSuggestedPage() {
   if (!suggestions.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        No additional medications are commonly recommended based on your current log. Keep collaborating with your clinician and update Helfi after any prescription changes.
+        There are no medication topics to discuss here. Ask your doctor about your treatment needs.
       </div>
     )
   }
@@ -24,20 +24,19 @@ export default function MedicationsSuggestedPage() {
           <p className="text-sm text-gray-700 mt-1 leading-relaxed">{item.reason}</p>
           {item.suggestion && (
             <p className="mt-3 text-sm text-helfi-green font-semibold">
-              Suggested protocol: {item.suggestion}
+              Ask your clinician whether this is appropriate for you. Never use Helfi to choose a dose.
             </p>
           )}
           <InsightMoreInfo
             bullets={buildDetailBullets({
               variant: 'suggested',
               reason: item.reason,
-              suggestion: item.suggestion ?? null,
             })}
           />
         </div>
       ))}
       <p className="text-xs text-gray-500 mt-4">
-        Discuss any new medication ideas with your clinician before starting, then update Helfi so the AI can monitor responses and interactions.
+        Ask your doctor or pharmacist before making any changes. Helfi cannot monitor your response.
       </p>
     </div>
   )
