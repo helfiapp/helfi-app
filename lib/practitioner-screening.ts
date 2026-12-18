@@ -105,8 +105,9 @@ IMPORTANT:
 - If the place match status is MISMATCH or NOT_FOUND, choose MANUAL_REVIEW.
 - If unsure, choose MANUAL_REVIEW.
 `
+  const { listingId, ...screeningDetails } = input
   const user = {
-    input,
+    input: screeningDetails,
     checks: [
       'Only extreme or illegal medical claims (guaranteed cures, miracle results, curing cancer, etc.)',
       'Missing or inconsistent contact details',
@@ -128,7 +129,7 @@ IMPORTANT:
         { role: 'user', content: JSON.stringify(user) },
       ],
     },
-    { feature: 'practitioner:screening', userLabel: input.listingId, endpoint: 'practitioner_screening' }
+    { feature: 'practitioner:screening', userLabel: listingId, endpoint: 'practitioner_screening' }
   )
 
   const text = (result as any)?.choices?.[0]?.message?.content || ''

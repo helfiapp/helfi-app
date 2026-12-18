@@ -20,7 +20,7 @@ type StorageProviderName = 'aws-s3' | 'vercel-blob' | 'none'
 type ObjectStorageRequestOptions = { abortSignal?: AbortSignal }
 
 type PutOptions = {
-  access: 'public'
+  access: 'public' | 'private'
   contentType?: string
   addRandomSuffix?: boolean
 }
@@ -75,14 +75,6 @@ const encodePath = (pathname: string) =>
     .map((part) => encodeURIComponent(part))
     .join('/')
 
-const publicPrefixes = [
-  'food-photos/',
-  'profile-images/',
-  'supplement-images/',
-  'medication-images/',
-]
-const isPublicPath = (pathname: string) => publicPrefixes.some((prefix) => pathname.startsWith(prefix))
-
 const publicS3Url = (pathname: string) =>
   `https://${awsBucket()}.s3.${awsRegion()}.amazonaws.com/${encodePath(pathname)}`
 
@@ -109,6 +101,7 @@ const addSuffix = (pathname: string) => {
 export async function put(pathname: string, body: any, options: PutOptions) {
   const provider = getObjectStorageProviderName()
   if (provider === 'vercel-blob') {
+    if (options.access === 'private') throw new Error('Private storage unavailable')
     return vercelPut(pathname, body, options as any)
   }
   if (provider !== 'aws-s3') throw new Error('Object storage is not configured.')
@@ -163,9 +156,7 @@ export async function head(pathnameOrUrl: string, options: ObjectStorageRequestO
     Key: pathname,
   }), { abortSignal: options.abortSignal }))
   options.abortSignal?.throwIfAborted()
-  const url = isPublicPath(pathname)
-    ? publicS3Url(pathname)
-    : await abortableStorageRequest(options.abortSignal, () => getSignedUrl(
+  const url = await abortableStorageRequest(options.abortSignal, () => getSignedUrl(
         client,
         new GetObjectCommand({ Bucket: awsBucket(), Key: pathname }),
         { expiresIn: 300 },
