@@ -33,7 +33,7 @@ function spokenResult(message: string, content: string | null) {
   let excerpt = cleanContent.length <= 1200 ? cleanContent : ''
   if (!excerpt)
   for (const sentence of sentences) { const clean = sentence.trim(); if (excerpt.length + clean.length + 1 > 1200) break; excerpt += `${excerpt ? ' ' : ''}${clean}` }
-  return `${message}${excerpt ? ` ${excerpt}` : ''} Please read the full result and its warnings. For medical concerns, speak with a qualified healthcare professional.`
+  return `${message} This is not medical advice. AI can miss serious problems. In an emergency, call local emergency services immediately.${excerpt ? ` ${excerpt}` : ''} Please read the full result and its warnings. For medical concerns, speak with a qualified healthcare professional.`
 }
 function analysis(value: any) {
   const raw = record(value), nullableText = (value: any, max: number) => value == null ? null : text(value, max, true) || null, result = { summary: nullableText(raw.summary, 20000), analysisText: nullableText(raw.analysisText, 100000), possibleCauses: raw.possibleCauses ?? [], redFlags: stringList(raw.redFlags ?? []), nextSteps: stringList(raw.nextSteps ?? []), disclaimer: text(raw.disclaimer, 10000) }
