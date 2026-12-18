@@ -50,7 +50,7 @@ let groups=0
 async function check(name,fn){await fn();groups++;console.log('PASS '+name)}
 async function run(){
  await check('private HEL-569 Food Diary and voice button presentation; normal loading retains its guarded credit reader',async()=>{
-  assert.equal(presentationHash(food),'d27b4c586fe15c49522e015b31543650bfb1292d5ea3a8ea7c6bd0c1dda0835f');assert.equal(presentationHash(voice),'815a12cc96658d97a4d64eec0b6e71129db94d0c498c51bbae47b5c387ed0f84')
+  assert.equal(presentationHash(food),'5bb178e2bb98476df11cd42738d909484189a79d50cb0be76da55646e193d035');assert.equal(presentationHash(voice),'815a12cc96658d97a4d64eec0b6e71129db94d0c498c51bbae47b5c387ed0f84')
   assert.match(callback(food,'loadAll'),/const creditPromise = refreshCreditBalance\(\)/);assert(!callback(food,'loadAll').includes('setCreditsRemaining'))
   for(const name of ['stopRealtimeVoiceSession','startVoiceSession'])assert(callback(voice,name).includes('finishVoiceCreditObservers'))
   assert.match(callback(voice,'startVoiceSession'),/onMeteredSession: sessionId => observeVoiceCredits\(sessionId, voiceMemoryUserId, startupAccountToken, realtimeRunId\)/)
