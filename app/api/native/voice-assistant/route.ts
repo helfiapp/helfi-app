@@ -5093,7 +5093,9 @@ async function buildGeneralHealthAnswer(
   )
   const text = cleanText(wrapped.completion.choices?.[0]?.message?.content || '', 1200)
   if (!text) throw new Error('Helfi could not answer that question')
-  return { text, costCents: wrapped.costCents, model: wrapped.completion.model || COMMAND_MODEL }
+  // Keep urgent instructions first. Never rely on a model to add the safety notice.
+  const notice = 'This is general information, not medical advice. Check with a clinician before acting.'
+  return { text: `${text} ${notice}`, costCents: wrapped.costCents, model: wrapped.completion.model || COMMAND_MODEL }
 }
 
 async function buildFoodCopyDraft(userId: string, localDate: string, meal: string) {
