@@ -870,7 +870,7 @@ async function enrichHealthIntakeDraftWithCatalogMatches(userId: string, draft: 
   const items = await Promise.all(
     draft.healthIntake.items.map(async (item) => ({
       ...item,
-      catalogMatch: item.catalogMatch || (await findHealthIntakeReviewMatch(item.type, item.name)),
+      catalogMatch: item.catalogMatch || (await findHealthIntakeReviewMatch(item.type, item.name, userId)),
     })),
   )
   return { ...draft, healthIntake: { items } }
