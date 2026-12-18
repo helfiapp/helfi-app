@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 
 import { API_BASE_URL } from '../config'
 import { useAppMode } from '../state/AppModeContext'
+import { MedicalNotice } from '../components/MedicalNotice'
 import { Screen } from '../ui/Screen'
 
 type SleepSummary = {
@@ -501,6 +502,8 @@ export function SleepCoachScreen() {
             </View>
           ) : null}
 
+          {!loading && !errorText ? <MedicalNotice topic="sleep" /> : null}
+
           {!loading && !errorText && tab === 'dashboard' ? (
             <>
               <View style={{ backgroundColor: '#13292D', borderRadius: 24, padding: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' }}>
@@ -618,18 +621,18 @@ export function SleepCoachScreen() {
           {!loading && !errorText && tab === 'coach' ? (
             <>
               <View>
-                <Text style={{ color: '#8FB1B8', fontWeight: '700', fontSize: 11, letterSpacing: 1 }}>CRITICAL HEALTH FLAGS</Text>
+                <Text style={{ color: '#8FB1B8', fontWeight: '700', fontSize: 11, letterSpacing: 1 }}>SLEEP PATTERNS TO REVIEW</Text>
                 <View style={{ marginTop: 8, gap: 10 }}>
                   {criticalAlerts.length ? (
                     criticalAlerts.map((alert, idx) => (
-                      <View key={`${alert.title}-${idx}`} style={{ backgroundColor: '#13292D', borderRadius: 14, borderWidth: 1, borderColor: alert.severity === 'high' ? '#EF4444' : '#F59E0B', padding: 12 }}>
-                        <Text style={{ color: '#F8FCFB', fontWeight: '700' }}>{alert.title}</Text>
+                      <View key={`${alert.title}-${idx}`} style={{ backgroundColor: '#13292D', borderRadius: 14, borderWidth: 1, borderColor: alert.severity === 'high' ? '#EF4444' : '#61B147', padding: 12 }}>
+                        <Text style={{ color: '#F8FCFB', fontWeight: '700' }}>{alert.severity === 'high' ? 'High priority · ' : 'Watch · '}{alert.title}</Text>
                         <Text style={{ color: '#9BB1B7', marginTop: 6, lineHeight: 20 }}>{alert.message}</Text>
                       </View>
                     ))
                   ) : (
                     <View style={{ backgroundColor: '#13292D', borderRadius: 14, borderWidth: 1, borderColor: 'rgba(13,223,242,0.2)', padding: 12 }}>
-                      <Text style={{ color: '#C6E5EA', fontWeight: '700' }}>No critical alerts right now.</Text>
+                      <Text style={{ color: '#C6E5EA', fontWeight: '700' }}>No patterns flagged in the available data. This does not rule out a health concern.</Text>
                     </View>
                   )}
                 </View>
@@ -657,7 +660,7 @@ export function SleepCoachScreen() {
                     <MaterialCommunityIcons name="brain" size={18} color="#102122" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#F8FCFB', fontWeight: '700', fontSize: 16 }}>AI Coach Insight</Text>
+                    <Text style={{ color: '#F8FCFB', fontWeight: '700', fontSize: 16 }}>Sleep routine suggestion</Text>
                     <Text style={{ color: '#9CB2B8', marginTop: 6, lineHeight: 20 }}>{aiCoachMessage(summary, alerts)}</Text>
                   </View>
                 </View>

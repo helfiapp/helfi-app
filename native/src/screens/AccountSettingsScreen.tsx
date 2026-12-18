@@ -424,7 +424,7 @@ export function AccountSettingsScreen() {
             <Text style={{ fontSize: 22, fontWeight: '700', color: theme.colors.text }}>Account Actions</Text>
             <View style={{ marginTop: 10, borderWidth: 1, borderColor: '#FECACA', backgroundColor: '#FEF2F2', borderRadius: 12, padding: 12 }}>
               <Text style={{ fontWeight: '600', color: '#991B1B', fontSize: 18 }}>Delete Account</Text>
-              <Text style={{ color: '#991B1B', marginTop: 4 }}>Permanently delete your account and all data</Text>
+              <Text style={{ color: '#991B1B', marginTop: 4 }}>Delete your account and associated records</Text>
               <HelfiButton label="Delete Account" onPress={() => setShowDeleteConfirm(true)} style={{ marginTop: 10 }} />
             </View>
           </View>
@@ -479,7 +479,7 @@ export function AccountSettingsScreen() {
           <View style={{ backgroundColor: theme.colors.card, borderRadius: 14, padding: 16 }}>
             <Text style={{ fontSize: 20, fontWeight: '700', color: '#991B1B' }}>Delete Account</Text>
             <Text style={{ marginTop: 10, color: theme.colors.muted }}>
-              This action is irreversible. All your data will be permanently deleted including:
+              This cannot be undone. Export your records and cancel store subscriptions separately. Some legal, billing and audit records may remain as explained in the Privacy Policy. Deletion covers the following records.
             </Text>
             <Text style={{ marginTop: 8, color: theme.colors.muted }}>• Profile information</Text>
             <Text style={{ color: theme.colors.muted }}>• Health data and goals</Text>

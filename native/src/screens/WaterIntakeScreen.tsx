@@ -808,6 +808,10 @@ export function WaterIntakeScreen() {
             {entries.length} {entries.length === 1 ? 'entry' : 'entries'} logged today
           </Text>
 
+          <Text style={{ marginTop: 8, color: theme.colors.muted, fontSize: 14, lineHeight: 20 }}>
+            Water goals are not medical advice. Follow any fluid limits your clinician has set.
+          </Text>
+
           {goalExerciseBonusMl > 0 && goalSource === 'auto' ? (
             <Text style={{ marginTop: 4, color: theme.colors.muted, fontSize: 12 }}>
               Activity bonus: +{formatMl(goalExerciseBonusMl)}
@@ -1179,7 +1183,7 @@ export function WaterIntakeScreen() {
             </View>
 
             <Text style={{ marginTop: 10, color: theme.colors.muted, fontSize: 12 }}>
-              Auto goal uses your profile and includes activity bonus from exercise.
+              The automatic goal estimates needs from your profile and exercise. It is not medical advice. Follow your clinician’s fluid limits.
             </Text>
 
             <Pressable onPress={() => void resetGoal()} style={[miniSecondaryButton, { marginTop: 10, alignSelf: 'flex-start' }]}>

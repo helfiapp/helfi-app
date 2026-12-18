@@ -291,11 +291,11 @@ export function LoginScreen() {
                   </Pressable>
 
                   <Text style={{ marginTop: 4, color: colors.muted, fontSize: 11, textAlign: 'center', lineHeight: 15 }}>
-                    By continuing, you agree to our{' '}
+                    Helfi does not provide medical advice. By continuing, you confirm you are 18 or older and agree to our{' '}
                     <Text onPress={openTerms} style={{ color: colors.primary, fontWeight: '600' }}>
-                      Terms of Service
+                      Terms of Use
                     </Text>{' '}
-                    and{' '}
+                    and acknowledge our{' '}
                     <Text onPress={openPrivacy} style={{ color: colors.primary, fontWeight: '600' }}>
                       Privacy Policy
                     </Text>

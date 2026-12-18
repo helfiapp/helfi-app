@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } 
 import { API_BASE_URL } from '../config'
 import { buildNativeAuthHeaders } from '../lib/nativeAuthHeaders'
 import { useAppMode } from '../state/AppModeContext'
+import { MedicalNotice } from '../components/MedicalNotice'
 import { Screen } from '../ui/Screen'
 import { theme } from '../ui/theme'
 
@@ -119,7 +120,6 @@ export function InsightIssueScreen({ route }: { route: { params: { issue: any } 
       >
         <View>
           <Text style={{ color: theme.colors.text, fontSize: theme.fontSize.pageTitle, fontWeight: '700' }}>{issue.name || 'Insight'}</Text>
-          <Text style={{ color: theme.colors.muted, marginTop: 5 }}>Insights update automatically as your health data changes.</Text>
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
@@ -138,6 +138,7 @@ export function InsightIssueScreen({ route }: { route: { params: { issue: any } 
         </ScrollView>
 
         <View style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.lg, backgroundColor: theme.colors.card, padding: 15 }}>
+          <MedicalNotice topic={section} />
           {loading && !sectionData ? <ActivityIndicator color={theme.colors.primary} /> : null}
           {error ? <Text style={{ color: theme.colors.danger }}>{error}</Text> : null}
           {!loading && !error ? <ValueBlock value={section === 'overview' ? overview : sectionData} /> : null}

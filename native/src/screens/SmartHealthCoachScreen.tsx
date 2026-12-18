@@ -7,6 +7,7 @@ import { API_BASE_URL } from '../config'
 import { createVoiceActionReadGuard, matchesVoiceActionReadRefresh } from '../voice/voiceActionReadRefresh'
 import { buildNativeAuthHeaders } from '../lib/nativeAuthHeaders'
 import { useAppMode } from '../state/AppModeContext'
+import { MedicalNotice } from '../components/MedicalNotice'
 import { Screen } from '../ui/Screen'
 import { theme } from '../ui/theme'
 import { useVoiceAssistant } from '../voice/VoiceAssistant'
@@ -879,6 +880,7 @@ export function SmartHealthCoachScreen({ route }: { route: any; navigation: any 
           </View>
 
           <View style={{ padding: 16 }}>
+            <MedicalNotice topic="coach" />
             {activeTab === 'today' ? (
               <>
                 <Text style={{ fontSize: 22, fontWeight: '700', color: theme.colors.text, lineHeight: 28 }}>
@@ -934,13 +936,13 @@ export function SmartHealthCoachScreen({ route }: { route: any; navigation: any 
                             style={{
                               borderRadius: 8,
                               borderWidth: 1,
-                              borderColor: '#FCD38D',
-                              backgroundColor: '#FFFBEB',
+                              borderColor: '#CBE6D3',
+                              backgroundColor: '#EDF8F0',
                               paddingHorizontal: 10,
                               paddingVertical: 8,
                             }}
                           >
-                            <Text style={{ color: '#92400E', fontSize: 12, lineHeight: 18 }}>
+                            <Text style={{ color: '#183929', fontSize: 12, lineHeight: 18 }}>
                               <Text style={{ fontWeight: '700' }}>Safety note: </Text>
                               {tip.safetyNote}
                             </Text>
@@ -1161,6 +1163,7 @@ export function SmartHealthCoachScreen({ route }: { route: any; navigation: any 
                                 gap: 10,
                               }}
                             >
+                              <MedicalNotice topic="coach" />
                               <View>{renderTipBody(tip)}</View>
 
                               {tip.safetyNote && tip.safetyNote.trim().length > 0 ? (
@@ -1168,13 +1171,13 @@ export function SmartHealthCoachScreen({ route }: { route: any; navigation: any 
                                   style={{
                                     borderRadius: 8,
                                     borderWidth: 1,
-                                    borderColor: '#FCD38D',
-                                    backgroundColor: '#FFFBEB',
+                                    borderColor: '#CBE6D3',
+                                    backgroundColor: '#EDF8F0',
                                     paddingHorizontal: 10,
                                     paddingVertical: 8,
                                   }}
                                 >
-                                  <Text style={{ color: '#92400E', fontSize: 12, lineHeight: 18 }}>
+                                  <Text style={{ color: '#183929', fontSize: 12, lineHeight: 18 }}>
                                     <Text style={{ fontWeight: '700' }}>Safety note: </Text>
                                     {tip.safetyNote}
                                   </Text>
@@ -1417,7 +1420,7 @@ export function SmartHealthCoachScreen({ route }: { route: any; navigation: any 
 
             <View style={{ gap: 4 }}>
               <Text style={{ color: theme.colors.muted }}>
-                Get proactive health guidance based on your daily logs and habits.
+                Tips are general information only. They cannot replace medical advice or emergency care.
               </Text>
               <Text style={{ color: theme.colors.muted }}>10 credits per alert.</Text>
               <Text style={{ color: theme.colors.muted }}>Up to 50 credits per day.</Text>
