@@ -11,7 +11,7 @@ export default function MedicationsWorkingPage() {
   if (!items.length) {
     return (
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-sm text-gray-700">
-        You're currently not taking any medications that clearly support this issue. Please review the “Suggested Medications” tab with your clinician before making changes.
+        No medication notes are available for this issue. Only your prescriber can assess whether your treatment is working.
       </div>
     )
   }
@@ -24,11 +24,11 @@ export default function MedicationsWorkingPage() {
           <p className="text-sm text-emerald-800 mt-1 leading-relaxed">{medication.reason}</p>
           <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-gray-700">
             <div>
-              <dt className="text-xs uppercase text-gray-500 tracking-wide">Dose</dt>
+              <dt className="text-xs uppercase text-gray-500 tracking-wide">Logged dose</dt>
               <dd>{medication.dosage || 'Not logged yet'}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase text-gray-500 tracking-wide">Timing</dt>
+              <dt className="text-xs uppercase text-gray-500 tracking-wide">Logged timing</dt>
               <dd>
                 {Array.isArray(medication.timing) && medication.timing.length
                   ? medication.timing.join(', ')
