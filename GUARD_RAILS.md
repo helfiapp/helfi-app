@@ -1,3 +1,7 @@
+## Google meal-photo pilot · HEL-580 · 18 December 2026
+
+Previous live 0894dce7, 17 December 2026. Keep the paid credential in AWS Secrets Manager with read access limited to the Helfi server. No provider key in client code or build files. Require an explicit paid flag, one matching test account and per-upload consent. A missing trial account, missing secret or timeout must leave standard Sol available. Run scripts/google-food-photo-check.ts, scripts/ai-consent-check.ts and the diary tests before release.
+
 ## Food photo totals and optional Google Gemini · HEL-579 · 17 December 2026
 
 Previous live baseline 82c1a707 (17 December 2026). Sum validated meal cards once inside Helfi before charging. Keep label serving rules separate. Never charge again for backup or for resuming a photo. Keep the independent missing-component checks.
