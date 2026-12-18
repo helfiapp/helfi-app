@@ -1,11 +1,72 @@
 import 'server-only'
 
-// Enabling this flag attests to a paid, eligible deployment. Possession of a
-// key (including a free AI Studio key) alone must never enable photo sharing.
-export function googleFoodPhotosEnabled(userId: string): boolean {
-  const pilot = process.env.HELFI_GOOGLE_FOOD_USER_ID?.trim()
-  return Boolean(userId && process.env.HELFI_GOOGLE_FOOD_MODE === 'paid' &&
-    process.env.HELFI_GOOGLE_FOOD_KEY?.trim() && (!pilot || pilot === userId))
+type Trial = { apiKey: string; userId: string }
+let cached: { expires: number; result: Promise<Trial | null> } | undefined
+
+// Both sources require a paid project and one named account. Never widen a
+// missing or malformed configuration into a rollout to all signed-in users.
+function trial(value: unknown): Trial | null {
+  if (!value || typeof value !== 'object') return null
+  const { mode, apiKey, userId } = value as Record<string, unknown>
+  if (mode !== 'paid' || typeof apiKey !== 'string' || !apiKey.trim() ||
+      typeof userId !== 'string' || !userId.trim()) return null
+  return { apiKey: apiKey.trim(), userId: userId.trim() }
+}
+
+async function readTrial(signal: AbortSignal): Promise<Trial | null> {
+  const { SecretsManagerClient, GetSecretValueCommand } = await import('@aws-sdk/client-secrets-manager')
+  if (signal.aborted) return null
+  const client = new SecretsManagerClient({ region: 'ap-southeast-2', maxAttempts: 1 })
+  try {
+    const response = await client.send(new GetSecretValueCommand({
+      SecretId: 'helfi/food/gemini-trial-v1',
+    }), { abortSignal: signal })
+    return response.SecretString ? trial(JSON.parse(response.SecretString)) : null
+  } finally {
+    client.destroy()
+  }
+}
+
+async function loadTrial(): Promise<Trial | null> {
+  // Also bound credential resolution, which may outlast an HTTP abort.
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>(resolve => {
+    timer = setTimeout(() => { controller.abort(); resolve(null) }, 1100)
+  })
+  try {
+    return await Promise.race([readTrial(controller.signal), timeout])
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function getGoogleFoodKey(userId: string): Promise<string | null> {
+  if (!userId) return null
+  const mode = process.env.HELFI_GOOGLE_FOOD_MODE
+  const apiKey = process.env.HELFI_GOOGLE_FOOD_KEY
+  const pilot = process.env.HELFI_GOOGLE_FOOD_USER_ID
+  // Explicit off or partial environment settings must never fall through to AWS.
+  if (mode !== undefined || apiKey !== undefined || pilot !== undefined) {
+    const configured = trial({ mode, apiKey, userId: pilot })
+    return configured?.userId === userId ? configured.apiKey : null
+  }
+  if (process.env.NODE_ENV !== 'production') return null
+  const now = Date.now()
+  if (!cached || cached.expires <= now) {
+    // Share one lookup including a missing result. Never persist or log it.
+    const expires = now + 60_000
+    cached = { expires, result: loadTrial() }
+    setTimeout(() => { if (cached?.expires === expires) cached = undefined }, 60_000).unref()
+  }
+  const configured = await cached.result
+  return configured?.userId === userId ? configured.apiKey : null
+}
+
+export async function googleFoodPhotosEnabled(userId: string): Promise<boolean> {
+  return Boolean(await getGoogleFoodKey(userId))
 }
 
 export const GOOGLE_FOOD_CONSENT = '2026-12-17'

@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(request: NextRequest) {
   const userId = await getAiConsentRequestUserId(request)
   if (!userId) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 })
-  return NextResponse.json({ granted: await hasAiSharingConsent(userId), googleFoodPhotos: googleFoodPhotosEnabled(userId), version: AI_SHARING_CONSENT_VERSION }, { headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json({ granted: await hasAiSharingConsent(userId), googleFoodPhotos: await googleFoodPhotosEnabled(userId), version: AI_SHARING_CONSENT_VERSION }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
 export async function POST(request: NextRequest) {

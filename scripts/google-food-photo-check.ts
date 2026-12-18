@@ -7,16 +7,101 @@ import { calculateFoodItemTotals } from '../lib/food-item-totals'
 
 // Test with a synthetic image and a local transport only. The sandbox has no
 // credentials, process environment, network or external storage.
-function load(path:string, env:any, mocks:Record<string,any>, transport:any) {
+function load(path:string, env:any, mocks:Record<string,any>, transport:any, globals:Record<string,any>={}) {
   const src = ts.transpileModule(fs.readFileSync(path,'utf8'), {compilerOptions:{
     target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS, esModuleInterop:true
   }}).outputText
-  const box:any = {exports:{}, process:{env}, Buffer, Date, AbortSignal, fetch:transport, require:(name:string)=>{
+  const box:any = {exports:{}, process:{env}, Buffer, Date, AbortSignal, AbortController, setTimeout, clearTimeout, ...globals, fetch:transport, require:(name:string)=>{
     if (!(name in mocks)) throw Error('Unexpected module '+name)
     return mocks[name]
   }}
   vm.runInNewContext(src,box)
   return box.exports
+}
+
+async function checkTrial(mocks:Record<string,any>, transport:any, args:any, sent:()=>number, header:()=>string){
+  const env:Record<string,string> = {}
+  const config = {apiKey:'synthetic-trial', mode:'paid', userId:'pilot'}
+  let secret = JSON.stringify(config)
+  let now = 0, reads = 0, timeoutMs = 0
+  let expire!: () => void
+  let lastSignal!: AbortSignal
+  let options:any, input:any
+  const sdk = {
+    GetSecretValueCommand: class { constructor(readonly input:any) {} },
+    SecretsManagerClient: class {
+      constructor(settings:any) { options = settings }
+      async send(command:any, request:any){
+        reads++
+        input = command.input
+        lastSignal = request.abortSignal
+        if (secret === 'unavailable') throw new Error('synthetic failure')
+        if (secret === 'pending') { expire(); return new Promise(() => {}) }
+        return {SecretString:secret}
+      }
+      destroy(){}
+    },
+  }
+  const adapters = {...mocks, '@aws-sdk/client-secrets-manager':sdk}
+  const availability = load('lib/google-food-availability.ts',env,adapters,transport,{
+    Date:{now:()=>now}, clearTimeout:()=>{},
+    setTimeout:(callback:()=>void,ms:number)=>{
+      if (ms !== 60_000) { timeoutMs=ms; expire=callback }
+      return {unref(){}}
+    },
+  })
+  const photos = load('lib/google-food-photo.ts',env,{...adapters,'./google-food-availability':availability},transport)
+  const upload = (overrides:any={})=>photos.tryGoogleFoodPhoto({...args,scope:'meal',instruction:'read food',json:true,...overrides})
+  const enabled = availability.googleFoodPhotosEnabled
+  assert.equal(await enabled('pilot'),false)
+  env.NODE_ENV='production'
+  env.HELFI_GOOGLE_FOOD_MODE='off'
+  assert.equal(await enabled('pilot'),false)
+  env.HELFI_GOOGLE_FOOD_MODE='paid'
+  env.HELFI_GOOGLE_FOOD_KEY='synthetic-env'
+  assert.equal(await enabled('pilot'),false,'no trial ID cannot enable every account')
+  env.HELFI_GOOGLE_FOOD_USER_ID='pilot'
+  assert.equal(await enabled('pilot'),true)
+  assert.equal(await enabled('other'),false)
+  delete env.HELFI_GOOGLE_FOOD_MODE
+  delete env.HELFI_GOOGLE_FOOD_KEY
+  delete env.HELFI_GOOGLE_FOOD_USER_ID
+  assert.equal(await upload({consent:undefined}),null)
+  assert.equal(await enabled(''),false)
+  assert.equal(reads,0)
+  assert.deepEqual(await Promise.all([enabled('pilot'),enabled('other')]),[true,false])
+  assert.equal(reads,1)
+  assert.equal(timeoutMs,1100)
+  assert.equal(options.region,'ap-southeast-2')
+  assert.equal(options.maxAttempts,1)
+  assert.ok(!('credentials' in options))
+  assert.equal(input.SecretId,'helfi/food/gemini-trial-v1')
+  assert.equal(await upload({userId:'other'}),null)
+  assert.equal(sent(),0)
+  assert.ok(await upload())
+  assert.equal(header(),config.apiKey)
+  assert.equal(sent(),1)
+  now=59_999
+  assert.equal(await enabled('pilot'),true)
+  assert.equal(reads,1)
+  now=60_000
+  secret=JSON.stringify({...config,userId:'other'})
+  assert.equal(await enabled('pilot'),false)
+  assert.equal(await enabled('other'),true)
+  assert.equal(reads,2)
+  for (const invalid of ['', '{', 'null', JSON.stringify({...config,userId:''}),
+      JSON.stringify({...config,mode:'free'}), JSON.stringify({...config,apiKey:42}),
+      JSON.stringify({...config,apiKey:' '}), 'unavailable', 'pending']) {
+    now+=60_000
+    secret=invalid
+    const before:number=reads
+    assert.equal(await upload(),null)
+    assert.equal(await enabled('pilot'),false)
+    assert.equal(reads,before+1,'one attempt per cache interval')
+    if (invalid==='pending') assert.equal(lastSignal.aborted,true)
+  }
+  assert.equal(sent(),1,'no Google upload or retry for unavailable trial')
+  console.log('PASS production trial lookup, exact account, cache expiry, opt-out, invalid configuration and timeout')
 }
 
 async function main(){
@@ -83,6 +168,9 @@ async function main(){
     assert.equal(await m.readGoogleMeal(args),null)
   }
   assert.equal(failed,5)
+  reply=good
+  requests=0
+  await checkTrial(mocks,transport,args,()=>requests,()=>last.opts.headers['x-goog-api-key'])
   console.log('PASS Google photo decisions, no free-mode sends, withdrawal, safety, low mode, metadata removal, usage, totals and fallback eligibility')
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
