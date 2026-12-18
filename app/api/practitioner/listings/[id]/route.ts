@@ -1,3 +1,4 @@
+import { practitionerReceipt } from '@/lib/practitioner-agreement'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -41,6 +42,12 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
   }
 
   const body = await request.json().catch(() => ({}))
+  const receipt = practitionerReceipt(body?.agreement, 'edit', session.user.id, listing.id)
+  if (!receipt) {
+    return NextResponse.json({ error: 'Please review and accept the current practitioner terms.' }, { status: 400 })
+  }
+  await prisma.consentRecord.create({ data: receipt })
+
   const businessRegistrationNumber = body?.businessRegistrationNumber
     ? String(body.businessRegistrationNumber).trim()
     : listing.businessRegistrationNumber || ''
