@@ -1,5 +1,6 @@
 'use client'
 
+import { termsVersion } from '@/lib/terms-version'
 import { getProviders, signIn, signOut, useSession } from 'next-auth/react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -150,6 +151,7 @@ export default function SignIn() {
   const [loading, setLoading] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [acceptTerms, setAcceptTerms] = useState(false)
   const [isSignUp, setIsSignUp] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -434,6 +436,7 @@ export default function SignIn() {
   }, [])
 
   const handleGoogleAuth = async () => {
+    if (isSignUp && !acceptTerms) return
     setLoading(true)
     // Check for plan parameter to preserve it through OAuth flow
     const searchParams = new URLSearchParams(window.location.search)
@@ -471,7 +474,7 @@ export default function SignIn() {
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!email || !password) return
+    if (!email || !password || (isSignUp && !acceptTerms)) return
 
     const normalizedEmail = email.trim().toLowerCase()
     
@@ -483,7 +486,7 @@ export default function SignIn() {
     if (isSignUp) {
       // Handle signup via direct API (no NextAuth flash)
       try {
-        const signupPayload: Record<string, string> = { email, password }
+        const signupPayload: Record<string, string | boolean> = { email, password, termsVersion, termsAccepted: acceptTerms }
         if (authContext === 'practitioner') {
           signupPayload.accountType = 'practitioner'
         }
@@ -841,10 +844,21 @@ export default function SignIn() {
           </div>
 
           <div className="space-y-4">
+            <div className="text-sm leading-5 text-gray-700">
+              {isSignUp ? (
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[#267245]" checked={acceptTerms} onChange={e => setAcceptTerms(e.target.checked)} />
+                  <span>I am 18 or older and agree to the <a href="/terms" target="_blank" rel="noopener" className="text-[#267245] underline">Terms of Use</a> (18 December 2026), including the medical disclaimer. Helfi cannot diagnose or provide emergency care.</span>
+                </label>
+              ) : (
+                <p>By continuing, you confirm you are 18 or older and agree to the <a href="/terms" target="_blank" rel="noopener" className="text-[#267245] underline">Terms of Use</a>. Helfi does not provide medical advice.</p>
+              )}
+              <p className="mt-2">See how we handle your details in our <a href="/privacy" target="_blank" rel="noopener" className="text-[#267245] underline">Privacy Policy</a> and <a href="/consumer-health-data" target="_blank" rel="noopener" className="text-[#267245] underline">Consumer Health Data Privacy Policy</a>. AI sharing is optional.</p>
+            </div>
             {/* Google Sign In - PRESERVED UNTOUCHED */}
             <button
               onClick={handleGoogleAuth}
-              disabled={loading}
+              disabled={loading || (isSignUp && !acceptTerms)}
               className="w-full flex items-center justify-center gap-3 bg-white border border-gray-300 text-gray-700 px-4 py-3 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
             >
               <svg className="w-5 h-5" viewBox="0 0 24 24">
@@ -991,7 +1005,7 @@ export default function SignIn() {
 
               <button
                 type="submit"
-                disabled={loading || !email || !password}
+                disabled={loading || !email || !password || (isSignUp && !acceptTerms)}
                 className="w-full bg-helfi-green text-white px-4 py-3 rounded-lg hover:bg-helfi-green-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
               >
                 {loading ? 'Please wait...' : isSignUp ? 'Create Account' : 'Sign In'}
@@ -1013,18 +1027,6 @@ export default function SignIn() {
             </div>
           </div>
 
-          <div className="mt-6 text-center text-sm text-gray-600">
-            <p>
-              By continuing, you agree to our{' '}
-              <Link href="/terms" className="text-helfi-green hover:underline">
-                Terms of Service
-              </Link>{' '}
-              and{' '}
-              <Link href="/privacy" className="text-helfi-green hover:underline">
-                Privacy Policy
-              </Link>
-            </p>
-          </div>
         </div>
       </div>
     </>
