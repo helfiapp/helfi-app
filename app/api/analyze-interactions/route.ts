@@ -7,7 +7,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { CreditManager, CREDIT_COSTS } from '@/lib/credit-system';
 import { hasFreeCredits } from '@/lib/free-credits';
-import { interactionReviewMatches, knownInteractionCautions, parseReview, reviewItems, reviewPrompt } from '@/lib/interaction-review';
+import { interactionReviewMatches, knownInteractionCautions, inspectReview, interactionFormat, reviewItems, reviewPrompt } from '@/lib/interaction-review';
 import OpenAI from 'openai';
 import { chatCompletionWithCost } from '@/lib/metered-openai';
 import { capMaxTokensToBudget } from '@/lib/cost-meter';
@@ -291,7 +291,7 @@ export async function POST(request: NextRequest) {
         model,
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
         max_tokens: maxTokens,
-        response_format: { type: 'json_object' },
+        response_format: interactionFormat(supplementsList.length + medicationsList.length),
       }, context).then(async result => {
         // Count every provider response for spend protection, including incomplete answers.
         await logAIUsage({
@@ -315,18 +315,19 @@ export async function POST(request: NextRequest) {
         details: 'We could not confirm the cost of this check. No credits were used. Please try again.',
       }, { status: 502 });
     }
-    const analysis = parseReview(wrapped.completion.choices?.[0], supplementsList, medicationsList);
-    if (!analysis) {
-      const cautions = knownInteractionCautions(supplementsList, medicationsList);
-      const first = cautions.find(c => c.severity === 'high') || cautions[0];
-      const advice = first
-        ? `A possible concern still needs review: ${first.substance1} + ${first.substance2}. ${first.recommendation}`
-        : 'Check the names and ingredients or ask your pharmacist to review the list.';
+    const checked = inspectReview(wrapped.completion.choices?.[0], supplementsList, medicationsList);
+    if (!checked?.complete) {
+      const cautions = checked?.interactions ?? knownInteractionCautions(supplementsList, medicationsList);
+      const unclear = checked?.unclear ?? [];
+      const details = unclear.length
+        ? 'Please check the active ingredients on the label for ' + unclear.join(', ') + '.'
+        : 'We could not check every product. Confirm the names and try again.';
       return NextResponse.json({
-        error: 'Incomplete interaction check',
-        details: 'We could not check every product. No credits were used. ' + advice,
+        error: 'Incomplete interaction check', unclear, cautions,
+        details: details + ' No credits were used. Ask a pharmacist to review the full list.',
       }, { status: 502 });
     }
+    const analysis = checked.analysis;
 
     // Keep the same price and wallet allocation. A failed save, free-use race or
     // insufficient balance rolls back the result, counters and payment together.
