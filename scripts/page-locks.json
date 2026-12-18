@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T03:36:27.320Z",
+  "generatedAt": "2026-12-18T03:45:48.519Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "41e141e75fa19323d09af85839116df2cfa320e8e6f830077ecc33e7c1f28bc1",
@@ -212,7 +212,7 @@
     "native/src/config.ts": "b9081565de3694e029e92b1149e1412c8d5e322d5a2e2e68ba0963b6d0489428",
     "native/src/config/nativePageRoutes.ts": "36444fb0a7bffa2a2bfad7133f6bf7e659c05dc36cff2e8675dbc5c00bfcc40f",
     "native/src/content/huawei-health-guide.ts": "d9ffd71cd8d2ecc6c94461340e9bd168031dbadd5f55a65f86c9efe54d77c62a",
-    "native/src/content/legal.ts": "8162958e8c85586a37c69173271321ab645c91c6c59da747a4a6d682b22e7d88",
+    "native/src/content/legal.ts": "b42b3f4938337083a00205614a87ac95141c1be6a99d8eac767ebbd60cc79c95",
     "native/src/data/produceMeasurements.ts": "1c0985f90c573a5e84084497aa08e59354a67f6392c5c7127acf3bbac0470a13",
     "native/src/health/appleHealth.ts": "c9add5889f75dc65070f37f9511bb540fef5d431b691f7655bdc875f45ec9e18",
     "native/src/health/appleHealthSources.ts": "cc1319f96c06b4ba48a92f895c6e880e36163cff5a672484dded298a15f7abd1",
