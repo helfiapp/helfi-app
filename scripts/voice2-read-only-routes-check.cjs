@@ -42,6 +42,7 @@ function harness(options={}){
  }
  const allowed=new Set([...Object.values(routeFiles),'lib/notification-inbox.ts','app/api/checkins/_auth.ts','lib/hydration-goal.ts','lib/weekly-health-report.ts','app/api/credit/status/route.ts'])
  for(const file of ['lib/native-voice-preference-actions.ts','lib/native-voice-notification-actions.ts','lib/native-voice-record-actions.ts','lib/native-voice-drink-label.ts','lib/native-voice-app-reads.ts','app/api/health-journal/route.ts','lib/native-assistant-action-id.ts','app/api/hydration-goal/route.ts','app/api/exercise-entries/route.ts'])allowed.add(file)
+ allowed.add('lib/health-setup-routine.ts')
  function load(relative){if(cache.has(relative))return cache.get(relative);assert(allowed.has(relative),'Forbidden source '+relative);const module={exports:{}};cache.set(relative,module.exports);const source=ts.transpileModule(fs.readFileSync(path.join(root,relative),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText
   vm.runInNewContext(source,{module,exports:module.exports,require:name=>{
    if(name==='crypto')return crypto;if(name==='next/server')return{NextRequest:Req,NextResponse:{json}};if(name==='@prisma/client')return{Prisma:{PrismaClientKnownRequestError:KnownError,JsonNull:null}}

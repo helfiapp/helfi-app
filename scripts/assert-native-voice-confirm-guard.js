@@ -1001,8 +1001,8 @@ if (
   !/name:\s*med\.name/.test(userData) ||
   !/dosage:\s*med\.dosage/.test(userData) ||
   !/timing:\s*med\.timing/.test(userData) ||
-  !/scheduleInfo:\s*supp\.scheduleInfo\s*\|\|\s*'Daily'/.test(userData) ||
-  !/scheduleInfo:\s*med\.scheduleInfo\s*\|\|\s*'Daily'/.test(userData)
+  !/scheduleInfo:\s*routine\.schedules\[supp\.id\]\s*\|\|\s*''/.test(userData) ||
+  !/scheduleInfo:\s*routine\.schedules\[med\.id\]\s*\|\|\s*''/.test(userData)
 ) {
   failures.push('Saved Talk to Helfi Health Intake items must continue loading through the normal onboarding/profile user-data shape.')
 }

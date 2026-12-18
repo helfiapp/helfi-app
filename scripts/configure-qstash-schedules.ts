@@ -3,6 +3,8 @@ const token = process.env.QSTASH_TOKEN
 const baseUrl = (process.env.SCHEDULE_BASE_URL || 'https://helfi.ai').replace(/\/$/, '')
 const action = (process.env.SCHEDULE_ACTION || 'pause').trim().toLowerCase()
 
+const weeklySecret = process.env.SCHEDULER_SECRET
+if (!weeklySecret || baseUrl !== 'https://helfi.ai') throw new Error('Weekly schedule needs the production destination and scheduler credential.')
 if (!token) throw new Error('QSTASH_TOKEN is required.')
 if (!['pause', 'resume'].includes(action)) throw new Error('SCHEDULE_ACTION must be pause or resume.')
 
@@ -38,7 +40,9 @@ for (const [scheduleId, path, cron] of schedules) {
       'Upstash-Schedule-Id': scheduleId,
       'Upstash-Method': 'GET',
       'Upstash-Retries': '2',
-      'Upstash-Forward-X-Vercel-Cron': '1',
+      ...(path === '/api/cron/weekly-health-report'
+        ? { 'Upstash-Forward-Authorization': `Bearer ${weeklySecret}` }
+        : { 'Upstash-Forward-X-Vercel-Cron': '1' }),
     },
     body: '{}',
   })
