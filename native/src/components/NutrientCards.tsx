@@ -44,6 +44,9 @@ export function NutrientCards({ values, energyUnit = 'kcal', cornerRadius = 16, 
           </View>
         )
       })}
+      <Text style={{ width: '100%', padding: 8, fontSize: 13, lineHeight: 18, color: '#183929', backgroundColor: '#EDF8F0', borderRadius: 10 }}>
+        Estimates only. Do not use for medical advice, medicine doses or allergy safety. Check food labels.
+      </Text>
     </View>
   )
 }
