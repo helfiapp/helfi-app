@@ -302,9 +302,9 @@ export default function SupplementsShell({ children, initialResult, issueSlug }:
 
   const tabs: Array<{ key: TabKey; label: string; href: string }>
     = [
-      { key: 'working', label: "What's Working", href: `/insights/issues/${issueSlug}/supplements/working` },
-      { key: 'suggested', label: 'Suggested Supplements', href: `/insights/issues/${issueSlug}/supplements/suggested` },
-      { key: 'avoid', label: 'Supplements to Avoid', href: `/insights/issues/${issueSlug}/supplements/avoid` },
+      { key: 'working', label: 'Logged supplements', href: `/insights/issues/${issueSlug}/supplements/working` },
+      { key: 'suggested', label: 'Questions for your clinician', href: `/insights/issues/${issueSlug}/supplements/suggested` },
+      { key: 'avoid', label: 'Possible concerns', href: `/insights/issues/${issueSlug}/supplements/avoid` },
     ]
 
   const contextValue = useMemo<SupplementsContextValue>(() => {
