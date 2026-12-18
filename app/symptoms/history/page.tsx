@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -206,6 +207,7 @@ export default function SymptomHistoryPage() {
                           <span className="font-medium">Duration:</span> {item.duration}
                         </div>
                       )}
+                      <MedicalNotice kind="clinical" />
                       {item.summary && (
                         <p className="text-sm text-gray-800">{item.summary}</p>
                       )}
