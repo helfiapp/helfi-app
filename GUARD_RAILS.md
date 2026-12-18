@@ -1,3 +1,7 @@
+## Food Diary photo default · HEL-592 · 18 December 2026
+
+Previous live b49e7ca1. The owner approved Gemini 3.8 Flash Low for all eligible Food Diary accounts. The HELFI_FOOD_DIARY_DEFAULT label on the current paid version enables this scope and supersedes the single-account restriction for the diary only. Removing that label restores the pilot after the one-minute cache. Keep the separate per-upload Google choice, ordinary AI permission, adult use, and OpenAI-only option. Never extend the diary release to chat or medical images. Missing permission for Google keeps the existing Sol path. Technical failures may use Sol once. Do not retry safety refusals. Use the existing 10-credit meal price once after validation. Separate imports and reanalysis keep their own prices. Keep fresh scans and durable checkpoints. Run the Google food, web and native consent, photo, storage, and job checks before shipping.
+
 ## Expiring diary previews · HEL-585 · 18 December 2026
 
 Prior live baseline d3b49650. Only explicit web diary opt-in may create a seven-day encrypted preview. Authorise the account on every read and enforce expiry before fetching bytes even when cleanup is delayed. Keep notes and nutrients. No raw analysis image in a meal write or the prepared food analysis state. The daily photo schedule must use authenticated GET with no body. Keep pre-existing photos under separate incident review. See scripts/diary-photo-check.cjs.

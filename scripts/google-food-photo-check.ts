@@ -23,6 +23,7 @@ async function checkTrial(mocks:Record<string,any>, transport:any, args:any, sen
   const env:Record<string,string> = {}
   const config = {apiKey:'synthetic-trial', mode:'paid', userId:'pilot'}
   let secret = JSON.stringify(config)
+  let stages = ['AWSCURRENT']
   let now = 0, reads = 0, timeoutMs = 0
   let expire!: () => void
   let lastSignal!: AbortSignal
@@ -37,7 +38,7 @@ async function checkTrial(mocks:Record<string,any>, transport:any, args:any, sen
         lastSignal = request.abortSignal
         if (secret === 'unavailable') throw new Error('synthetic failure')
         if (secret === 'pending') { expire(); return new Promise(() => {}) }
-        return {SecretString:secret}
+        return {SecretString:secret, VersionStages:stages}
       }
       destroy(){}
     },
@@ -89,6 +90,28 @@ async function checkTrial(mocks:Record<string,any>, transport:any, args:any, sen
   assert.equal(await enabled('pilot'),false)
   assert.equal(await enabled('other'),true)
   assert.equal(reads,2)
+  // The explicit production label permits all authenticated diary users.
+  // No expansion into fridge chat, reused uploads or a stale credential.
+  stages = ['AWSCURRENT','HELFI_FOOD_DIARY_DEFAULT']
+  now+=60_000
+  assert.equal(await enabled(' '),false)
+  assert.equal(await enabled('customer-a'),true)
+  assert.equal(await enabled('customer-b'),true)
+  assert.equal(await enabled('customer-a','chat'),false)
+  assert.equal(await enabled('other','chat'),true)
+  assert.equal(await upload({userId:'customer-a', consent:undefined}),null)
+  assert.equal(await upload({userId:'customer-a', scope:'fridge'}),null)
+  assert.equal(await upload({userId:'customer-a', source:'chat', scope:'label'}),null)
+  assert.equal(sent(),1)
+  for (const scope of ['meal','label','recipe']) assert.ok(await upload({userId:'customer-b',scope}))
+  assert.equal(sent(),4)
+  for (const inactive of [['AWSCURRENT'],['AWSPREVIOUS','HELFI_FOOD_DIARY_DEFAULT']]) {
+    stages=inactive
+    now+=60_000
+    assert.equal(await enabled('customer-b'),false)
+    assert.equal(await enabled('other'),true)
+  }
+  stages=['AWSCURRENT','HELFI_FOOD_DIARY_DEFAULT']
   for (const invalid of ['', '{', 'null', JSON.stringify({...config,userId:''}),
       JSON.stringify({...config,mode:'free'}), JSON.stringify({...config,apiKey:42}),
       JSON.stringify({...config,apiKey:' '}), 'unavailable', 'pending']) {
@@ -100,7 +123,7 @@ async function checkTrial(mocks:Record<string,any>, transport:any, args:any, sen
     assert.equal(reads,before+1,'one attempt per cache interval')
     if (invalid==='pending') assert.equal(lastSignal.aborted,true)
   }
-  assert.equal(sent(),1,'no Google upload or retry for unavailable trial')
+  assert.equal(sent(),4,'no Google upload or retry for unavailable trial')
   console.log('PASS production trial lookup, exact account, cache expiry, opt-out, invalid configuration and timeout')
 }
 

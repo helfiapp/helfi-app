@@ -1,6 +1,7 @@
 import 'server-only'
 
-type Trial = { apiKey: string; userId: string }
+type Audience = 'diary' | 'chat'
+type Trial = { apiKey: string; userId: string; diaryDefault?: boolean }
 let cached: { expires: number; result: Promise<Trial | null> } | undefined
 
 // Both sources require a paid project and one named account. Never widen a
@@ -21,7 +22,13 @@ async function readTrial(signal: AbortSignal): Promise<Trial | null> {
     const response = await client.send(new GetSecretValueCommand({
       SecretId: 'helfi/food/gemini-trial-v1',
     }), { abortSignal: signal })
-    return response.SecretString ? trial(JSON.parse(response.SecretString)) : null
+    const paid = response.SecretString ? trial(JSON.parse(response.SecretString)) : null
+    // Only an explicit release label on the current paid credential enables
+    // the diary for everyone. Rotation or removing the label restores pilot mode.
+    const stages = response.VersionStages
+    if (paid && Array.isArray(stages) && stages.includes('AWSCURRENT') &&
+        stages.includes('HELFI_FOOD_DIARY_DEFAULT')) paid.diaryDefault = true
+    return paid
   } finally {
     client.destroy()
   }
@@ -43,8 +50,8 @@ async function loadTrial(): Promise<Trial | null> {
   }
 }
 
-export async function getGoogleFoodKey(userId: string): Promise<string | null> {
-  if (!userId) return null
+export async function getGoogleFoodKey(userId: string, audience: Audience = 'diary'): Promise<string | null> {
+  if (typeof userId !== 'string' || !userId.trim()) return null
   const mode = process.env.HELFI_GOOGLE_FOOD_MODE
   const apiKey = process.env.HELFI_GOOGLE_FOOD_KEY
   const pilot = process.env.HELFI_GOOGLE_FOOD_USER_ID
@@ -62,11 +69,13 @@ export async function getGoogleFoodKey(userId: string): Promise<string | null> {
     setTimeout(() => { if (cached?.expires === expires) cached = undefined }, 60_000).unref()
   }
   const configured = await cached.result
-  return configured?.userId === userId ? configured.apiKey : null
+  if (!configured) return null
+  return configured.userId === userId || (audience === 'diary' && configured.diaryDefault)
+    ? configured.apiKey : null
 }
 
-export async function googleFoodPhotosEnabled(userId: string): Promise<boolean> {
-  return Boolean(await getGoogleFoodKey(userId))
+export async function googleFoodPhotosEnabled(userId: string, audience: Audience = 'diary'): Promise<boolean> {
+  return Boolean(await getGoogleFoodKey(userId, audience))
 }
 
 export const GOOGLE_FOOD_CONSENT = '2026-12-17'

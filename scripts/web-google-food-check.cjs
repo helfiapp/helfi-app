@@ -21,7 +21,7 @@ function load(path, context = {}) {
 const consent = load('lib/ai-consent-text.ts')
 function mount(settings = {}) {
   const sent = []
-  const permission = { version: consent.AI_SHARING_CONSENT_VERSION, granted: true, googleFoodPhotos: true, ...settings }
+  const permission = { version: consent.AI_SHARING_CONSENT_VERSION, granted: true, googleFoodPhotos: true, googleChatPhotos: true, ...settings }
   const window = {
     location: { href: 'https://helfi.ai/food', origin: 'https://helfi.ai' },
     fetch: async (url, init) => {
@@ -69,6 +69,7 @@ function mount(settings = {}) {
     assert.match(title.props.children, /Google Gemini/)
     assert.match(disclosure.props.children, /OpenAI Sol/)
     assert.match(disclosure.props.children, /this upload only/)
+    assert.equal(buttons.props.children[0].props.children, 'Use Google Gemini')
     buttons.props.children.find(b => b.props.children === label).props.onClick()
   }
   const post = (url, body, signal) => window.fetch(url, { method: 'POST', body, signal })
@@ -139,6 +140,9 @@ async function main() {
     assert.equal(a.sent.at(-1).url, url)
     if (body instanceof FormData) assert.equal(a.sent.at(-1).body.has(field), false)
   }
+  a.permission.googleChatPhotos = false
+  await a.post(fridge, photo(fridge))
+  assert.equal(a.sent.at(-1).body.has(field), false, 'diary rollout leaves chat alone')
   for (const flag of [false, undefined, 'true']) {
     a.permission.googleFoodPhotos = flag
     await a.post(meal, photo(meal, { [field]: '2026-12-17' }))

@@ -90,7 +90,8 @@ async function exercise(mode: string, scenario: string) {
   assert.equal(calls.length, eligible ? 1 : 0, name)
   if (eligible) {
     const call = calls[0]
-    assert.deepEqual(Object.keys(call).sort(), ['consent', 'imageDataUrl', 'instruction', 'json', 'maxTokens', 'scope', 'userId'])
+    assert.deepEqual(Object.keys(call).sort(), ['consent', 'imageDataUrl', 'instruction', 'json', 'maxTokens', 'scope', ...(isRecipe ? [] : ['source']), 'userId'])
+    if (!isRecipe) assert.equal(call.source, 'chat')
     assert.equal(call.scope, isRecipe ? 'recipe' : mode === 'label' ? 'label' : 'fridge')
     assert.equal(call.consent, '2026-12-17')
     assert.match(call.imageDataUrl, /^data:image\/jpeg;base64,/)

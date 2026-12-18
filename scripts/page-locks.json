@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T06:02:19.453Z",
+  "generatedAt": "2026-12-18T07:02:26.581Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "41e141e75fa19323d09af85839116df2cfa320e8e6f830077ecc33e7c1f28bc1",
@@ -195,7 +195,7 @@
     "components/practitioner/AppFlowHeader.tsx": "c0a467f7a6047f6cb222af1bbf767631744dea7ec9cbc5d5b60b0f6920fb38e0",
     "components/practitioner/DirectoryMap.tsx": "584fb5291e1f5526db957c1c6e5cd8ebe16a4ed0ca9a1e524320d7c55fb3f407",
     "components/PractitionerRecommendations.tsx": "32fed2ab34827eab3c285dbc476574c020531119864e48c83a6bf6c65dd7a088",
-    "components/providers/AiConsentProvider.tsx": "a5b7c1142de51a0d079e1a2041b0ae4d9277207d082accaa4e414b030365abd5",
+    "components/providers/AiConsentProvider.tsx": "c50040a8da762f4e2bbbcc0c21aeb2c33e01ff19fd1eab94ee579c934d3d2fd3",
     "components/providers/AuthProvider.tsx": "1d5d04877fc2ed8648ca22000ca55eac315443eb6a3b32758c15dd8219679be6",
     "components/providers/UserDataProvider.tsx": "30c6fa6b0016cab7c9b667248c26a7792cf34e440544c127812a1211f5e14457",
     "components/reports/ConsentGate.tsx": "8107e5bffc7f5bd1064921c1aa7ead8689ab4f944e92435485f4ef793400ea62",

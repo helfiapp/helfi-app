@@ -18,6 +18,7 @@ type FoodRequest = {
   consent: unknown
   imageDataUrl: string
   instruction: string
+  source?: 'chat'
   scope: 'recipe' | 'fridge' | 'label' | 'meal'
   json: boolean
   maxTokens: number
@@ -49,7 +50,7 @@ export async function tryGoogleFoodPhoto(args: FoodRequest): Promise<CompletionW
   if (typeof args.imageDataUrl !== 'string' || args.imageDataUrl.length > 28_000_000 ||
       !/^data:image\/(?:jpeg|jpg|png|webp|heic|heif|avif);base64,/i.test(args.imageDataUrl)) return null
   const started = Date.now()
-  const apiKey = await getGoogleFoodKey(args.userId)
+  const apiKey = await getGoogleFoodKey(args.userId, args.source === 'chat' || args.scope === 'fridge' ? 'chat' : 'diary')
   if (!apiKey) return null
   const budget = Math.min(args.timeoutMs ?? 13000, 14000)
   let data: string
