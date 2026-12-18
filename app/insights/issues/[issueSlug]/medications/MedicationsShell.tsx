@@ -155,9 +155,9 @@ export default function MedicationsShell({ children, initialResult, issueSlug }:
   }, [result])
 
   const tabs: Array<{ key: TabKey; label: string; href: string }> = [
-    { key: 'working', label: 'Medications That Are Working', href: `/insights/issues/${issueSlug}/medications/working` },
-    { key: 'suggested', label: 'Suggested Medications', href: `/insights/issues/${issueSlug}/medications/suggested` },
-    { key: 'avoid', label: 'Medications to Avoid', href: `/insights/issues/${issueSlug}/medications/avoid` },
+    { key: 'working', label: 'Logged medications', href: `/insights/issues/${issueSlug}/medications/working` },
+    { key: 'suggested', label: 'Questions for your doctor', href: `/insights/issues/${issueSlug}/medications/suggested` },
+    { key: 'avoid', label: 'Possible concerns', href: `/insights/issues/${issueSlug}/medications/avoid` },
   ]
 
   const contextValue = useMemo<MedicationsContextValue>(() => {
