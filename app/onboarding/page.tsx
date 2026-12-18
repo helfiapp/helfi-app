@@ -1,6 +1,7 @@
 'use client';
 // Fixed: Added use client directive for useState compatibility
 
+import styles from './Onboarding.module.css'
 import MedicalNotice from '@/components/MedicalNotice'
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
 import { useSession, signOut } from 'next-auth/react';
@@ -158,6 +159,11 @@ const getDisplayName = (name: any, fallback: string) => {
   ])
   if (placeholders.has(normalized)) return fallback
   return safe
+}
+
+const isDoseAmount = (raw: string) => {
+  const value = raw.trim()
+  return /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) && Number.isFinite(Number(value)) && Number(value) > 0
 }
 
 const formatManualName = (raw: string) => {
@@ -606,18 +612,58 @@ function UpdateInsightsPopup({
   );
 }
 
-const steps = [
-  'gender',
-  'physical',
-  'exercise',
-  'healthGoals',
-  'healthSituations',
-  'supplements',
-  'medications',
-  'bloodResults',
-  'aiInsights',
-  'review',
-];
+const stepNames = [
+  'About you', 'Profile & diet', 'Exercise', 'Health goals', 'Health notes',
+  'Supplements', 'Medications', 'Interactions', 'Blood results', 'Weekly report', 'Review'
+]
+
+function SetupProgress({ step, busy, onSelect }: { step: number; busy: boolean; onSelect: (index: number) => void }) {
+  const disclosure = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      if (disclosure.current?.open && !disclosure.current.contains(event.target as Node)) disclosure.current.open = false
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [])
+  return (
+    <nav data-progress="" aria-label="Health Setup steps">
+      <div data-position="" aria-live="polite" aria-atomic="true">
+        <span>Step {step + 1} of {stepNames.length}</span>
+        <strong>{stepNames[step]}</strong>
+      </div>
+      <details ref={disclosure} onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.currentTarget.open = false
+          event.currentTarget.querySelector('summary')?.focus()
+        }
+      }} onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+      }}>
+        <summary>All steps <span aria-hidden="true">⌄</span></summary>
+        <ol>
+          {stepNames.map((name,index) => (
+            <li key={name}>
+              <button type="button" disabled={busy} aria-current={index === step ? 'step' : undefined}
+                onClick={() => {
+                  if (disclosure.current) {
+                    disclosure.current.open = false
+                    disclosure.current.querySelector('summary')?.focus()
+                  }
+                  onSelect(index)
+                }}>
+                <span>{index+1}</span>{name}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </details>
+      <div data-track="" aria-hidden="true">
+        {stepNames.map((item,i) => <span key={item} data-position={i===step?'current':i<step?'earlier':'later'}/>)}
+      </div>
+    </nav>
+  )
+}
 
 type InsightChangeType =
   | 'supplements'
@@ -1200,12 +1246,12 @@ function GenderStep({ onNext, initial, onPartialSave }: { onNext: (data: any) =>
 
   return (
     <div className="max-w-md mx-auto">
-      <div className="bg-white rounded-lg shadow-sm p-6">
-        <h2 className="text-2xl font-bold mb-4">Let's get started. What's your gender?</h2>
-        <p className="mb-6 text-gray-600">This helps tailor your health guidance.</p>
+      <div data-card="" className="bg-white rounded-lg shadow-sm p-6">
+        <h2 className="text-2xl font-bold mb-4">What’s your gender?</h2>
+        <p className="mb-6 text-gray-600">Helfi uses this with your measurements to personalise your targets. You’ll need a selection to finish your profile.</p>
         
         <div className="flex gap-4 mb-6">
-          <button
+          <button aria-pressed={gender === 'male'}
             className={`flex-1 p-4 rounded border ${gender === 'male' ? 'bg-green-600 text-white' : 'border-green-600 text-green-600 hover:bg-green-50'}`}
             onClick={() => {
               setGender('male');
@@ -1215,7 +1261,7 @@ function GenderStep({ onNext, initial, onPartialSave }: { onNext: (data: any) =>
           >
             Male
           </button>
-          <button
+          <button aria-pressed={gender === 'female'}
             className={`flex-1 p-4 rounded border ${gender === 'female' ? 'bg-green-600 text-white' : 'border-green-600 text-green-600 hover:bg-green-50'}`}
             onClick={() => {
               setGender('female');
@@ -1226,7 +1272,7 @@ function GenderStep({ onNext, initial, onPartialSave }: { onNext: (data: any) =>
             Female
           </button>
         </div>
-        <div className="flex items-center mb-6">
+        <div data-agreement="" className="flex items-start mb-5">
           <input
             type="checkbox"
             id="agree-terms"
@@ -1244,15 +1290,15 @@ function GenderStep({ onNext, initial, onPartialSave }: { onNext: (data: any) =>
         </div>
         {consentError && <p role="alert" className="mb-2 text-red-700">{consentError}</p>}
         <div className="flex justify-between pt-4">
-          <button
+          {!gender && <button
             className="text-gray-600 hover:text-gray-900 px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
             disabled={!agreed || !account || savingConsent}
             onClick={proceed}
           >
             Skip gender
-          </button>
+          </button>}
           <button
-            className={`px-6 py-3 rounded-lg transition-colors ${
+            className={`ml-auto px-6 py-3 rounded-lg transition-colors ${
               agreed 
                 ? 'bg-green-600 text-white hover:bg-green-700' 
                 : 'bg-gray-300 text-gray-500 cursor-not-allowed'
@@ -1455,7 +1501,6 @@ const PhysicalStep = memo(function PhysicalStep({
   const isLoseGainGoal = isLoseGoal || isGainGoal;
   const requiresGoalIntensity = goalChoice === 'tone up' || goalChoice === 'get shredded';
   const hasGoalIntensity = !requiresGoalIntensity || !!goalIntensity;
-  const hasBodyType = !!bodyType;
   const genderValue = (initial?.gender || '').toString().toLowerCase();
   const hasGender = genderValue === 'male' || genderValue === 'female';
   const isStepComplete =
@@ -1464,8 +1509,11 @@ const PhysicalStep = memo(function PhysicalStep({
     hasBirthdate &&
     hasGoalChoice &&
     hasGoalIntensity &&
-    hasBodyType &&
     hasGender;
+  const remainingFields = [
+    !hasGender && 'gender in step 1', !hasValidWeight && 'weight', !hasBirthdate && 'date of birth',
+    !hasValidHeight && 'height', !hasGoalChoice && 'primary goal', !hasGoalIntensity && 'intensity',
+  ].filter(Boolean)
 
   // Keep local state in sync when initial data loads or changes,
   // but avoid overwriting any values the user has already edited on this step.
@@ -1799,7 +1847,7 @@ const PhysicalStep = memo(function PhysicalStep({
     }
   }, [showValidationError, isStepComplete]);
 
-  // Expose unsaved state globally so the header "Go To Dashboard" link can respect it
+  // Expose unsaved state globally so the header "Dashboard" link can respect it
   useEffect(() => {
     try {
       (window as any).__helfiOnboardingPhysicalHasUnsavedChanges = hasUnsavedChanges;
@@ -1853,11 +1901,11 @@ const PhysicalStep = memo(function PhysicalStep({
   const MACRO_STEP = 5;
   const SLIDER_HAPTIC_MS = 40;
   const MACRO_COLORS = {
-    protein: '#ef4444',
-    carbs: '#22c55e',
-    fat: '#6366f1',
-    fiber: '#12adc9',
-    sugar: '#f97316',
+    protein: '#164832',
+    carbs: '#267245',
+    fat: '#455f52',
+    fiber: '#267245',
+    sugar: '#455f52',
   };
 
   const clampNumber = (value: number, min: number, max: number) =>
@@ -2317,7 +2365,7 @@ const PhysicalStep = memo(function PhysicalStep({
         // Step 3: Close popup immediately - user sees instant success
         setShowUpdatePopup(false);
 
-        // If the popup was opened by an external navigation (e.g., "Go To Dashboard"), proceed now.
+        // If the popup was opened by an external navigation (e.g., "Dashboard"), proceed now.
         const external = pendingExternalNavigationRef.current;
         pendingExternalNavigationRef.current = null;
         if (external) {
@@ -2770,9 +2818,9 @@ const PhysicalStep = memo(function PhysicalStep({
   ]);
 
   const bodyTypeDescriptions = {
-    ectomorph: "Naturally lean and thin, with difficulty gaining weight and muscle. Fast metabolism.",
-    mesomorph: "Naturally muscular and athletic build. Gains muscle easily and maintains weight well.",
-    endomorph: "Naturally broader and rounder physique. Gains weight easily, slower metabolism."
+    ectomorph: "A lean build with a narrower frame.",
+    mesomorph: "An athletic build with more visible muscle.",
+    endomorph: "A broader frame with a rounder shape."
   };
 
   if (showDietPicker) {
@@ -2798,24 +2846,6 @@ const PhysicalStep = memo(function PhysicalStep({
     const clearAllDiets = () => {
       dietTouchedRef.current = true
       setDietTypes([])
-    }
-
-    const optionIcon = (dietId: string) => {
-      const id = (dietId || '').toLowerCase()
-      if (id.includes('vegan') || id.includes('vegetarian') || id.includes('wfpb')) return 'eco'
-      if (id.includes('carnivore')) return 'restaurant'
-      if (id.includes('lion')) return 'pets'
-      if (id.includes('keto')) return 'egg'
-      if (id.includes('paleo')) return 'forest'
-      if (id.includes('primal')) return 'spa'
-      if (id.includes('gluten') || id.includes('grain') || id.includes('wheat')) return 'grain'
-      if (id.includes('fast') || id.includes('omad') || id.includes('time')) return 'timer'
-      if (id.includes('renal') || id.includes('diabetic') || id.includes('gerd') || id.includes('histamine') || id.includes('oxalate') || id.includes('purine'))
-        return 'monitor_heart'
-      if (id.includes('halal') || id.includes('kosher') || id.includes('jain') || id.includes('buddhist')) return 'public'
-      if (id.includes('athlete') || id.includes('bodybuilding') || id.includes('protein') || id.includes('cutting') || id.includes('bulking'))
-        return 'fitness_center'
-      return 'restaurant'
     }
 
     const activeCategory =
@@ -2879,26 +2909,18 @@ const PhysicalStep = memo(function PhysicalStep({
             {filteredCategories.map((cat) => {
               const countInGroup = selectedDietIds.filter((id) => getDietOption(id)?.group === cat.group).length
               return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => switchToCategory(cat.id)}
-                  className="group flex items-center gap-4 bg-white p-4 rounded-xl border border-gray-100 shadow-sm active:scale-[0.98] transition-all hover:border-helfi-green/30"
-                >
-                  <div className="flex items-center justify-center rounded-lg bg-helfi-green/10 shrink-0 size-12 text-helfi-green group-hover:bg-helfi-green group-hover:text-white transition-colors">
-                    <MaterialSymbol name={cat.icon} className="text-[28px]" />
-                  </div>
-                  <div className="flex flex-col justify-center text-left flex-1 min-w-0">
-                    <p className="text-gray-900 text-base font-bold leading-normal truncate">{cat.label}</p>
-                    <p className="text-gray-500 text-sm font-medium leading-normal truncate">
+                <div key={cat.id} data-lookup-row="" className="rounded-xl bg-white p-4">
+                  <div className="min-w-0 text-left">
+                    <p className="font-semibold">{cat.label}</p>
+                    <p className="text-sm text-gray-600">
                       {cat.subtitle}
                       {countInGroup ? ` • ${countInGroup} selected` : ''}
                     </p>
                   </div>
-                  <div className="shrink-0 text-gray-300 group-hover:text-helfi-green transition-colors">
-                    <MaterialSymbol name="chevron_right" className="text-2xl" />
-                  </div>
-                </button>
+                  <button type="button" aria-label={`View ${cat.label}`} onClick={() => switchToCategory(cat.id)}>
+                    View
+                  </button>
+                </div>
               )
             })}
           </div>
@@ -2965,35 +2987,13 @@ const PhysicalStep = memo(function PhysicalStep({
             {groupOptions.map((d) => {
               const checked = selectedDietIds.includes(d.id)
               return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => toggleDiet(d.id)}
-                  className={`group relative flex items-center gap-4 p-4 rounded-xl border-2 bg-white shadow-sm transition-all duration-200 ease-in-out active:scale-[0.98] ${
-                    checked ? 'border-helfi-green' : 'border-transparent hover:border-helfi-green/30'
-                  }`}
-                >
-                  <div
-                    className={`flex shrink-0 items-center justify-center size-12 rounded-full transition-colors ${
-                      checked ? 'bg-helfi-green text-white' : 'bg-gray-100 text-gray-500 group-hover:bg-helfi-green/10 group-hover:text-helfi-green'
-                    }`}
-                  >
-                    <MaterialSymbol name={optionIcon(d.id)} className="text-2xl" />
-                  </div>
-                  <div className="flex flex-col grow text-left">
-                    <span className="text-base font-bold text-gray-900 mb-0.5">{d.label}</span>
-                    <span className="text-sm font-medium text-gray-500 leading-snug">{d.summary}</span>
-                  </div>
-                  <div className="shrink-0">
-                    <div
-                      className={`size-6 rounded-full border-2 flex items-center justify-center transition-all ${
-                        checked ? 'border-helfi-green bg-helfi-green' : 'border-gray-300'
-                      }`}
-                    >
-                      <MaterialSymbol name="check" className={`text-sm ${checked ? 'text-white' : 'opacity-0'}`} />
-                    </div>
-                  </div>
-                </button>
+                <label key={d.id} data-lookup-row="" className={`cursor-pointer rounded-xl p-4 ${checked ? 'bg-green-50' : 'bg-white'}`}>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">{d.label}</span>
+                    <span className="block text-sm text-gray-600">{d.summary}</span>
+                  </span>
+                  <input type="checkbox" checked={checked} onChange={() => toggleDiet(d.id)} className="h-5 w-5 shrink-0" />
+                </label>
               )
             })}
           </div>
@@ -3304,9 +3304,11 @@ const PhysicalStep = memo(function PhysicalStep({
   }
 
   return (
-    <div className="max-w-md mx-auto mt-12 p-6 bg-white rounded shadow">
-      <h2 className="text-2xl font-bold mb-4">Enter your current weight</h2>
-      <p className="mb-4 text-gray-600">Used to personalize health and supplement recommendations.</p>
+    <div data-card="" className="max-w-md mx-auto p-6 bg-white rounded shadow">
+      <div data-kicker="">Measurements</div>
+      <h2 className="text-2xl font-bold mb-4">Your current weight</h2>
+      {!hasGender && <p className="mb-4 text-sm text-gray-700">Use Back to choose your gender in step 1 before continuing.</p>}
+      <p className="mb-4 text-gray-600">Check the units before entering your measurements.</p>
       <div className="flex justify-end mb-2">
         <button 
           className={`px-3 py-1 rounded-l ${unit === 'metric' ? 'bg-helfi-green text-white' : 'bg-gray-100'}`} 
@@ -3327,21 +3329,22 @@ const PhysicalStep = memo(function PhysicalStep({
         inputMode="decimal"
         step="any"
         placeholder={`Weight (${unit === 'metric' ? 'kg' : 'lbs'})`}
-        value={weight}
+        aria-label="Weight" value={weight}
         onChange={e => setWeight(e.target.value)}
         onFocus={(e) => e.currentTarget.select()}
       />
-      <h2 className="text-2xl font-bold mb-2">What is your date of birth?</h2>
+      <h2 className="text-2xl font-bold mb-2">Date of birth</h2>
       <p className="mb-4 text-gray-600">
-        We’ll calculate your age from your birthdate to estimate calorie and nutrition targets.
+        We use your age to estimate your nutrition targets.
       </p>
-      <div className="grid grid-cols-3 gap-3 mb-2">
+      <div data-birthdate="" className="grid mb-2">
         <div ref={birthDayRef} className="relative">
           <label className="block text-xs font-medium text-gray-500 mb-1">Day</label>
           <button
             type="button"
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-left bg-white focus:border-green-500 focus:ring-1 focus:ring-green-500 shadow-sm"
             aria-haspopup="listbox"
+            aria-label={'Birth day ' + birthDay}
             aria-expanded={birthDayOpen}
             onClick={() => {
               setBirthDayOpen((open) => !open);
@@ -3394,6 +3397,7 @@ const PhysicalStep = memo(function PhysicalStep({
             type="button"
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-left bg-white focus:border-green-500 focus:ring-1 focus:ring-green-500 shadow-sm"
             aria-haspopup="listbox"
+            aria-label={'Birth month ' + birthMonth}
             aria-expanded={birthMonthOpen}
             onClick={() => {
               setBirthMonthOpen((open) => !open);
@@ -3443,6 +3447,7 @@ const PhysicalStep = memo(function PhysicalStep({
             type="button"
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-left bg-white focus:border-green-500 focus:ring-1 focus:ring-green-500 shadow-sm"
             aria-haspopup="listbox"
+            aria-label={'Birth year ' + birthYear}
             aria-expanded={birthYearOpen}
             onClick={() => {
               setBirthYearOpen((open) => !open);
@@ -3485,7 +3490,7 @@ const PhysicalStep = memo(function PhysicalStep({
         </div>
       </div>
       <h2 className="text-2xl font-bold mb-4">How tall are you?</h2>
-      <p className="mb-4 text-gray-600">Height helps us calculate key health metrics.</p>
+      <p className="mb-4 text-gray-600">Use the same system as your weight above.</p>
       <div className="flex justify-end mb-2">
         <button
           className={`px-3 py-1 rounded-l ${unit === 'metric' ? 'bg-helfi-green text-white' : 'bg-gray-100'}`}
@@ -3507,7 +3512,7 @@ const PhysicalStep = memo(function PhysicalStep({
             type="number"
             inputMode="numeric"
             placeholder="Height (cm)"
-            value={height}
+            aria-label="Height in centimetres" value={height}
             onChange={e => setHeight(e.target.value)}
             onFocus={(e) => e.currentTarget.select()}
           />
@@ -3519,7 +3524,7 @@ const PhysicalStep = memo(function PhysicalStep({
                 type="number"
                 inputMode="numeric"
                 placeholder="Feet"
-                value={feet}
+                aria-label="Height in feet" value={feet}
                 onChange={e => setFeet(e.target.value)}
                 onFocus={(e) => e.currentTarget.select()}
               />
@@ -3530,7 +3535,7 @@ const PhysicalStep = memo(function PhysicalStep({
                 type="number"
                 inputMode="numeric"
                 placeholder="Inches"
-                value={inches}
+                aria-label="Additional inches" value={inches}
                 onChange={e => setInches(e.target.value)}
                 onFocus={(e) => e.currentTarget.select()}
               />
@@ -3538,6 +3543,7 @@ const PhysicalStep = memo(function PhysicalStep({
           </div>
         )}
       </div>
+      <div data-kicker="">Goals & food</div>
       <h2 className="text-2xl font-bold mb-2">What is your primary goal?</h2>
       <p className="mb-4 text-gray-600">We’ll tailor your calories and macros to this goal.</p>
       <div className="mb-4 flex items-start justify-between gap-4">
@@ -3555,6 +3561,7 @@ const PhysicalStep = memo(function PhysicalStep({
           <input
             type="checkbox"
             className="sr-only peer"
+            aria-label="Health check prompts"
             checked={healthCheckSettings.enabled}
             onChange={(e) => {
               healthCheckTouchedRef.current = true;
@@ -3564,7 +3571,7 @@ const PhysicalStep = memo(function PhysicalStep({
           <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-helfi-green/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-helfi-green"></div>
         </label>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+      <div data-choices="" className="grid gap-2 mb-3">
         {[
           { key: 'lose weight', label: 'Lose weight' },
           { key: 'gain weight', label: 'Gain weight' },
@@ -3579,6 +3586,7 @@ const PhysicalStep = memo(function PhysicalStep({
                 ? 'bg-green-600 text-white border-green-600'
                 : 'border-green-600 text-green-700 hover:bg-green-50'
             } transition-colors`}
+            aria-pressed={goalChoice === option.key}
             onClick={() => handleGoalChoiceSelect(option.key)}
             type="button"
           >
@@ -3601,7 +3609,7 @@ const PhysicalStep = memo(function PhysicalStep({
             <h3 className="text-lg font-semibold text-gray-900">How intense?</h3>
             <span className="text-sm text-gray-500">Adjusts deficit/surplus</span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div data-choices="" className="grid gap-2">
             {[
               { key: 'mild', label: 'Mild' },
               { key: 'standard', label: 'Standard' },
@@ -3614,6 +3622,7 @@ const PhysicalStep = memo(function PhysicalStep({
                     ? 'bg-gray-900 text-white border-gray-900'
                     : 'border-gray-300 text-gray-700 hover:bg-gray-50'
                 } transition-colors text-sm font-semibold`}
+                aria-pressed={goalIntensity === option.key}
                 onClick={() => {
                   goalIntensityTouchedRef.current = true;
                   const nextIntensity = option.key as any;
@@ -3646,8 +3655,8 @@ const PhysicalStep = memo(function PhysicalStep({
       )}
       <div className="mb-6">
         <h2 className="text-2xl font-bold mb-2">Do you have diabetes?</h2>
-        <p className="mb-3 text-gray-600">Helps estimate sugar and carb targets. Follow your clinician’s plan for diabetes care.</p>
-        <div className="grid grid-cols-2 gap-2 mb-2">
+        <p className="mb-3 text-gray-600">Leave these blank if none apply. This helps estimate sugar and carb targets. Follow your clinician’s plan for diabetes care.</p>
+        <div data-choices="" className="grid gap-2 mb-2">
             {[
               { key: 'type1', label: 'Type 1' },
               { key: 'type2', label: 'Type 2' },
@@ -3657,9 +3666,10 @@ const PhysicalStep = memo(function PhysicalStep({
                 key={option.key}
                 className={`w-full py-2.5 rounded-xl border ${
                   diabetesType === option.key
-                    ? 'bg-orange-600 text-white border-orange-600'
+                    ? 'bg-green-600 text-white border-green-600'
                     : 'border-gray-300 text-gray-700 hover:bg-gray-50'
                 } transition-colors text-sm font-semibold`}
+              aria-pressed={diabetesType === option.key}
               onClick={() => {
                 setDiabetesType((current) => (current === option.key ? '' : (option.key as any)))
               }}
@@ -3681,7 +3691,7 @@ const PhysicalStep = memo(function PhysicalStep({
               type="search"
               list="allergy-suggestions"
               placeholder="Search or type an allergy (e.g., peanut, gluten)"
-              value={allergyInput}
+              aria-label="Food allergy" value={allergyInput}
               onChange={(e) => setAllergyInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
@@ -3723,12 +3733,12 @@ const PhysicalStep = memo(function PhysicalStep({
             {allergies.map((allergy) => (
               <span
                 key={allergy}
-                className="inline-flex items-center bg-orange-50 text-orange-800 border border-orange-200 px-3 py-1 rounded-full text-sm"
+                className="inline-flex items-center bg-green-50 text-green-800 border border-green-200 px-3 py-1 rounded-full text-sm"
               >
                 {allergy}
                 <button
                   type="button"
-                  className="ml-2 text-orange-700 hover:text-orange-900"
+                  className="ml-2 text-green-700 hover:text-green-900"
                   onClick={() => handleRemoveAllergy(allergy)}
                   aria-label={`Remove ${allergy}`}
                 >
@@ -3752,26 +3762,17 @@ const PhysicalStep = memo(function PhysicalStep({
           }}
           className="w-full flex items-center justify-between px-4 py-3 rounded-lg border border-gray-300 hover:bg-gray-50"
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-center justify-center rounded-lg bg-helfi-green/10 shrink-0 size-10 text-helfi-green">
-              <MaterialSymbol name="restaurant" className="text-2xl" />
-            </div>
-            <div className="text-left min-w-0">
-              <div className="font-semibold text-gray-900">
-                {normalizeDietTypes(dietTypes).length ? `Selected diets: ${normalizeDietTypes(dietTypes).length}` : 'Choose your diets'}
-              </div>
-              <div className="text-xs text-gray-600 truncate">
-                {normalizeDietTypes(dietTypes).length
-                  ? normalizeDietTypes(dietTypes)
-                      .slice(0, 3)
-                      .map((id) => getDietOption(id)?.label || id)
-                      .join(', ')
-                  : 'Tap to pick diet types.'}
-              </div>
-            </div>
-          </div>
-          <span className="text-gray-500 font-semibold">›</span>
+          <span className="flex items-center gap-2 text-sm font-semibold">
+            <MaterialSymbol name="restaurant" className="text-2xl text-helfi-green" />
+            {normalizeDietTypes(dietTypes).length ? `Selected diets: ${normalizeDietTypes(dietTypes).length}` : 'Choose your diets'}
+          </span>
+          <span aria-hidden="true" className="text-gray-500 font-semibold">›</span>
         </button>
+        {normalizeDietTypes(dietTypes).length > 0 && (
+          <p className="mt-2 text-sm text-gray-600">
+            {normalizeDietTypes(dietTypes).map((id) => getDietOption(id)?.label || id).join(', ')}
+          </p>
+        )}
         {showDietSavedNotice && (
           <div className="mt-3 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
             Saved. Insights will update when you leave Health Setup.
@@ -3792,98 +3793,54 @@ const PhysicalStep = memo(function PhysicalStep({
       </div>
 
       <h2 className="text-2xl font-bold mb-4">Choose your body type (optional)</h2>
-      <p className="mb-4 text-gray-600">Helps tailor insights to your body composition.</p>
-      <div className="space-y-3 mb-6">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {['ectomorph', 'mesomorph', 'endomorph'].map(type => (
+      <p className="mb-4 text-gray-600">If you’re unsure, leave this blank. Select your choice again to clear it.</p>
+      <div data-body-choices="" className="grid gap-2 mb-6">
+        {(['ectomorph', 'mesomorph', 'endomorph'] as const).map(type => (
+          <div key={type} className="relative">
             <button
-              key={type}
-              className={`w-full px-3 py-2.5 rounded-xl border ${
+              type="button"
+              className={`w-full rounded-xl border transition-colors ${
                 bodyType === type
                   ? 'bg-green-600 text-white border-green-600'
                   : 'border-green-600 text-green-700 hover:bg-green-50'
-              } relative group transition-colors`}
+              }`}
+              aria-pressed={bodyType === type}
               onClick={() => handleBodyTypeChange(type)}
             >
-              <div className="flex items-center justify-center gap-2">
-                <span className="text-sm font-semibold">
-                  {type.charAt(0).toUpperCase() + type.slice(1)}
-                </span>
-                <span className="inline-flex items-center justify-center">
-                  <InformationCircleIcon
-                    className={`w-5 h-5 ${
-                      bodyType === type ? 'text-white' : 'text-helfi-green'
-                    }`}
-                    aria-hidden="true"
-                  />
-                </span>
-              </div>
-              <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-800 text-white text-sm rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none w-48 z-10">
-                {bodyTypeDescriptions[type as keyof typeof bodyTypeDescriptions]}
-                <div className="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-gray-800"></div>
-              </div>
+              {type.charAt(0).toUpperCase() + type.slice(1)}
             </button>
-          ))}
-        </div>
-        <div className="flex justify-start">
-          <button 
-            className="px-6 py-2 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors text-sm font-semibold" 
-            onClick={() => handleBodyTypeChange('')}
-          >
-            Skip
-          </button>
-        </div>
+            <details>
+              <summary aria-label={`About ${type}`}>
+                <InformationCircleIcon className="w-5 h-5" aria-hidden="true" />
+              </summary>
+              <p className="mt-2 px-3 pb-2 text-sm text-gray-600">{bodyTypeDescriptions[type]}</p>
+            </details>
+          </div>
+        ))}
       </div>
       {/* Unsaved changes banner - informational only; insights update when you leave Health Setup */}
       {hasUnsavedChanges && (
-        <div className="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+        <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
           <div className="flex items-start gap-2">
-            <div className="mt-1 h-2 w-2 rounded-full bg-yellow-500" />
+            <div className="mt-1 h-2 w-2 rounded-full bg-green-500" />
             <div>
-              <div className="font-medium text-yellow-900 mb-1">Changes not in insights yet</div>
-              <div className="text-sm text-yellow-700">
+              <div className="font-medium text-green-900 mb-1">Changes not in insights yet</div>
+              <div className="text-sm text-green-700">
                 We&apos;ve noticed you updated your basic health details. Insights will update in the background when you leave Health Setup.
               </div>
             </div>
           </div>
         </div>
       )}
-      {showValidationError && !isStepComplete && (
-        <div className="mb-4 p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-700">
-          Please fill weight, birthdate, height, gender, body type, goal, and intensity before continuing.
-          {!hasGender && (
-            <div className="mt-1 text-red-600">
-              Use the Back button to select your gender on the previous step.
-            </div>
-          )}
+      {!isStepComplete && (
+        <div className="mb-4 p-3 rounded-lg border text-sm" role={showValidationError ? 'alert' : 'status'}>
+          <strong>Still needed</strong> · {remainingFields.join(', ')}
         </div>
       )}
-        <div className="flex justify-between">
+      <div className="flex justify-between">
         <button type="button" className="border border-green-600 text-green-600 px-6 py-3 rounded-lg hover:bg-green-600 hover:text-white transition-colors" onClick={handleBackWithGuard}>Back</button>
-        <div className="flex space-x-3">
-        <button 
-          type="button"
-          className="text-gray-600 hover:text-gray-900 px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-          disabled={!isStepComplete}
-          onClick={() => {
-            if (!isStepComplete) {
-              setShowValidationError(true);
-              return;
-            }
-            handleNextWithGuard();
-          }}
-        >
-          Skip
-        </button>
-          <button 
-            type="button"
-            className="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed" 
-            disabled={!isStepComplete}
-            onClick={handleNextWithGuard}
-          >
-            Next
-          </button>
-        </div>
+        <button type="button" className="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+          disabled={!isStepComplete} onClick={handleNextWithGuard}>Next</button>
       </div>
       <UpdateInsightsPopup
         isOpen={showUpdatePopup}
@@ -3909,6 +3866,45 @@ const PhysicalStep = memo(function PhysicalStep({
     </div>
   );
 });
+
+const setupSymbols = {
+  movement: 'M2 12h5l3-8 4 16 3-8h5',
+  walking: 'M12 7l-2 7 5 3 1 5 M6 13l1-4 5-2 4 5 4 1 M10 14l-2 5-4 3 M15 3a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+  sleep: 'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',
+  'Mental Health': 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 14q4 5 8 0 M9 9v1 M15 9v1',
+  Digestive: 'M10 3v6c0 3-1 4-3 6-2 2-2 3-2 6 M14 3v4c2-2 7-1 7 5 0 7-5 8-9 6-2-1-3 1-3 3',
+  'Skin & Hair': 'M12 2C9 7 5 10 5 14a7 7 0 0 0 14 0c0-4-4-7-7-12Z M9 14q0 3 3 3',
+  'Energy & Physical': 'M14 2 4 14h7l-1 8 10-12h-7Z',
+  Other: 'M12 21 3.6 12A5.4 5.4 0 0 1 12 5a5.4 5.4 0 0 1 8.4 7Z',
+}
+
+function SetupSymbol({ icon }: { icon: keyof typeof setupSymbols }) {
+  return (
+    <svg data-symbol="" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d={setupSymbols[icon]} />
+    </svg>
+  )
+}
+
+function SelectionRow({ name, icon, detail, onRemove }: {
+  name: string, icon: keyof typeof setupSymbols, detail?: string, onRemove: () => void
+}) {
+  return (
+    <li>
+      <SetupSymbol icon={icon} />
+      <div>
+        <strong>{name}</strong>
+        {detail && <span>{detail}</span>}
+      </div>
+      <button type="button" aria-label={`Remove ${name}`} title={`Remove ${name}`} onClick={onRemove}>
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M6 6l12 12M18 6 6 18"/>
+        </svg>
+      </button>
+    </li>
+  )
+}
 
 function ExerciseStep({ onNext, onBack, initial, onPartialSave, onUnsavedChange, onInsightsSaved }: { onNext: (data: any) => void, onBack: () => void, initial?: any, onPartialSave?: (data: any) => void, onUnsavedChange?: () => void, onInsightsSaved?: () => void }) {
   const initialSnapshotRef = useRef<any>(null);
@@ -3957,7 +3953,7 @@ function ExerciseStep({ onNext, onBack, initial, onPartialSave, onUnsavedChange,
     const initialDurations = baseline?.exerciseDurations || {};
     const hasChanged =
       exerciseFrequency !== initialFrequency ||
-      JSON.stringify(exerciseTypes.sort()) !== JSON.stringify(initialTypes.sort()) ||
+      JSON.stringify([...exerciseTypes].sort()) !== JSON.stringify([...initialTypes].sort()) ||
       JSON.stringify(exerciseDurations) !== JSON.stringify(initialDurations);
     setHasUnsavedChanges(hasChanged && (exerciseFrequency || exerciseTypes.length > 0));
     if (hasChanged && onUnsavedChange) {
@@ -4048,17 +4044,17 @@ function ExerciseStep({ onNext, onBack, initial, onPartialSave, onUnsavedChange,
 
   return (
     <div className="max-w-md mx-auto">
-      <div className="bg-white rounded-lg shadow-sm p-6">
+      <div data-card="" className="bg-white rounded-lg shadow-sm p-6">
         <h2 className="text-2xl font-bold mb-4">How often do you exercise?</h2>
-        <p className="mb-2 text-gray-600">This helps us understand your activity level for better recommendations.</p>
+        <p className="mb-2 text-gray-600">Choose a typical week. You can record individual workouts later.</p>
         <p className="mb-6 text-gray-600">
-          Note: Exercise insights are only relevant when a health device is connected; we don’t generate an Exercise insight section otherwise.
+          Connect a health device to see the separate Exercise insight.
         </p>
         
         <div className="mb-6">
           <select 
             className="w-full rounded-lg border border-gray-300 px-3 py-3 focus:border-green-500 focus:ring-1 focus:ring-green-500 text-gray-700"
-            value={exerciseFrequency}
+            aria-label="Days of exercise each week" value={exerciseFrequency}
             onChange={(e) => setExerciseFrequency(e.target.value)}
           >
             <option value="">Select frequency...</option>
@@ -4073,261 +4069,41 @@ function ExerciseStep({ onNext, onBack, initial, onPartialSave, onUnsavedChange,
         </div>
 
         <h3 className="text-xl font-bold mb-4">What type of exercise do you do?</h3>
-        <p className="mb-4 text-gray-600">Select all that apply to your routine.</p>
+        <p className="mb-4 text-gray-600">Select your activities and enter the usual minutes per session.</p>
         
-        <div className="mb-4 space-y-2">
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="walking"
-              checked={exerciseTypes.includes('Walking')}
-              onChange={(e) => toggleExercise('Walking', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="walking" className="text-gray-700 cursor-pointer">Walking</label>
-            {exerciseTypes.includes('Walking') && (
+        <div data-options="" className="mb-4">
+          {[
+            ['walking', 'Walking'], ['running', 'Running'], ['swimming', 'Swimming'],
+            ['biking', 'Bike riding'], ['mma', 'MMA'], ['boxing', 'Boxing'],
+            ['jujitsu', 'Jujitsu'], ['karate', 'Karate'], ['bodybuilding', 'Body Building'],
+            ['yoga', 'Yoga'], ['pilates', 'Pilates'],
+          ].map(([id, activity]) => (
+            <div key={id} className="flex items-center gap-2">
               <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Walking'] || ''}
-                onChange={(e) => handleDurationChange('Walking', e.target.value)}
-                onFocus={() => handleDurationChange('Walking', '')}
+                type="checkbox"
+                id={id}
+                checked={exerciseTypes.includes(activity)}
+                onChange={(e) => toggleExercise(activity, e.target.checked)}
+                className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
               />
-            )}
-          </div>
-          
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="running"
-              checked={exerciseTypes.includes('Running')}
-              onChange={(e) => toggleExercise('Running', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="running" className="text-gray-700 cursor-pointer">Running</label>
-            {exerciseTypes.includes('Running') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Running'] || ''}
-                onChange={(e) => handleDurationChange('Running', e.target.value)}
-                onFocus={() => handleDurationChange('Running', '')}
-              />
-            )}
-          </div>
-          
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="swimming"
-              checked={exerciseTypes.includes('Swimming')}
-              onChange={(e) => toggleExercise('Swimming', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="swimming" className="text-gray-700 cursor-pointer">Swimming</label>
-            {exerciseTypes.includes('Swimming') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Swimming'] || ''}
-                onChange={(e) => handleDurationChange('Swimming', e.target.value)}
-                onFocus={() => handleDurationChange('Swimming', '')}
-              />
-            )}
-          </div>
-          
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="biking"
-              checked={exerciseTypes.includes('Bike riding')}
-              onChange={(e) => toggleExercise('Bike riding', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="biking" className="text-gray-700 cursor-pointer">Bike riding</label>
-            {exerciseTypes.includes('Bike riding') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Bike riding'] || ''}
-                onChange={(e) => handleDurationChange('Bike riding', e.target.value)}
-                onFocus={() => handleDurationChange('Bike riding', '')}
-              />
-            )}
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="mma"
-              checked={exerciseTypes.includes('MMA')}
-              onChange={(e) => toggleExercise('MMA', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="mma" className="text-gray-700 cursor-pointer">MMA</label>
-            {exerciseTypes.includes('MMA') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['MMA'] || ''}
-                onChange={(e) => handleDurationChange('MMA', e.target.value)}
-                onFocus={() => handleDurationChange('MMA', '')}
-              />
-            )}
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="boxing"
-              checked={exerciseTypes.includes('Boxing')}
-              onChange={(e) => toggleExercise('Boxing', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="boxing" className="text-gray-700 cursor-pointer">Boxing</label>
-            {exerciseTypes.includes('Boxing') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Boxing'] || ''}
-                onChange={(e) => handleDurationChange('Boxing', e.target.value)}
-                onFocus={() => handleDurationChange('Boxing', '')}
-              />
-            )}
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="jujitsu"
-              checked={exerciseTypes.includes('Jujitsu')}
-              onChange={(e) => toggleExercise('Jujitsu', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="jujitsu" className="text-gray-700 cursor-pointer">Jujitsu</label>
-            {exerciseTypes.includes('Jujitsu') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Jujitsu'] || ''}
-                onChange={(e) => handleDurationChange('Jujitsu', e.target.value)}
-                onFocus={() => handleDurationChange('Jujitsu', '')}
-              />
-            )}
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="karate"
-              checked={exerciseTypes.includes('Karate')}
-              onChange={(e) => toggleExercise('Karate', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="karate" className="text-gray-700 cursor-pointer">Karate</label>
-            {exerciseTypes.includes('Karate') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Karate'] || ''}
-                onChange={(e) => handleDurationChange('Karate', e.target.value)}
-                onFocus={() => handleDurationChange('Karate', '')}
-              />
-            )}
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="bodybuilding"
-              checked={exerciseTypes.includes('Body Building')}
-              onChange={(e) => toggleExercise('Body Building', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="bodybuilding" className="text-gray-700 cursor-pointer">Body Building</label>
-            {exerciseTypes.includes('Body Building') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Body Building'] || ''}
-                onChange={(e) => handleDurationChange('Body Building', e.target.value)}
-                onFocus={() => handleDurationChange('Body Building', '')}
-              />
-            )}
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="yoga"
-              checked={exerciseTypes.includes('Yoga')}
-              onChange={(e) => toggleExercise('Yoga', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="yoga" className="text-gray-700 cursor-pointer">Yoga</label>
-            {exerciseTypes.includes('Yoga') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Yoga'] || ''}
-                onChange={(e) => handleDurationChange('Yoga', e.target.value)}
-                onFocus={() => handleDurationChange('Yoga', '')}
-              />
-            )}
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <input
-              type="checkbox"
-              id="pilates"
-              checked={exerciseTypes.includes('Pilates')}
-              onChange={(e) => toggleExercise('Pilates', e.target.checked)}
-              className="w-4 h-4 text-green-600 bg-gray-100 border-gray-300 rounded focus:ring-green-500 focus:ring-2"
-            />
-            <label htmlFor="pilates" className="text-gray-700 cursor-pointer">Pilates</label>
-            {exerciseTypes.includes('Pilates') && (
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="ml-auto w-24 rounded border border-gray-200 px-2 py-1 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-500"
-                placeholder="mins"
-                value={exerciseDurations['Pilates'] || ''}
-                onChange={(e) => handleDurationChange('Pilates', e.target.value)}
-                onFocus={() => handleDurationChange('Pilates', '')}
-              />
-            )}
-          </div>
+              <label htmlFor={id} className="text-gray-700 cursor-pointer">{activity}</label>
+              {exerciseTypes.includes(activity) && (
+                <label data-minutes="">
+                  <input
+                    type="number"
+                    min="0"
+                    inputMode="numeric"
+                    placeholder="—"
+                    value={exerciseDurations[activity] || ''}
+                    onChange={(e) => handleDurationChange(activity, e.target.value)}
+                    aria-label={`Minutes per session for ${activity}`}
+                    onFocus={event => event.currentTarget.select()}
+                  />
+                  <span aria-hidden="true">min</span>
+                </label>
+              )}
+            </div>
+          ))}
         </div>
 
         <div className="mb-6">
@@ -4337,7 +4113,7 @@ function ExerciseStep({ onNext, onBack, initial, onPartialSave, onUnsavedChange,
           <div className="flex gap-2">
             <input
               type="text"
-              value={customExercise}
+              aria-label="Other exercise" value={customExercise}
               onChange={(e) => setCustomExercise(e.target.value)}
               onKeyPress={(e) => {
                 if (e.key === 'Enter' && customExercise.trim()) {
@@ -4367,25 +4143,19 @@ function ExerciseStep({ onNext, onBack, initial, onPartialSave, onUnsavedChange,
         </div>
 
         {exerciseTypes.length > 0 && (
-          <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-700 mb-2">Selected exercises:</h4>
-            <div className="flex flex-wrap gap-2">
-              {exerciseTypes.map((type, index) => (
-                <span 
-                  key={index}
-                  className="inline-flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm"
-                >
-                  {type}
-                  <button
-                    onClick={() => setExerciseTypes(exerciseTypes.filter(t => t !== type))}
-                    className="text-green-600 hover:text-green-800 ml-1"
-                  >
-                    ×
-                  </button>
-                </span>
+          <section data-selected="" aria-labelledby="routine-title">
+            <header>
+              <h3 id="routine-title">Your routine</h3>
+              {exerciseFrequency && exerciseFrequency !== 'not specified' && <span>{exerciseFrequency}</span>}
+            </header>
+            <ul>
+              {exerciseTypes.map(type => (
+                <SelectionRow key={type} name={type} icon={type === 'Walking' ? 'walking' : 'movement'}
+                  detail={exerciseDurations[type] ? `${exerciseDurations[type]} min per session` : undefined}
+                  onRemove={() => toggleExercise(type, false)} />
               ))}
-            </div>
-          </div>
+            </ul>
+          </section>
         )}
 
         <div className="flex justify-between pt-4">
@@ -4472,8 +4242,8 @@ function HealthGoalsStep({ onNext, onBack, initial, onPartialSave, onUnsavedChan
     const baseline = initialSnapshotRef.current || initial || {};
     const initialGoals = baseline?.goals || [];
     const initialCustomGoals = baseline?.customGoals || [];
-    const goalsChanged = JSON.stringify(goals.sort()) !== JSON.stringify(initialGoals.sort());
-    const customGoalsChanged = JSON.stringify(customGoals.sort()) !== JSON.stringify(initialCustomGoals.sort());
+    const goalsChanged = JSON.stringify([...goals].sort()) !== JSON.stringify([...initialGoals].sort());
+    const customGoalsChanged = JSON.stringify([...customGoals].sort()) !== JSON.stringify([...initialCustomGoals].sort());
     setHasUnsavedChanges((goalsChanged || customGoalsChanged) && (goals.length > 0 || customGoals.length > 0));
     if ((goalsChanged || customGoalsChanged) && onUnsavedChange) {
       onUnsavedChange();
@@ -4705,48 +4475,40 @@ function HealthGoalsStep({ onNext, onBack, initial, onPartialSave, onUnsavedChan
 
   return (
     <div className="max-w-md mx-auto">
-      <div className="bg-white rounded-lg shadow-sm p-6">
-        {/* Sticky Top Next Button */}
+      <div data-card="" className="bg-white rounded-lg shadow-sm p-6">
+        <h2 className="text-2xl font-bold mb-4">What would you like to improve?</h2>
+        <p className="mb-6 text-gray-600">
+          Pick at least one goal for Insights. Search for a concern or add your own.
+        </p>
+        <div className="mb-4" />
+        
         {goals.length > 0 && (
-          <div className="sticky top-0 bg-white border-b border-gray-200 -mx-6 px-6 py-3 mb-4 z-10">
-            <button 
-              className="w-full bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors text-sm font-medium"
+          <section data-selected="" aria-labelledby="selected-goals">
+            <header>
+              <h3 id="selected-goals">Your goals</h3>
+              <span>{goals.length} selected</span>
+            </header>
+            <ul>
+              {goals.map((goal: string) => {
+                const category = (Object.keys(goalCategories) as Array<keyof typeof goalCategories>)
+                  .find(key => goalCategories[key].includes(goal))
+                return <SelectionRow key={goal} name={goal}
+                  icon={goal === 'Sleep Quality' || goal === 'Insomnia' ? 'sleep' : category ?? 'Other'}
+                  onRemove={() => removeGoal(goal)} />
+              })}
+            </ul>
+          </section>
+        )}
+
+        {/* Quick access when a goal has been selected */}
+        {goals.length > 0 && (
+          <div className="mb-5">
+            <button
+              className="w-full bg-green-600 text-white px-4 py-3 rounded-lg hover:bg-green-700 transition-colors text-sm font-medium"
               onClick={handleNext}
             >
               Continue with {goals.length} goal{goals.length > 1 ? 's' : ''} →
             </button>
-          </div>
-        )}
-
-        <h2 className="text-2xl font-bold mb-4">Which health concerns are you most interested in improving?</h2>
-        <p className="mb-6 text-gray-600">
-          Search and select the areas you'd like to focus on. You can add custom concerns too! 🎯
-        </p>
-        <div className="mb-4" />
-        
-        {/* Selected Goals as Chips */}
-        {goals.length > 0 && (
-          <div className="mb-4">
-            <div className="text-sm font-medium text-gray-700 mb-2">Selected ({goals.length}):</div>
-            <div className="flex flex-wrap gap-2">
-              {goals.map((goal: string) => (
-                <div
-                  key={goal}
-                  className="inline-flex items-center gap-1 bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm"
-                >
-                  <span>{goal}</span>
-                  <button
-                    onClick={() => removeGoal(goal)}
-                    className="hover:bg-green-200 rounded-full p-0.5 transition-colors"
-                    aria-label={`Remove ${goal}`}
-                  >
-                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
-              ))}
-            </div>
           </div>
         )}
 
@@ -4757,7 +4519,7 @@ function HealthGoalsStep({ onNext, onBack, initial, onPartialSave, onUnsavedChan
               className="w-full rounded-lg border border-gray-300 px-4 py-3 pr-10 focus:border-green-500 focus:ring-1 focus:ring-green-500 transition-colors"
               type="text"
               placeholder="Search health concerns or add your own..."
-              value={searchTerm}
+              aria-label="Search health goals" value={searchTerm}
               onChange={e => handleSearchChange(e.target.value)}
               onFocus={handleSearchFocus}
               onBlur={handleSearchBlur}
@@ -4808,7 +4570,7 @@ function HealthGoalsStep({ onNext, onBack, initial, onPartialSave, onUnsavedChan
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                       </svg>
-                      <span>Add "{searchTerm.trim()}"</span>
+                      <span>Add this goal</span>
                     </div>
                   </button>
                 </>
@@ -4834,57 +4596,45 @@ function HealthGoalsStep({ onNext, onBack, initial, onPartialSave, onUnsavedChan
 
         {/* Category Browser (always visible when not searching) */}
         {!showSuggestions && !searchTerm && (
-          <div className="mb-6">
-            <div className="text-sm font-medium text-gray-700 mb-3">Browse by category:</div>
-            <div className="space-y-3">
-              {Object.entries(goalCategories).map(([category, categoryGoals]) => (
-                <div key={category} className="border border-gray-200 rounded-lg overflow-hidden">
-                  <div className="bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700">
-                    {category}
-                  </div>
-                  <div className="p-3">
-                    <div className="flex flex-wrap gap-2">
-                      {(expandedCategories.has(category) ? categoryGoals : categoryGoals.slice(0, 6))
-                        .filter(goal => !goals.includes(goal)) // Hide already selected goals
-                        .map((goal) => (
-                        <button
-                          key={goal}
-                          onClick={() => selectGoal(goal)}
-                          className="px-3 py-1 text-sm border border-green-200 text-green-700 rounded-full hover:bg-green-50 transition-colors"
-                        >
+          <section data-categories="" aria-labelledby="browse-goals">
+            <h3 id="browse-goals">Browse by category</h3>
+            {(Object.keys(goalCategories) as Array<keyof typeof goalCategories>).map((category, index) => {
+              const expanded = expandedCategories.has(category)
+              return (
+                <div key={category}>
+                  <button type="button" aria-expanded={expanded} aria-controls={`setup-goals-${index}`}
+                    onClick={() => setExpandedCategories(prev => {
+                      const next = new Set(prev)
+                      if (expanded) next.delete(category)
+                      else next.add(category)
+                      return next
+                    })}>
+                    <SetupSymbol icon={category} />
+                    <span>{category}</span>
+                    <svg aria-hidden="true" className={expanded ? 'rotate-180' : ''} width="20" height="20"
+                      viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                  <div id={`setup-goals-${index}`} hidden={!expanded}>
+                    {goalCategories[category].map(goal => {
+                      const selected = goals.includes(goal)
+                      return (
+                        <button key={goal} type="button" aria-pressed={selected}
+                          onClick={() => selected ? removeGoal(goal) : selectGoal(goal)}>
                           {goal}
+                          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d={selected ? 'm4 12 5 5L20 6' : 'M5 12h14 M12 5v14'}/>
+                          </svg>
                         </button>
-                      ))}
-                      {categoryGoals.filter(goal => !goals.includes(goal)).length > 6 && !expandedCategories.has(category) && (
-                        <button
-                          onClick={() => {
-                            setExpandedCategories(prev => new Set(Array.from(prev).concat(category)));
-                          }}
-                          className="px-3 py-1 text-sm text-gray-500 border border-gray-200 rounded-full hover:bg-gray-50"
-                        >
-                          +{categoryGoals.filter(goal => !goals.includes(goal)).length - 6} more
-                        </button>
-                      )}
-                      {expandedCategories.has(category) && categoryGoals.filter(goal => !goals.includes(goal)).length > 6 && (
-                        <button
-                          onClick={() => {
-                            setExpandedCategories(prev => {
-                              const newSet = new Set(prev);
-                              newSet.delete(category);
-                              return newSet;
-                            });
-                          }}
-                          className="px-3 py-1 text-sm text-gray-500 border border-gray-200 rounded-full hover:bg-gray-50"
-                        >
-                          Show less
-                        </button>
-                      )}
-                    </div>
+                      )
+                    })}
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
+              )
+            })}
+          </section>
         )}
 
         {/* Navigation Buttons */}
@@ -4896,7 +4646,7 @@ function HealthGoalsStep({ onNext, onBack, initial, onPartialSave, onUnsavedChan
             Back
           </button>
           <div className="flex space-x-3">
-            <button 
+            {!goals.length && !customGoals.length && <button
               className="text-gray-600 hover:text-gray-900 px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors"
               onClick={() => {
                 if (shouldBlockNavigation) {
@@ -4907,7 +4657,7 @@ function HealthGoalsStep({ onNext, onBack, initial, onPartialSave, onUnsavedChan
               }}
             >
               Skip
-            </button>
+            </button>}
             <button 
               className="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors" 
               onClick={handleNext}
@@ -5064,9 +4814,9 @@ function HealthSituationsStep({ onNext, onBack, initial, onPartialSave, onUnsave
 
   return (
     <div className="max-w-2xl mx-auto mt-8">
-      <div className="bg-white rounded-lg shadow-sm p-6">
+      <div data-card="" className="bg-white rounded-lg shadow-sm p-6">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-2xl font-bold">Tell us about your current health situation</h2>
+          <h2 className="text-2xl font-bold">Your health situation</h2>
           <button 
             onClick={handleBack}
             className="text-gray-600 hover:text-gray-900 flex items-center"
@@ -5078,33 +4828,18 @@ function HealthSituationsStep({ onNext, onBack, initial, onPartialSave, onUnsave
           </button>
         </div>
 
-        <div className="bg-blue-50 border-l-4 border-blue-400 p-4 mb-6">
-          <div className="flex">
-            <div className="flex-shrink-0">
-              <svg className="h-5 w-5 text-blue-400" fill="currentColor" viewBox="0 0 20 20">
-                <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-              </svg>
-            </div>
-            <div className="ml-3">
-              <p className="text-sm text-blue-700">
-                <strong>Why we ask:</strong> The more detailed information you provide about your current health situation, 
-                the better our AI can analyze your data and provide personalized recommendations. This section is optional, 
-                but we highly recommend completing it for the most accurate insights.
-              </p>
-            </div>
-          </div>
-        </div>
+        <p data-note="">
+          <strong>Optional</strong> · Share what you’re tracking, any ongoing conditions and how your routine affects you. Helfi can use these details to personalise your report.
+        </p>
 
         <div className="space-y-6">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              What health issues are you currently monitoring or concerned about?
-            </label>
+            <label htmlFor="setup-healthIssues" className="block text-sm font-medium text-gray-700 mb-2">What are you tracking?</label>
             <textarea
               className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-green-500 focus:ring-1 focus:ring-green-500 resize-none"
               rows={4}
-              placeholder="e.g., High blood pressure, elevated cholesterol, digestive issues, sleep problems, joint pain, fatigue, etc."
-              value={healthIssues}
+              placeholder="For example, I feel tired most afternoons."
+              id="setup-healthIssues" value={healthIssues}
               onChange={(e) => {
                 if (skipped) setSkipped(false);
                 setHealthIssues(e.target.value);
@@ -5113,14 +4848,12 @@ function HealthSituationsStep({ onNext, onBack, initial, onPartialSave, onUnsave
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Do you have any ongoing health problems or chronic conditions?
-            </label>
+            <label htmlFor="setup-healthProblems" className="block text-sm font-medium text-gray-700 mb-2">Any ongoing conditions?</label>
             <textarea
               className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-green-500 focus:ring-1 focus:ring-green-500 resize-none"
               rows={4}
-              placeholder="e.g., Diabetes, hypertension, arthritis, thyroid issues, heart conditions, autoimmune disorders, etc."
-              value={healthProblems}
+              placeholder="For example, I have an underactive thyroid."
+              id="setup-healthProblems" value={healthProblems}
               onChange={(e) => {
                 if (skipped) setSkipped(false);
                 setHealthProblems(e.target.value);
@@ -5129,14 +4862,12 @@ function HealthSituationsStep({ onNext, onBack, initial, onPartialSave, onUnsave
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Any additional health information you'd like to share?
-            </label>
+            <label htmlFor="setup-additionalInfo" className="block text-sm font-medium text-gray-700 mb-2">What else should Helfi know?</label>
             <textarea
               className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-green-500 focus:ring-1 focus:ring-green-500 resize-none"
               rows={4}
-              placeholder="e.g., Family history, recent symptoms, lifestyle factors, stress levels, dietary restrictions, allergies, etc."
-              value={additionalInfo}
+              placeholder="For example, I work two late shifts each week."
+              id="setup-additionalInfo" value={additionalInfo}
               onChange={(e) => {
                 if (skipped) setSkipped(false);
                 setAdditionalInfo(e.target.value);
@@ -5145,6 +4876,9 @@ function HealthSituationsStep({ onNext, onBack, initial, onPartialSave, onUnsave
           </div>
         </div>
 
+        {(healthIssues.trim() || healthProblems.trim() || additionalInfo.trim()) && (
+          <p className="mt-5 text-sm text-gray-700">Choose Continue to include your notes. Skip for now clears them from setup.</p>
+        )}
         <div className="flex justify-between mt-8">
           <button
             onClick={handleSkip}
@@ -5399,7 +5133,6 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
         return;
       }
       
-      console.log('Populating form for edit:', supplement);
       
       // Clear any existing form state first
       setFrontImage(null);
@@ -5461,6 +5194,13 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
         });
       }
       
+      // Matching amounts follow the main field. Keep genuine per-time differences.
+      for (const time of timingArray) {
+        if (timingDosagesObj[time] === baseDosage && timingDosageUnitsObj[time] === baseUnit) {
+          delete timingDosagesObj[time];
+          delete timingDosageUnitsObj[time];
+        }
+      }
       setPhotoTiming(timingArray);
       setPhotoTimingDosages(timingDosagesObj);
       setPhotoTimingDosageUnits(timingDosageUnitsObj);
@@ -5468,7 +5208,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
       const scheduleInfo = supplement.scheduleInfo || 'Daily';
       setPhotoDosageSchedule(scheduleInfo === 'Daily' ? 'daily' : 'specific');
       if (scheduleInfo !== 'Daily' && scheduleInfo) {
-        setPhotoSelectedDays(scheduleInfo.split(', ').filter(Boolean));
+        setPhotoSelectedDays(scheduleInfo.split(',').map((day: string) => day.trim()).filter(Boolean));
       } else {
         setPhotoSelectedDays([]);
       }
@@ -5546,6 +5286,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
   }, [beforeUnloadHandler]);
 
   const handleUploadMethodChange = (method: 'manual' | 'photo') => {
+    if (method === uploadMethod || isUploadingImages) return;
     setUploadMethod(method);
     setUploadError(null);
     if (method === 'manual') {
@@ -5554,13 +5295,9 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
       setNameError(null);
       setFrontImage(null);
       setBackImage(null);
-      setPhotoDosage('');
-      setPhotoDosageUnit('mg');
-      setPhotoTiming([]);
-      setPhotoTimingDosages({});
-      setPhotoTimingDosageUnits({});
-      setPhotoDosageSchedule('daily');
-      setPhotoSelectedDays([]);
+      setFrontPreviewUrl(null);
+      setBackPreviewUrl(null);
+      setImageQualityWarning({});
     } else {
       setName('');
       setNameSuggestions([]);
@@ -5586,6 +5323,10 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
   const [photoDosageSchedule, setPhotoDosageSchedule] = useState<'daily' | 'specific'>('daily');
   const [photoSelectedDays, setPhotoSelectedDays] = useState<string[]>([]);
 
+  const doseError = Boolean(
+    (photoDosage && !isDoseAmount(photoDosage)) ||
+    photoTiming.some(time => photoTimingDosages[time] && !isDoseAmount(photoTimingDosages[time]))
+  )
   const timingOptions = ['Morning', 'Afternoon', 'Evening', 'Before Bed'];
   const dosageUnits = ['mg', 'mcg', 'g', 'IU', 'FUs', 'capsules', 'tablets', 'drops', 'ml', 'tsp', 'tbsp'];
   const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -5642,15 +5383,15 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
         ? (formattedManualName && photoDosage && photoTiming.length > 0 && (photoDosageSchedule === 'specific' ? photoSelectedDays.length > 0 : true))
         : (frontImage && backImage && photoDosage && photoTiming.length > 0 && (photoDosageSchedule === 'specific' ? photoSelectedDays.length > 0 : true));
     
-    if (hasRequiredData) {
+    if (hasRequiredData && !doseError && !isUploadingImages) {
       setIsUploadingImages(true);
       // Combine timing and individual dosages with units for photos
       const timingWithDosages = photoTiming.map(time => {
-        const timeSpecificDosage = photoTimingDosages[time];
+        const timeSpecificDosage = photoTimingDosages[time]?.trim();
         const timeSpecificUnit = photoTimingDosageUnits[time] || photoDosageUnit;
         return timeSpecificDosage 
           ? `${time}: ${timeSpecificDosage} ${timeSpecificUnit}` 
-          : `${time}: ${photoDosage} ${photoDosageUnit}`;
+          : `${time}: ${photoDosage.trim()} ${photoDosageUnit}`;
       });
       
       const scheduleInfo = photoDosageSchedule === 'daily' ? 'Daily' : photoSelectedDays.join(', ');
@@ -5667,7 +5408,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
           imageUrl: null,
           method: 'manual',
           name: finalName,
-          dosage: `${photoDosage} ${photoDosageUnit}`,
+          dosage: `${photoDosage.trim()} ${photoDosageUnit}`,
           timing: timingWithDosages,
           scheduleInfo: scheduleInfo,
           dateAdded: isEditing ? supplements[editingIndex].dateAdded : currentDate
@@ -5705,6 +5446,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
         }
 
         clearForm();
+        clearPhotoForm();
         setUploadError(null);
         setIsUploadingImages(false);
         return;
@@ -5755,7 +5497,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
         imageUrl: imageUrl,
         method: 'photo',
         name: supplementName,
-        dosage: `${photoDosage} ${photoDosageUnit}`,
+        dosage: `${photoDosage.trim()} ${photoDosageUnit}`,
         timing: timingWithDosages,
         scheduleInfo: scheduleInfo,
         dateAdded: isEditing ? supplements[editingIndex].dateAdded : currentDate
@@ -5849,7 +5591,18 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
     }
   };
 
+  const productDraft = Boolean(editingIndex !== null || name.trim() || frontImage || backImage ||
+    photoDosage || photoTiming.length || photoSelectedDays.length);
+  const [showDraftNotice, setShowDraftNotice] = useState(false);
+  const canContinue = () => {
+    if (isUploadingImages) return false;
+    if (!productDraft) return true;
+    setShowDraftNotice(true);
+    return false;
+  };
+
   const handleNext = () => {
+    if (!canContinue()) return;
     requestNavigation(() => {
       onNext({ supplements: supplementsToSave && supplementsToSave.length ? supplementsToSave : supplements });
     }, triggerPopup);
@@ -5873,8 +5626,10 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
   };
 
   const clearPhotoForm = () => {
-    setFrontImage(null); 
-    setBackImage(null); 
+    setImageQualityWarning({});
+    setShowDraftNotice(false);
+    setFrontImage(null);
+    setBackImage(null);
     setFrontPreviewUrl(null);
     setBackPreviewUrl(null);
     setPhotoDosage(''); 
@@ -5894,7 +5649,6 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
       return;
     }
     
-    console.log('Editing supplement:', supplement);
     
     setEditingIndex(index);
     setShowDropdown(null);
@@ -5922,15 +5676,15 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
 
   return (
     <div className="max-w-md mx-auto">
-      <div className="bg-white rounded-lg shadow-sm p-6">
-        <h2 className="text-2xl font-bold mb-4">Upload your supplements</h2>
+      <div data-card="" className="bg-white rounded-lg shadow-sm p-6">
+        <h2 className="text-2xl font-bold mb-4">Add your supplements</h2>
         {editingIndex !== null && (
-          <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+          <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg">
             <div className="flex items-center space-x-2">
-              <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
               </svg>
-              <span className="text-blue-900 font-medium">Editing: {supplements[editingIndex]?.name || 'Supplement'}</span>
+              <span className="text-green-900 font-medium">Editing: {supplements[editingIndex]?.name || 'Supplement'}</span>
               <button
                 onClick={() => {
                   setEditingIndex(null);
@@ -5938,19 +5692,20 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                   clearForm();
                   setUploadMethod('photo');
                 }}
-                className="ml-auto text-blue-600 hover:text-blue-800 text-sm"
+                className="ml-auto text-green-600 hover:text-green-800 text-sm"
               >
                 Cancel
               </button>
             </div>
           </div>
         )}
-        <p className="mb-6 text-gray-600">Add photos of both the front and back of your supplement bottles/packets, or type the brand + product name.</p>
+        <p className="mb-6 text-gray-600">Add one product at a time. Take photos of both sides of the label or type the brand and name. If you take none, choose Next.</p>
 
         <div className="mb-4">
-          <div className="flex w-full rounded-lg border border-gray-200 overflow-hidden">
+          <div data-method="" role="group" aria-label="How to add a product" className="flex w-full rounded-lg border border-gray-200">
             <button
               type="button"
+              aria-pressed={uploadMethod === 'photo'}
               onClick={() => handleUploadMethodChange('photo')}
               className={`flex-1 px-4 py-2 text-sm font-medium ${uploadMethod === 'photo' ? 'bg-helfi-green text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
             >
@@ -5958,6 +5713,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
             </button>
             <button
               type="button"
+              aria-pressed={uploadMethod === 'manual'}
               onClick={() => handleUploadMethodChange('manual')}
               className={`flex-1 px-4 py-2 text-sm font-medium ${uploadMethod === 'manual' ? 'bg-helfi-green text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
             >
@@ -5968,8 +5724,8 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
 
         {uploadMethod === 'manual' && (
           <div className="mb-6">
-            <label className="block text-sm font-medium text-gray-700 mb-2">Brand + product name *</label>
-            <input
+            <label htmlFor="setup-product" className="block text-sm font-medium text-gray-700 mb-2">Brand + product name *</label>
+            <input id="setup-product"
               type="text"
               value={name}
               onChange={(e) => {
@@ -5980,7 +5736,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
               className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-helfi-green"
               placeholder="e.g., Thorne - Magnesium Bisglycinate"
             />
-            <div className="mt-1 text-xs text-gray-500">We’ll auto‑capitalize and clean formatting.</div>
+            <div className="mt-1 text-xs text-gray-500">Check the name against your label before adding it.</div>
             {nameLoading && (
               <div className="mt-2 text-xs text-gray-500">Searching…</div>
             )}
@@ -5988,22 +5744,26 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
               <div className="mt-2 text-xs text-red-600">{nameError}</div>
             )}
             {nameSuggestions.length > 0 && (
-              <div className="mt-2 border border-gray-200 rounded-lg bg-white shadow-sm max-h-56 overflow-y-auto">
+              <ul className="mt-2 max-h-56 divide-y divide-gray-200 overflow-y-auto">
                 {nameSuggestions.map((item, idx) => (
-                  <button
-                    key={`${item.name}-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      setName(formatManualName(item.name));
-                      setNameSuggestions([]);
-                    }}
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 flex items-center justify-between"
-                  >
-                    <span>{item.name}</span>
-                    <span className="text-xs text-gray-400 uppercase">{item.source}</span>
-                  </button>
+                  <li key={`${item.name}-${idx}`} data-lookup-row="" className="py-2">
+                    <div className="min-w-0 text-sm">
+                      <div className="font-semibold">{item.name}</div>
+                      <div className="text-xs text-gray-600">{item.source}</div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Use ${item.name} from ${item.source}`}
+                      onClick={() => {
+                        setName(formatManualName(item.name));
+                        setNameSuggestions([]);
+                      }}
+                    >
+                      Use
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </div>
         )}
@@ -6091,14 +5851,17 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                     </div>
                   ) : (
                     <div className="m-auto text-center">
-                      <div className="text-gray-400 text-2xl mb-1">📷</div>
-                      <div className="text-sm text-gray-600">Tap to take photo</div>
+                      <svg aria-hidden="true" className="mx-auto h-7 w-7 text-[#267245] mb-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65">
+                        <path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z" />
+                        <circle cx="12" cy="13" r="4" />
+                      </svg>
+                      <div className="text-sm text-gray-600">Choose or take photo</div>
                     </div>
                   )}
                 </label>
               </div>
               {imageQualityWarning.front && (
-                <div className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                <div className="mt-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
                   {imageQualityWarning.front}
                 </div>
               )}
@@ -6184,14 +5947,17 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                     </div>
                   ) : (
                     <div className="m-auto text-center">
-                      <div className="text-gray-400 text-2xl mb-1">📷</div>
-                      <div className="text-sm text-gray-600">Tap to take photo</div>
+                      <svg aria-hidden="true" className="mx-auto h-7 w-7 text-[#267245] mb-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65">
+                        <path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z" />
+                        <circle cx="12" cy="13" r="4" />
+                      </svg>
+                      <div className="text-sm text-gray-600">Choose or take photo</div>
                     </div>
                   )}
                 </label>
               </div>
               {imageQualityWarning.back && (
-                <div className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                <div className="mt-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
                   {imageQualityWarning.back}
                 </div>
               )}
@@ -6200,6 +5966,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
           </div>
         ) : null}
 
+          <div data-dose="">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Dosage *
@@ -6211,11 +5978,11 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                   inputMode="decimal"
                   step="any"
                   placeholder="e.g., 1000, 2.5" 
-                  value={photoDosage} 
+                  aria-label="Dosage" value={photoDosage}
                   onChange={e => setPhotoDosage(e.target.value)} 
                 />
                 <select
-                  value={photoDosageUnit}
+                  aria-label="Dosage unit" value={photoDosageUnit}
                   onChange={e => setPhotoDosageUnit(e.target.value)}
                   className="w-24 rounded-lg border border-gray-300 px-2 py-2 focus:border-green-500 focus:ring-1 focus:ring-green-500 text-sm"
                 >
@@ -6284,9 +6051,9 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 When do you take this supplement? *
               </label>
-              <div className="space-y-3">
+              <div data-timing="">
                 {timingOptions.map(time => (
-                  <div key={time} className="flex items-center space-x-3">
+                  <div key={time} className="flex items-center gap-2">
                     <input
                       type="checkbox"
                       checked={photoTiming.includes(time)}
@@ -6303,7 +6070,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                           type="text"
                           inputMode="decimal"
                           step="any"
-                          placeholder="Amount"
+                          placeholder={photoDosage || "Amount"} aria-label={time+" amount"}
                           value={photoTimingDosages[time] || ''}
                           className="w-16 px-2 py-1 border border-gray-300 rounded text-base focus:border-green-500 focus:ring-1 focus:ring-green-500"
                           onChange={(e) => {
@@ -6314,7 +6081,8 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                           }}
                         />
                         <select
-                          value={photoTimingDosageUnits[time] || photoDosageUnit}
+                          aria-label={time+" unit"} disabled={!photoTimingDosages[time]}
+                          value={photoTimingDosages[time] ? photoTimingDosageUnits[time] || photoDosageUnit : photoDosageUnit}
                           onChange={(e) => {
                             setPhotoTimingDosageUnits(prev => ({
                               ...prev,
@@ -6334,19 +6102,19 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
               </div>
             </div>
 
-            {/* Tip for per-timing dosages */}
-            <div className="flex items-start space-x-2 p-3 bg-amber-50 rounded-lg">
-              <div className="text-amber-600 text-lg flex-shrink-0">💡</div>
-              <div className="text-sm text-amber-800">
-                <strong>Tip:</strong> If you split your supplement throughout the day, check multiple times and enter the specific dosage for each time.
-              </div>
-            </div>
+            <p data-dose-tip="">
+              <InformationCircleIcon aria-hidden="true" className="h-5 w-5 shrink-0 text-[#267245]" />
+              <span>Each time uses the dosage above. To change it, enter a different amount and choose its unit.</span>
+            </p>
 
+            {doseError && <p className="my-3 text-sm text-red-700" role="alert">
+              Enter an amount above zero. Use a decimal point for fractions, then choose the label’s unit.
+            </p>}
             <button 
               className="w-full bg-green-600 text-white px-4 py-3 rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-300" 
               onClick={addSupplement}
               disabled={
-                isUploadingImages ||
+                doseError || isUploadingImages ||
                 (uploadMethod === 'manual'
                   ? (!formatManualName(name) || !photoDosage || photoTiming.length === 0 || (photoDosageSchedule === 'specific' && photoSelectedDays.length === 0))
                   : (editingIndex !== null 
@@ -6358,6 +6126,20 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
             >
               {isUploadingImages ? 'Uploading photos...' : (editingIndex !== null ? 'Update Supplement' : 'Add Supplement')}
             </button>
+            {productDraft && (
+              <div data-note="" role={showDraftNotice ? 'alert' : 'status'}>
+                {isUploadingImages ? 'Saving your product…' : <>
+                  <strong>{editingIndex === null ? 'Not added yet.' : 'Your changes are not saved yet.'}</strong>{' '}
+                  {showDraftNotice ? 'Before continuing, choose ' : 'Choose '}{editingIndex === null ? 'Add Supplement' : 'Update Supplement'} to include this item.
+                  <button type="button" className="block mt-2 underline font-semibold text-[#267245]" onClick={() => {
+                    setEditingIndex(null);
+                    clearForm();
+                    clearPhotoForm();
+                    setShowDraftNotice(false);
+                  }}>{editingIndex === null ? 'Clear entry' : 'Cancel edit'}</button>
+                </>}
+              </div>
+            )}
             {uploadError && (
               <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 <p className="mb-2">{uploadError}</p>
@@ -6385,7 +6167,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
         {supplements.length > 0 && (
           <div className="mb-6" id="supplements-list">
             <h3 className="text-lg font-semibold mb-3">Added Supplements ({supplements.length})</h3>
-            <div className="space-y-2">
+            <div className="space-y-4">
               {supplements
                 .sort((a: any, b: any) => new Date(b.dateAdded || 0).getTime() - new Date(a.dateAdded || 0).getTime())
                 .map((s: any, i: number) => (
@@ -6393,7 +6175,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                   <div className="flex-1">
                     {s.method === 'photo' ? (
                       <div>
-                        <div className="font-medium">📷 {getDisplayName(s.name, 'Name missing (edit to re-upload)')}</div>
+                        <div className="font-medium">{getDisplayName(s.name, 'Name missing (edit to re-upload)')}</div>
                         <div className="text-sm text-gray-600">
                           {(() => {
                             const parsedImages = parseImageValue(s.imageUrl);
@@ -6405,7 +6187,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                         <div className="text-sm text-gray-600">{s.dosage} - {Array.isArray(s.timing) ? s.timing.join(', ') : s.timing}</div>
                         <div className="text-xs text-gray-500">Schedule: {s.scheduleInfo}</div>
                         {s.dateAdded && (
-                          <div className="text-xs text-blue-600 font-medium">
+                          <div className="text-xs text-green-600 font-medium">
                             Added: {new Date(s.dateAdded).toLocaleDateString('en-US', { 
                               year: 'numeric', 
                               month: 'short', 
@@ -6422,7 +6204,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
                         <div className="text-sm text-gray-600">{s.dosage} - {Array.isArray(s.timing) ? s.timing.join(', ') : s.timing}</div>
                         <div className="text-xs text-gray-500">Schedule: {s.scheduleInfo}</div>
                         {s.dateAdded && (
-                          <div className="text-xs text-blue-600 font-medium">
+                          <div className="text-xs text-green-600 font-medium">
                             Added: {new Date(s.dateAdded).toLocaleDateString('en-US', { 
                               year: 'numeric', 
                               month: 'short', 
@@ -6486,12 +6268,12 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
 
         {/* AI Guidance Preview */}
         {supplements.length > 0 && (
-          <div className="mb-6 p-4 bg-blue-50 rounded-lg">
+          <div className="mb-6 p-4 bg-green-50 rounded-lg">
             <div className="flex items-start gap-2">
-              <div className="text-blue-600 text-xl">🤖</div>
+              <InformationCircleIcon aria-hidden="true" className="w-5 h-5 shrink-0 text-[#267245]" />
               <div className="flex-1">
-                <div className="font-medium text-blue-900">AI Analysis Ready</div>
-                <div className="text-sm text-blue-700">
+                <div className="font-medium text-green-900">Interaction check in the next step</div>
+                <div className="text-sm text-green-700">
                   Helfi can flag possible interactions and suggest questions for your pharmacist about timing and nutrition.
                 </div>
               </div>
@@ -6501,11 +6283,11 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
 
         {/* Manual Update Insights Button - Show if there are unsaved changes */}
         {!AUTO_UPDATE_INSIGHTS_ON_EXIT && hasUnsavedChanges && supplements.length > 0 && (
-          <div className="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+          <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
             <div className="flex items-center justify-between">
               <div className="flex-1">
-                <div className="font-medium text-yellow-900 mb-1">Update Insights</div>
-                <div className="text-sm text-yellow-700">
+                <div className="font-medium text-green-900 mb-1">Update Insights</div>
+                <div className="text-sm text-green-700">
                   You've added supplements that haven't been analyzed yet. Click below to update your insights.
                 </div>
               </div>
@@ -6542,7 +6324,8 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
             Next
           </button>
         </div>
-      
+      </div>
+
       {/* Update Insights Popup */}
       <UpdateInsightsPopup
         isOpen={showUpdatePopup}
@@ -6563,6 +6346,7 @@ function SupplementsStep({ onNext, onBack, initial, onNavigateToAnalysis, onPart
 
 function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequestAnalysis, onPartialSave }: { onNext: (data: any) => void, onBack: () => void, initial?: any, onNavigateToAnalysis?: (data?: any) => void, onRequestAnalysis?: () => void, onPartialSave?: (data: any) => void }) {
   const [medications, setMedications] = useState(initial?.medications || []);
+  const supplementsForCheck = Array.isArray(initial?.supplements) ? initial.supplements : [];
   const skipNextMedicationPartialSaveRef = useRef(false);
   
   // Fix data loading race condition - update medications when initial data loads
@@ -6744,7 +6528,6 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
         return;
       }
       
-      console.log('Populating form for edit:', medication);
       
       // Clear any existing form state first
       setFrontImage(null);
@@ -6806,6 +6589,13 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
         });
       }
       
+      // Matching amounts follow the main field. Keep genuine per-time differences.
+      for (const time of timingArray) {
+        if (timingDosagesObj[time] === baseDosage && timingDosageUnitsObj[time] === baseUnit) {
+          delete timingDosagesObj[time];
+          delete timingDosageUnitsObj[time];
+        }
+      }
       setPhotoTiming(timingArray);
       setPhotoTimingDosages(timingDosagesObj);
       setPhotoTimingDosageUnits(timingDosageUnitsObj);
@@ -6813,7 +6603,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
       const scheduleInfo = medication.scheduleInfo || 'Daily';
       setPhotoDosageSchedule(scheduleInfo === 'Daily' ? 'daily' : 'specific');
       if (scheduleInfo !== 'Daily' && scheduleInfo) {
-        setPhotoSelectedDays(scheduleInfo.split(', ').filter(Boolean));
+        setPhotoSelectedDays(scheduleInfo.split(',').map((day: string) => day.trim()).filter(Boolean));
       } else {
         setPhotoSelectedDays([]);
       }
@@ -6891,6 +6681,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
   }, [beforeUnloadHandler]);
 
   const handleUploadMethodChange = (method: 'manual' | 'photo') => {
+    if (method === uploadMethod || isUploadingImages) return;
     setUploadMethod(method);
     setUploadError(null);
     if (method === 'manual') {
@@ -6899,13 +6690,9 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
       setNameError(null);
       setFrontImage(null);
       setBackImage(null);
-      setPhotoDosage('');
-      setPhotoDosageUnit('mg');
-      setPhotoTiming([]);
-      setPhotoTimingDosages({});
-      setPhotoTimingDosageUnits({});
-      setPhotoDosageSchedule('daily');
-      setPhotoSelectedDays([]);
+      setFrontPreviewUrl(null);
+      setBackPreviewUrl(null);
+      setImageQualityWarning({});
     } else {
       setName('');
       setNameSuggestions([]);
@@ -6920,6 +6707,10 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
     }
   };
 
+  const doseError = Boolean(
+    (photoDosage && !isDoseAmount(photoDosage)) ||
+    photoTiming.some(time => photoTimingDosages[time] && !isDoseAmount(photoTimingDosages[time]))
+  )
   const timingOptions = ['Morning', 'Afternoon', 'Evening', 'Before Bed'];
   const dosageUnits = ['mg', 'mcg', 'g', 'IU', 'capsules', 'tablets', 'drops', 'ml', 'tsp', 'tbsp'];
   const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -6975,15 +6766,15 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
         ? (formattedManualName && photoDosage && photoTiming.length > 0 && (photoDosageSchedule === 'specific' ? photoSelectedDays.length > 0 : true))
         : (frontImage && backImage && photoDosage && photoTiming.length > 0 && (photoDosageSchedule === 'specific' ? photoSelectedDays.length > 0 : true));
     
-    if (hasRequiredData) {
+    if (hasRequiredData && !doseError && !isUploadingImages) {
       setIsUploadingImages(true);
       // Combine timing and individual dosages with units for photos
       const timingWithDosages = photoTiming.map(time => {
-        const timeSpecificDosage = photoTimingDosages[time];
+        const timeSpecificDosage = photoTimingDosages[time]?.trim();
         const timeSpecificUnit = photoTimingDosageUnits[time] || photoDosageUnit;
         return timeSpecificDosage 
           ? `${time}: ${timeSpecificDosage} ${timeSpecificUnit}` 
-          : `${time}: ${photoDosage} ${photoDosageUnit}`;
+          : `${time}: ${photoDosage.trim()} ${photoDosageUnit}`;
       });
       
       const scheduleInfo = photoDosageSchedule === 'daily' ? 'Daily' : photoSelectedDays.join(', ');
@@ -7000,7 +6791,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
           imageUrl: null,
           method: 'manual',
           name: finalName,
-          dosage: `${photoDosage} ${photoDosageUnit}`,
+          dosage: `${photoDosage.trim()} ${photoDosageUnit}`,
           timing: timingWithDosages,
           scheduleInfo: scheduleInfo,
           dateAdded: isEditing ? medications[editingIndex].dateAdded : currentDate
@@ -7038,6 +6829,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
         }
 
         clearMedForm();
+        clearMedPhotoForm();
         setUploadError(null);
         setIsUploadingImages(false);
         return;
@@ -7087,7 +6879,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
         imageUrl: imageUrl,
         method: 'photo',
         name: medicationName,
-        dosage: `${photoDosage} ${photoDosageUnit}`,
+        dosage: `${photoDosage.trim()} ${photoDosageUnit}`,
         timing: timingWithDosages,
         scheduleInfo: scheduleInfo,
         dateAdded: isEditing ? medications[editingIndex].dateAdded : currentDate
@@ -7175,15 +6967,32 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
     }
   };
 
+  const productDraft = Boolean(editingIndex !== null || name.trim() || frontImage || backImage ||
+    photoDosage || photoTiming.length || photoSelectedDays.length);
+  const [showDraftNotice, setShowDraftNotice] = useState(false);
+  const canContinue = () => {
+    if (isUploadingImages) return false;
+    if (!productDraft) return true;
+    setShowDraftNotice(true);
+    return false;
+  };
+
+  const medicationsForCheck = medicationsToSave && medicationsToSave.length ? medicationsToSave : medications;
   const handleNext = () => {
+    if (!canContinue()) return;
     requestNavigation(() => {
       if (onRequestAnalysis) {
         onRequestAnalysis();
       }
-      onNext({ medications: medicationsToSave && medicationsToSave.length ? medicationsToSave : medications });
+      onNext({ medications: medicationsForCheck });
     }, triggerPopup);
   };
   
+  const continueWithoutCheck = () => {
+    if (!canContinue()) return;
+    requestNavigation(() => onNext({ medications }), triggerPopup);
+  };
+
   const handleBack = () => {
     requestNavigation(onBack, triggerPopup);
   };
@@ -7202,8 +7011,10 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
   };
 
   const clearMedPhotoForm = () => {
-    setFrontImage(null); 
-    setBackImage(null); 
+    setImageQualityWarning({});
+    setShowDraftNotice(false);
+    setFrontImage(null);
+    setBackImage(null);
     setFrontPreviewUrl(null);
     setBackPreviewUrl(null);
     setPhotoDosage(''); 
@@ -7224,7 +7035,6 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
       return;
     }
     
-    console.log('Editing medication:', medication);
     
     setEditingIndex(index);
     setShowDropdown(null);
@@ -7252,15 +7062,15 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
 
   return (
     <div className="max-w-md mx-auto">
-      <div className="bg-white rounded-lg shadow-sm p-6">
+      <div data-card="" className="bg-white rounded-lg shadow-sm p-6">
         <h2 className="text-2xl font-bold mb-4">Add your medications</h2>
         {editingIndex !== null && (
-          <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+          <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg">
             <div className="flex items-center space-x-2">
-              <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
               </svg>
-              <span className="text-blue-900 font-medium">Editing: {medications[editingIndex]?.name || 'Medication'}</span>
+              <span className="text-green-900 font-medium">Editing: {medications[editingIndex]?.name || 'Medication'}</span>
               <button
                 onClick={() => {
                   setEditingIndex(null);
@@ -7268,19 +7078,20 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                   clearMedForm();
                   setUploadMethod('photo');
                 }}
-                className="ml-auto text-blue-600 hover:text-blue-800 text-sm"
+                className="ml-auto text-green-600 hover:text-green-800 text-sm"
               >
                 Cancel
               </button>
             </div>
           </div>
         )}
-        <p className="mb-6 text-gray-600">Upload photos of both the front and back of your medication bottles/packets, or type the brand + product name.</p>
+        <p className="mb-6 text-gray-600">Take photos of both sides of the label or type the brand and name. You can also check supplements on their own.</p>
 
         <div className="mb-4">
-          <div className="flex w-full rounded-lg border border-gray-200 overflow-hidden">
+          <div data-method="" role="group" aria-label="How to add a product" className="flex w-full rounded-lg border border-gray-200">
             <button
               type="button"
+              aria-pressed={uploadMethod === 'photo'}
               onClick={() => handleUploadMethodChange('photo')}
               className={`flex-1 px-4 py-2 text-sm font-medium ${uploadMethod === 'photo' ? 'bg-helfi-green text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
             >
@@ -7288,6 +7099,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
             </button>
             <button
               type="button"
+              aria-pressed={uploadMethod === 'manual'}
               onClick={() => handleUploadMethodChange('manual')}
               className={`flex-1 px-4 py-2 text-sm font-medium ${uploadMethod === 'manual' ? 'bg-helfi-green text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
             >
@@ -7298,8 +7110,8 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
 
         {uploadMethod === 'manual' && (
           <div className="mb-6">
-            <label className="block text-sm font-medium text-gray-700 mb-2">Brand + product name *</label>
-            <input
+            <label htmlFor="setup-product" className="block text-sm font-medium text-gray-700 mb-2">Brand + product name *</label>
+            <input id="setup-product"
               type="text"
               value={name}
               onChange={(e) => {
@@ -7310,7 +7122,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
               className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-helfi-green"
               placeholder="e.g., Zoloft (Sertraline)"
             />
-            <div className="mt-1 text-xs text-gray-500">We’ll auto‑capitalize and clean formatting.</div>
+            <div className="mt-1 text-xs text-gray-500">Check the name against your label before adding it.</div>
             {nameLoading && (
               <div className="mt-2 text-xs text-gray-500">Searching…</div>
             )}
@@ -7318,22 +7130,26 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
               <div className="mt-2 text-xs text-red-600">{nameError}</div>
             )}
             {nameSuggestions.length > 0 && (
-              <div className="mt-2 border border-gray-200 rounded-lg bg-white shadow-sm max-h-56 overflow-y-auto">
+              <ul className="mt-2 max-h-56 divide-y divide-gray-200 overflow-y-auto">
                 {nameSuggestions.map((item, idx) => (
-                  <button
-                    key={`${item.name}-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      setName(formatManualName(item.name));
-                      setNameSuggestions([]);
-                    }}
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 flex items-center justify-between"
-                  >
-                    <span>{item.name}</span>
-                    <span className="text-xs text-gray-400 uppercase">{item.source}</span>
-                  </button>
+                  <li key={`${item.name}-${idx}`} data-lookup-row="" className="py-2">
+                    <div className="min-w-0 text-sm">
+                      <div className="font-semibold">{item.name}</div>
+                      <div className="text-xs text-gray-600">{item.source}</div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Use ${item.name} from ${item.source}`}
+                      onClick={() => {
+                        setName(formatManualName(item.name));
+                        setNameSuggestions([]);
+                      }}
+                    >
+                      Use
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </div>
         )}
@@ -7420,14 +7236,17 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                     </div>
                   ) : (
                     <div className="m-auto text-center">
-                      <div className="text-gray-400 text-2xl mb-1">📷</div>
-                      <div className="text-sm text-gray-600">Tap to take photo</div>
+                      <svg aria-hidden="true" className="mx-auto h-7 w-7 text-[#267245] mb-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65">
+                        <path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z" />
+                        <circle cx="12" cy="13" r="4" />
+                      </svg>
+                      <div className="text-sm text-gray-600">Choose or take photo</div>
                     </div>
                   )}
                 </label>
               </div>
               {imageQualityWarning.front && (
-                <div className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                <div className="mt-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
                   {imageQualityWarning.front}
                 </div>
               )}
@@ -7512,14 +7331,17 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                     </div>
                   ) : (
                     <div className="m-auto text-center">
-                      <div className="text-gray-400 text-2xl mb-1">📷</div>
-                      <div className="text-sm text-gray-600">Tap to take photo</div>
+                      <svg aria-hidden="true" className="mx-auto h-7 w-7 text-[#267245] mb-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65">
+                        <path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z" />
+                        <circle cx="12" cy="13" r="4" />
+                      </svg>
+                      <div className="text-sm text-gray-600">Choose or take photo</div>
                     </div>
                   )}
                 </label>
               </div>
               {imageQualityWarning.back && (
-                <div className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                <div className="mt-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
                   {imageQualityWarning.back}
                 </div>
               )}
@@ -7528,6 +7350,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
         </div>
         )}
 
+          <div data-dose="">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Dosage *
@@ -7539,11 +7362,11 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                   inputMode="decimal"
                   step="any"
                   placeholder="e.g., 10, 1.5" 
-                  value={photoDosage} 
+                  aria-label="Dosage" value={photoDosage}
                   onChange={e => setPhotoDosage(e.target.value)} 
                 />
                 <select
-                  value={photoDosageUnit}
+                  aria-label="Dosage unit" value={photoDosageUnit}
                   onChange={e => setPhotoDosageUnit(e.target.value)}
                   className="w-24 rounded-lg border border-gray-300 px-2 py-2 focus:border-green-500 focus:ring-1 focus:ring-green-500 text-sm"
                 >
@@ -7612,9 +7435,9 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 When do you take this medication? *
               </label>
-              <div className="space-y-3">
+              <div data-timing="">
                 {timingOptions.map(time => (
-                  <div key={time} className="flex items-center space-x-3">
+                  <div key={time} className="flex items-center gap-2">
                     <input
                       type="checkbox"
                       checked={photoTiming.includes(time)}
@@ -7631,7 +7454,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                           type="text"
                           inputMode="decimal"
                           step="any"
-                          placeholder="Amount"
+                          placeholder={photoDosage || "Amount"} aria-label={time+" amount"}
                           value={photoTimingDosages[time] || ''}
                           className="w-16 px-2 py-1 border border-gray-300 rounded text-base focus:border-green-500 focus:ring-1 focus:ring-green-500"
                           onChange={(e) => {
@@ -7642,7 +7465,8 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                           }}
                         />
                         <select
-                          value={photoTimingDosageUnits[time] || photoDosageUnit}
+                          aria-label={time+" unit"} disabled={!photoTimingDosages[time]}
+                          value={photoTimingDosages[time] ? photoTimingDosageUnits[time] || photoDosageUnit : photoDosageUnit}
                           onChange={(e) => {
                             setPhotoTimingDosageUnits(prev => ({
                               ...prev,
@@ -7660,17 +7484,21 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                   </div>
                 ))}
               </div>
-              <div className="mt-2 text-xs text-gray-500">
-                💡 Tip: If you split your medication throughout the day, 
-                check multiple times and enter the specific dosage for each time.
-              </div>
             </div>
 
+            <p data-dose-tip="">
+              <InformationCircleIcon aria-hidden="true" className="h-5 w-5 shrink-0 text-[#267245]" />
+              <span>Each time uses the dosage above. To change it, enter a different amount and choose its unit.</span>
+            </p>
+
+            {doseError && <p className="my-3 text-sm text-red-700" role="alert">
+              Enter an amount above zero. Use a decimal point for fractions, then choose the label’s unit.
+            </p>}
             <button 
               className="w-full bg-green-600 text-white px-4 py-3 rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-300" 
               onClick={addMedication}
               disabled={
-                isUploadingImages ||
+                doseError || isUploadingImages ||
                 (uploadMethod === 'manual'
                   ? (!formatManualName(name) || !photoDosage || photoTiming.length === 0 || (photoDosageSchedule === 'specific' && photoSelectedDays.length === 0))
                   : (editingIndex !== null 
@@ -7682,6 +7510,20 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
             >
               {isUploadingImages ? 'Uploading photos...' : (editingIndex !== null ? 'Update Medication' : 'Add Medication')}
             </button>
+            {productDraft && (
+              <div data-note="" role={showDraftNotice ? 'alert' : 'status'}>
+                {isUploadingImages ? 'Saving your product…' : <>
+                  <strong>{editingIndex === null ? 'Not added yet.' : 'Your changes are not saved yet.'}</strong>{' '}
+                  {showDraftNotice ? 'Before continuing, choose ' : 'Choose '}{editingIndex === null ? 'Add Medication' : 'Update Medication'} to include this item.
+                  <button type="button" className="block mt-2 underline font-semibold text-[#267245]" onClick={() => {
+                    setEditingIndex(null);
+                    clearMedForm();
+                    clearMedPhotoForm();
+                    setShowDraftNotice(false);
+                  }}>{editingIndex === null ? 'Clear entry' : 'Cancel edit'}</button>
+                </>}
+              </div>
+            )}
             {uploadError && (
               <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 <p className="mb-2">{uploadError}</p>
@@ -7709,7 +7551,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
         {medications.length > 0 && (
           <div className="mb-6">
             <h3 className="text-lg font-semibold mb-3">Added Medications ({medications.length})</h3>
-            <div className="space-y-2">
+            <div className="space-y-4">
               {medications
                 .sort((a: any, b: any) => new Date(b.dateAdded || 0).getTime() - new Date(a.dateAdded || 0).getTime())
                 .map((m: any, i: number) => (
@@ -7717,7 +7559,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                   <div className="flex-1">
                     {m.method === 'photo' ? (
                       <div>
-                        <div className="font-medium">💊 {getDisplayName(m.name, 'Name missing (edit to re-upload)')}</div>
+                        <div className="font-medium">{getDisplayName(m.name, 'Name missing (edit to re-upload)')}</div>
                         <div className="text-sm text-gray-600">
                           {(() => {
                             const parsedImages = parseImageValue(m.imageUrl);
@@ -7729,7 +7571,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                         <div className="text-sm text-gray-600">{m.dosage} - {Array.isArray(m.timing) ? m.timing.join(', ') : m.timing}</div>
                         <div className="text-xs text-gray-500">Schedule: {m.scheduleInfo}</div>
                         {m.dateAdded && (
-                          <div className="text-xs text-blue-600 font-medium">
+                          <div className="text-xs text-green-600 font-medium">
                             Added: {new Date(m.dateAdded).toLocaleDateString('en-US', { 
                               year: 'numeric', 
                               month: 'short', 
@@ -7746,7 +7588,7 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
                         <div className="text-sm text-gray-600">{m.dosage} - {Array.isArray(m.timing) ? m.timing.join(', ') : m.timing}</div>
                         <div className="text-xs text-gray-500">Schedule: {m.scheduleInfo}</div>
                         {m.dateAdded && (
-                          <div className="text-xs text-blue-600 font-medium">
+                          <div className="text-xs text-green-600 font-medium">
                             Added: {new Date(m.dateAdded).toLocaleDateString('en-US', { 
                               year: 'numeric', 
                               month: 'short', 
@@ -7808,28 +7650,13 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
           </div>
         )}
 
-        {/* Safety Notice */}
-        {medications.length > 0 && (
-          <div className="mb-6 p-4 bg-orange-50 rounded-lg">
-            <div className="flex items-start gap-2">
-              <div className="text-orange-600 text-xl">⚠️</div>
-              <div className="flex-1">
-                <div className="font-medium text-orange-900">Important Safety Check</div>
-                <div className="text-sm text-orange-700">
-                  Helfi can flag some possible interactions between your medicines and supplements.
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* Manual Update Insights Button - Show if there are unsaved changes */}
         {!AUTO_UPDATE_INSIGHTS_ON_EXIT && hasUnsavedChanges && medications.length > 0 && (
-          <div className="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+          <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
             <div className="flex items-center justify-between">
               <div className="flex-1">
-                <div className="font-medium text-yellow-900 mb-1">Update Insights</div>
-                <div className="text-sm text-yellow-700">
+                <div className="font-medium text-green-900 mb-1">Update Insights</div>
+                <div className="text-sm text-green-700">
                   You've added medications that haven't been analyzed yet. Click below to update your insights.
                 </div>
               </div>
@@ -7851,27 +7678,49 @@ function MedicationsStep({ onNext, onBack, initial, onNavigateToAnalysis, onRequ
           </div>
         )}
 
-        <MedicalNotice kind="interactions" />
-        {/* Navigation Buttons */}
-        <div className="space-y-3">
-          <button 
-            className="w-full bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-300" 
-            onClick={handleNext}
-            disabled={medications.length === 0 && !(Array.isArray(initial?.supplements) && initial.supplements.length > 0)}
-          >
-            Check supplement and medication interactions
-          </button>
-          <p className="text-center text-sm text-gray-500">
-            Uses AI credits (2× model cost). Typical total: 6–10 credits depending on your supplements/meds and recommendations.
-          </p>
-          <button 
-            className="w-full border border-green-600 text-green-600 px-6 py-3 rounded-lg hover:bg-green-600 hover:text-white transition-colors" 
-            onClick={handleBack}
-          >
-            Back
-          </button>
-        </div>
-      
+        <section data-interaction-check="" aria-labelledby="check-title">
+          <div>
+            <h3 id="check-title">Interaction check</h3>
+            {supplementsForCheck.length + medicationsForCheck.length > 0 ? (
+              <p>Review the saved items below. Check the names, amounts, units and days before continuing.</p>
+            ) : (
+              <p>No saved items yet. You can continue without checking.</p>
+            )}
+          </div>
+          <CheckProducts supplements={supplementsForCheck} medications={medicationsForCheck}
+            displayName={getDisplayName} />
+          {productDraft && (
+            <p id="check-draft" role={showDraftNotice ? 'alert' : 'status'}>
+              {isUploadingImages ? 'Saving your medication…' : editingIndex === null ? (
+                <><strong>New medication not included.</strong> Choose Add Medication above or clear the entry before continuing.</>
+              ) : (
+                <><strong>Changes not included.</strong> Choose Update Medication above or cancel the edit before continuing.</>
+              )}
+            </p>
+          )}
+          <MedicalNotice kind="interactions" />
+          <div id="interaction-price">
+            <strong>Usually 6–10 credits</strong>
+            <p>The price depends on your list and recommendations (2× model cost).</p>
+          </div>
+          <div data-check-actions="">
+            <button
+              type="button"
+              className="w-full bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-300"
+              onClick={handleNext}
+              aria-describedby="interaction-price"
+              disabled={medications.length === 0 && !(Array.isArray(initial?.supplements) && initial.supplements.length > 0)}
+            >
+              Check interactions
+            </button>
+            <button data-skip-check="" type="button" onClick={continueWithoutCheck} disabled={isUploadingImages}>
+              Continue without checking
+            </button>
+            <button type="button" onClick={handleBack}>Back</button>
+          </div>
+        </section>
+      </div>
+
       {/* Update Insights Popup */}
       <UpdateInsightsPopup
         isOpen={showUpdatePopup}
@@ -7913,49 +7762,50 @@ function BloodResultsStep({
   const [isGeneratingInsights, setIsGeneratingInsights] = useState(false)
   const { requestNavigation, beforeUnloadHandler, acknowledgeUnsavedChanges } = useUnsavedNavigationAllowance(hasUnsavedChanges)
 
+  const [linkedIds, setLinkedIds] = useState<string[]>(() =>
+    Array.isArray(initial?.bloodResults?.reportIds) ? initial.bloodResults.reportIds : []
+  )
+  const [historyError, setHistoryError] = useState(false)
+  const historyRequest = useRef(0)
+  const edited = useRef(false)
+
   const loadHistory = async () => {
+    const request = ++historyRequest.current
     setIsLoadingHistory(true)
+    setHistoryError(false)
     try {
-      const res = await fetch('/api/reports/list')
-      if (res.ok) {
-        const data = await res.json()
-        const nextReports = Array.isArray(data?.reports) ? data.reports : []
-        setReports(nextReports)
-        if (onPartialSave) {
-          onPartialSave({
-            bloodResults: {
-              reportIds: nextReports.map((r: any) => r.id),
-              notes: notes.trim(),
-              skipped,
-            },
-          })
-        }
+      const res = await fetch('/api/reports/list', { cache: 'no-store' })
+      const data = res.ok ? await res.json() : null
+      if (request !== historyRequest.current) return
+      if (!Array.isArray(data?.reports)) {
+        setHistoryError(true)
+        return
       }
-    } catch (error) {
-      console.warn('Failed to load report history', error)
+      setReports(data.reports)
+      // History is capped. Do not erase earlier linked results just because they
+      // are missing from this page, or write back captured notes from this request.
+      const ids = data.reports.map((r: {id:string}) => r.id).filter(Boolean)
+      setLinkedIds(current => Array.from(new Set<string>([...current, ...ids])))
+    } catch {
+      if (request === historyRequest.current) setHistoryError(true)
     } finally {
-      setIsLoadingHistory(false)
+      if (request === historyRequest.current) setIsLoadingHistory(false)
     }
   }
 
   useEffect(() => {
     loadHistory()
+    return () => { historyRequest.current++ }
   }, [])
 
   useEffect(() => {
     const initialNotes = initial?.bloodResults?.notes || initial?.notes || ''
     const notesChanged = notes.trim() !== String(initialNotes || '').trim()
     setHasUnsavedChanges(notesChanged && !skipped)
-    if (onPartialSave) {
-      onPartialSave({
-        bloodResults: {
-          reportIds: reports.map((r) => r.id),
-          notes: notes.trim(),
-          skipped,
-        },
-      })
+    if (edited.current && !skipped) {
+      onPartialSave?.({ bloodResults: { reportIds: linkedIds, notes: notes.trim(), skipped: false } })
     }
-  }, [notes, skipped, reports, onPartialSave, initial])
+  }, [notes, skipped, linkedIds, onPartialSave])
 
   useEffect(() => {
     setSelectedReportIds((current) =>
@@ -7977,7 +7827,7 @@ function BloodResultsStep({
         body: JSON.stringify(
           sanitizeUserDataPayload({
             bloodResults: {
-              reportIds: reports.map((r) => r.id),
+              reportIds: linkedIds,
               notes: notes.trim(),
               skipped: false,
             },
@@ -8010,7 +7860,7 @@ function BloodResultsStep({
     requestNavigation(() => {
       onNext({
         bloodResults: {
-          reportIds: reports.map((r) => r.id),
+          reportIds: linkedIds,
           notes: notes.trim(),
           skipped,
         },
@@ -8075,6 +7925,10 @@ function BloodResultsStep({
         deletedReportIds.push(reportId)
       }
 
+      if (deletedReportIds.length) {
+        edited.current = true
+        setLinkedIds(ids => ids.filter(id => !deletedReportIds.includes(id)))
+      }
       await loadHistory()
 
       if (deletedReportIds.length > 0) {
@@ -8102,9 +7956,9 @@ function BloodResultsStep({
 
   return (
     <div className="max-w-2xl mx-auto mt-8">
-      <div className="bg-white rounded-lg shadow-sm p-6">
+      <div data-card="" className="bg-white rounded-lg shadow-sm p-6">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-2xl font-bold">Upload your recent blood results</h2>
+          <h2 className="text-2xl font-bold">Blood results</h2>
           <button
             onClick={handleBack}
             className="text-gray-600 hover:text-gray-900 flex items-center"
@@ -8116,68 +7970,63 @@ function BloodResultsStep({
           </button>
         </div>
 
-        <div className="bg-blue-50 border-l-4 border-blue-400 p-4 mb-6">
-          <div className="flex">
-            <div className="flex-shrink-0">
-              <svg className="h-5 w-5 text-blue-400" fill="currentColor" viewBox="0 0 20 20">
-                <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-              </svg>
-            </div>
-            <div className="ml-3">
-              <p className="text-sm text-blue-700">
-                <strong>Optional but recommended:</strong> You can upload as many blood reports as you like. Each upload is saved below, so you can add new results any time.
-              </p>
-            </div>
+        <p className="mb-5 text-gray-600">Optional. Add a report or notes now, or skip this step and come back later.</p>
+
+        <details data-lab-section="">
+          <summary>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" />
+            </svg>
+            Add a report
+          </summary>
+          <div data-upload="">
+            <p>Choose PDFs or photos (JPG or PNG). Multiple files become one report saved to your history.</p>
+            <details>
+              <summary>Privacy & passwords</summary>
+              <p>After extraction we try to remove the original. Check for cleanup errors. Saved results and history are separate.</p>
+              <p>For a protected PDF, upload one at a time. Tick “My PDF is password-protected” and enter the password. If it’s incorrect, the upload stops and you can try again.</p>
+              <p>Helfi uses the password for this upload and saves a verification value, not the readable password.</p>
+            </details>
+          <LabReportUpload compact={true} onUploadComplete={id => {
+            edited.current = true
+            setSkipped(false)
+            if (id) setLinkedIds(ids => Array.from(new Set([...ids,id])))
+            return loadHistory()
+          }} />
           </div>
-        </div>
+        </details>
 
-        <div className="mb-6 rounded-lg border border-emerald-100 bg-emerald-50 px-4 py-4 text-sm text-emerald-900">
-          <h3 className="font-semibold mb-2">How your blood results are kept safe</h3>
-          <ul className="list-disc list-inside space-y-1 text-emerald-900">
-            <li>Check extracted results against your original and review them with your doctor.</li>
-            <li>Helfi uses the PDF password for this upload and saves a verification value, not the readable password.</li>
-            <li>After extraction we try to remove the original. Check for cleanup errors. Saved results and history are separate.</li>
-          </ul>
-          <div className="mt-3 text-emerald-900">
-            <strong>Password‑protected PDFs:</strong> tick “My PDF is password‑protected”, enter the password, and then upload.
-            If the password is wrong, the upload will stop and you can try again with the correct one.
-          </div>
-        </div>
-
-        <div className="mb-6 rounded-lg border border-gray-200 bg-gray-50 px-4 py-4">
-          <h3 className="text-sm font-semibold text-gray-800 mb-2">Add a new report (PDF)</h3>
-          <p className="text-xs text-gray-600 mb-3">
-            You can select multiple PDFs or photos (JPG/PNG) and we will combine them into one report. Every upload is saved to your history.
-          </p>
-          <LabReportUpload compact={true} onUploadComplete={() => loadHistory()} />
-          {reports.length > 0 && (
-            <p className="mt-3 text-xs text-gray-500">
-              Want to add more? Use the upload box above and it will appear in the list below.
-            </p>
-          )}
-        </div>
-
-        <div className="mb-6">
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Notes about your blood results (optional)
-          </label>
+        <details data-lab-section="" open={Boolean(initial?.bloodResults?.notes || initial?.notes)}>
+          <summary>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m4 16 12-12 4 4-12 12-5 1 1-5Z M13 7l4 4" />
+            </svg>
+            {notes.trim() ? 'Your notes' : 'Add notes'}
+          </summary>
+          <label htmlFor="setup-notes" className="block text-sm font-medium text-gray-700 mb-2">Notes about your blood results</label>
           <textarea
             className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-green-500 focus:ring-1 focus:ring-green-500 resize-none"
             rows={3}
             placeholder="e.g., Date of test, doctor comments, or any concerns..."
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
+            id="setup-notes" value={notes}
+            onChange={e => {
+              edited.current = true
+              setSkipped(false)
+              setNotes(e.target.value)
+            }}
           />
-        </div>
+        </details>
 
-        <div className="mb-6">
+        {(isLoadingHistory || historyError || reports.length > 0) && <div className="mb-6">
           <h3 className="text-sm font-semibold text-gray-700 mb-2">
             Previous reports{reports.length > 0 ? ` (${reports.length})` : ''}
           </h3>
           {isLoadingHistory ? (
             <div className="text-sm text-gray-500">Loading report history...</div>
-          ) : reports.length === 0 ? (
-            <div className="text-sm text-gray-500">No reports uploaded yet.</div>
+          ) : historyError ? (
+            <p role="alert" className="text-sm">We couldn’t refresh your report history. Your existing links are kept.{' '}
+              <button type="button" className="underline font-semibold" onClick={loadHistory}>Try again</button>
+            </p>
           ) : (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -8211,7 +8060,7 @@ function BloodResultsStep({
                 </div>
               ) : null}
               {reports.map((item) => (
-                <div key={item.id} className="flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+                <div key={item.id} className="flex items-start gap-3 border-t border-gray-200 py-3">
                   <input
                     type="checkbox"
                     checked={selectedReportIds.includes(item.id)}
@@ -8226,7 +8075,7 @@ function BloodResultsStep({
                       {new Date(item.createdAt).toLocaleDateString()} • {item.status || 'PENDING'}
                     </div>
                     {item.status === 'PROCESSING' ? (
-                      <div className="text-xs text-amber-600">This report is still processing and cannot be deleted yet.</div>
+                      <div className="text-xs text-green-600">This report is still processing and cannot be deleted yet.</div>
                     ) : null}
                     {item.processingError ? (
                       <div className="text-xs text-rose-600">Needs attention: {item.processingError}</div>
@@ -8236,8 +8085,11 @@ function BloodResultsStep({
               ))}
             </div>
           )}
-        </div>
+        </div>}
 
+        {(notes.trim() || linkedIds.length > 0) && (
+          <p className="mb-4 text-sm text-gray-700">Choose Continue to include these details. Skip for now clears your setup notes and leaves out these results.</p>
+        )}
         <div className="flex justify-between">
           <button
             onClick={handleSkip}
@@ -8273,22 +8125,43 @@ function BloodResultsStep({
 function AIInsightsStep({ onNext, onBack, initial }: { onNext: (data: any) => void, onBack: () => void, initial?: any }) {
   const wantInsights = initial?.wantInsights || 'yes';
   return (
-    <div className="max-w-md mx-auto mt-12 p-6 bg-white rounded shadow">
+    <div data-card="" className="max-w-md mx-auto p-6 bg-white rounded shadow">
+      <div data-kicker="">Your first week</div>
       <h2 className="text-2xl font-bold mb-4">Your 7-day health report</h2>
-      <p className="mb-4 text-gray-600">
-        Once you use Helfi for 7 days, we automatically generate a detailed health report in the background.
-        You will get a notification when it is ready.
-      </p>
-      <div className="bg-green-50 border border-green-200 rounded-lg p-4 text-sm text-green-800 mb-6">
-        To get the best report, try to use these features during the week: Food Diary, Mood Tracker, Daily Check-ins,
-        Symptom Notes, and Health Setup updates.
-      </div>
+      <p>See how your daily records compare with the goals you chose in Health Setup.</p>
+      <ol data-plan="">
+        <li><strong>Check your settings in Insights</strong>After setup, choose Turn on weekly reports if prompted. Reports require AI sharing permission and a subscription or enough credits.</li>
+        <li><strong>Record your week</strong>Log meals in Food Diary and rate your goals in Daily Check-ins. Add notes about things that change your routine, like a late shift.</li>
+        <li><strong>Open your report in Insights</strong>After seven days, eligible accounts with weekly reports enabled can receive a report. Look for a pattern and one step to try next week.</li>
+      </ol>
+      <p data-note="">Continue to review your answers. This step does not turn on weekly reports.</p>
       <div className="flex justify-between">
         <button className="btn-secondary" onClick={onBack}>Back</button>
         <button className="btn-primary" onClick={() => onNext({ wantInsights })}>Continue</button>
       </div>
     </div>
   );
+}
+
+function savedAnswers(input: any) {
+  const form = getInsightsRelevantOnboardingFormSnapshot(input)
+  // Product IDs and upload links can change between writes. Compare the
+  // actual details, preserving all doses, times and days.
+  const products = (list: any[]) => list.map(({name,dosage,timing,scheduleInfo}) => ({
+    name, dosage: dosage || '', timing: timing || [], scheduleInfo: scheduleInfo || '',
+  }))
+  const blood = form.bloodResults
+  return stableStringify(normalizeForComparison({
+    ...form,
+    profileInfo: undefined,
+    exerciseTypes: input.exerciseTypes || [],
+    exerciseFrequency: input.exerciseFrequency || '',
+    exerciseDurations: input.exerciseDurations || {},
+    healthCheckSettings: normalizeHealthCheckSettings(input.healthCheckSettings),
+    supplements: products(form.supplements),
+    medications: products(form.medications),
+    bloodResults: { notes:blood.notes || '', reportIds:blood.reportIds || [], skipped:Boolean(blood.skipped) },
+  }))
 }
 
 function ReviewStep({ onBack, data }: { onBack: () => void, data: any }) {
@@ -8313,153 +8186,145 @@ function ReviewStep({ onBack, data }: { onBack: () => void, data: any }) {
     });
   };
 
+  const [saveError, setSaveError] = useState('')
   const handleConfirmBegin = async () => {
-    if (isProcessing) return; // Prevent double clicks
-    
-    setIsProcessing(true);
-    setProgressStage('saving');
-    setStatusText('Saving your latest answers...');
-    
+    if (isProcessing) return
+    setSaveError('')
+    setIsProcessing(true)
+    setProgressStage('saving')
+    setStatusText('Saving your latest answers...')
     try {
-      // 🔍 PERFORMANCE MEASUREMENT START
-      console.log('🚀 ONBOARDING COMPLETION PERFORMANCE TRACKING');
-      console.time('⏱️ Total Onboarding Completion Time');
-      console.time('⏱️ API Request Duration');
-      const startTime = Date.now();
-      
-      console.log('📤 Starting onboarding data save to database...');
-      console.log('📊 Data being saved:', {
-        hasGender: !!data.gender,
-        hasWeight: !!data.weight,
-        hasHeight: !!data.height,
-        hasGoals: !!data.goals?.length,
-        hasSupplements: !!data.supplements?.length,
-        hasMedications: !!data.medications?.length,
-        hasHealthSituations: !!data.healthSituations,
-        hasBloodResults: !!data.bloodResults,
-        totalDataSize: JSON.stringify(data).length + ' characters'
-      });
-      const payload = sanitizeUserDataPayload(data)
-      
-      // Start the API request
       const response = await fetch('/api/user-data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      
-      const apiDuration = Date.now() - startTime;
-      console.timeEnd('⏱️ API Request Duration');
-      console.log(`📈 API Response Details:`, {
-        duration: apiDuration + 'ms',
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers.entries())
-      });
-      
-      if (response.ok) {
-        console.log('✅ Onboarding data saved to database successfully');
-        setProgressStage('redirecting');
-        setStatusText('Finishing up and sending you to your dashboard...');
-        await new Promise(resolve => setTimeout(resolve, 400));
-
-        const redirectStart = Date.now();
-        window.location.href = '/dashboard';
-        
-        // Note: This won't log because page will unload, but the timing will be captured in dashboard
-        console.log('🏁 Redirect initiated in', Date.now() - redirectStart + 'ms');
-      } else {
-        console.timeEnd('⏱️ Total Onboarding Completion Time');
-        console.error('❌ Failed to save onboarding data to database:', response.status, response.statusText);
-        setIsProcessing(false);
-        setProgressStage('idle');
-        setStatusText('');
-        alert('Failed to save your data. Please try again or contact support.');
+        body: JSON.stringify(sanitizeUserDataPayload(data))
+      })
+      const result = response.ok ? await response.json() : null
+      let verifiedRepeat = false
+      if (result?.skipped && result.reason === 'repeat_write_guard') {
+        // A recent autosave can have the same answers as Confirm. Re-read the
+        // stored values before accepting the repeat. Never override a stale save.
+        const stored = await fetch('/api/user-data?scope=health-setup', { cache: 'no-store' })
+        const current = stored.ok ? (await stored.json())?.data : null
+        verifiedRepeat = Boolean(current && savedAnswers(current) === savedAnswers(data))
       }
-    } catch (error) {
-      console.timeEnd('⏱️ Total Onboarding Completion Time');
-      console.error('💥 Error saving onboarding data:', error);
-      setIsProcessing(false);
-      setProgressStage('idle');
-      setStatusText('');
-      alert('Failed to save your data. Please check your connection and try again.');
+      if (!result?.success || (result.skipped && !verifiedRepeat)) {
+        setSaveError(result?.skipped
+          ? 'We couldn’t confirm your latest changes. Refresh to review the saved answers before trying again.'
+          : 'We couldn’t save your answers. Check your connection and try again.')
+        setIsProcessing(false)
+        setProgressStage('idle')
+        setStatusText('')
+        return
+      }
+      setProgressStage('redirecting')
+      setStatusText('Taking you to your dashboard…')
+      await new Promise(resolve => setTimeout(resolve, 400))
+      window.location.href = '/dashboard'
+    } catch {
+      setSaveError('We couldn’t save your answers. Check your connection and try again.')
+      setIsProcessing(false)
+      setProgressStage('idle')
+      setStatusText('')
     }
-  };
+  }
+
+  const line = (label: string, value: string) => (
+    <div><dt>{label}</dt><dd>{value || 'Not provided'}</dd></div>
+  )
+  const dietNames = normalizeDietTypes(data.dietTypes ?? data.dietType)
+    .map(id => getDietOption(id)?.label || id)
+  const exerciseNames = (data.exerciseTypes || []).map((type:string) => {
+    const duration = data.exerciseDurations?.[type]
+    return duration ? `${type} · ${duration} min` : type
+  })
+  const goals = Array.from(new Set([...(data.goals || []), ...(data.customGoals || [])]))
+  const issues = data.healthSituations
+  const blood = data.bloodResults
+  const diabetes = data.diabetesType === 'type1' ? 'Type 1' : data.diabetesType === 'type2'
+    ? 'Type 2' : data.diabetesType === 'prediabetes' ? 'Prediabetes' : data.diabetesType
+  const products = (title:string, entries:any[]) => (
+    <section>
+      <h3>{title}</h3>
+      {entries.length ? <ul>
+        {uniq(entries).map((item, i) => {
+          const times = Array.isArray(item.timing) ? item.timing.join(', ') : item.timing
+          return <li key={i}>
+            <strong>{item.name} {item.dosage && '· ' + item.dosage}</strong>
+            <div>{[item.scheduleInfo || 'Days not provided', times || 'Time not provided'].join(' · ')}</div>
+          </li>
+        })}
+      </ul> : <p className="text-sm text-gray-600">None provided</p>}
+    </section>
+  )
 
   return (
-    <div className="max-w-md mx-auto mt-12 p-6 bg-white rounded shadow">
-      <h2 className="text-2xl font-bold mb-4">Here's what we have so far</h2>
-      <p className="mb-4 text-gray-600">Double-check your inputs before we take you to your dashboard.</p>
-      
-      <div className="mb-4 text-left">
-        <div><b>Gender:</b> {data.gender}</div>
-        <div><b>Weight:</b> {data.weight}</div>
-        <div><b>Height:</b> {data.height}</div>
-        <div><b>Body Type:</b> {data.bodyType}</div>
-        <div><b>Exercise Frequency:</b> {data.exerciseFrequency}</div>
-        <div><b>Exercise Types:</b> {(data.exerciseTypes || []).join(', ')}</div>
-        <div><b>Health Goals:</b> {(data.goals || []).join(', ')}</div>
-        {data.healthSituations && !data.healthSituations.skipped && (
-          <div className="mt-4 p-3 bg-blue-50 rounded-lg">
-            <div><b>Health Situations:</b></div>
-            {data.healthSituations.healthIssues && (
-              <div className="ml-2 text-sm"><b>Current Issues:</b> {data.healthSituations.healthIssues}</div>
-            )}
-            {data.healthSituations.healthProblems && (
-              <div className="ml-2 text-sm"><b>Ongoing Problems:</b> {data.healthSituations.healthProblems}</div>
-            )}
-            {data.healthSituations.additionalInfo && (
-              <div className="ml-2 text-sm"><b>Additional Info:</b> {data.healthSituations.additionalInfo}</div>
-            )}
-          </div>
+    <div data-card="" className="max-w-md mx-auto p-6 bg-white rounded shadow">
+      <h2 className="text-2xl font-bold mb-4">Review your answers</h2>
+      <p>Check your details, especially allergies, doses and units. Use All steps to make changes.</p>
+      <div data-review="" className="mb-5">
+        <section>
+          <h3>About you</h3>
+          <dl>
+            {line('Gender',data.gender)}
+            {line('Date of birth',data.birthdate?.slice(0,10))}
+            {line('Weight',data.weight ? data.weight + ' kg' : '')}
+            {line('Height',data.height ? data.height + ' cm' : '')}
+            {line('Body type',data.bodyType)}
+            {line('Primary goal',data.goalChoice)}
+            {['tone up','get shredded'].includes(data.goalChoice) && line('Intensity',data.goalIntensity)}
+            {['lose weight','gain weight'].includes(data.goalChoice) && <>
+              {data.goalTargetWeightKg != null && line('Target weight',data.goalTargetWeightKg + ' kg')}
+              {data.goalPaceKgPerWeek != null && line('Pace',data.goalPaceKgPerWeek + ' kg/week')}
+              {data.goalCalorieTarget != null && line('Daily energy',data.goalCalorieTarget + ' kcal')}
+            </>}
+          </dl>
+        </section>
+        <section>
+          <h3>Food & health</h3>
+          <dl>
+            {line('Food allergies',(data.allergies || []).join(', '))}
+            {line('Diet',dietNames.join(', '))}
+            {line('Diabetes',diabetes)}
+          </dl>
+        </section>
+        <section>
+          <h3>Activity & goals</h3>
+          <dl>
+            {line('Frequency',data.exerciseFrequency)}
+            {line('Exercise',exerciseNames.join(', '))}
+            {line('Health goals',goals.join(', '))}
+          </dl>
+        </section>
+        {issues && !issues.skipped && (issues.healthIssues || issues.healthProblems || issues.additionalInfo) && (
+          <section>
+            <h3>Your health situation</h3>
+            <dl>
+              {issues.healthIssues && line('Tracking',issues.healthIssues)}
+              {issues.healthProblems && line('Conditions',issues.healthProblems)}
+              {issues.additionalInfo && line('Other notes',issues.additionalInfo)}
+            </dl>
+          </section>
         )}
-        <div className="mt-3">
-          <div><b>Supplements:</b></div>
-          <ul className="list-disc ml-5 text-sm space-y-1 break-words">
-            {uniq(data.supplements || []).map((s: any, idx: number) => (
-              <li key={`supp-${idx}`} className="leading-relaxed">
-                {s.name}
-                {s.dosage ? ` (${s.dosage}` : ''}
-                {s.timing ? `${s.dosage ? ', ' : ' ('}${Array.isArray(s.timing) ? s.timing.join(', ') : s.timing}` : ''}
-                {s.dosage || s.timing ? ')' : ''}
-              </li>
-            ))}
-            {!(data.supplements || []).length && <li className="text-gray-500">None provided</li>}
-          </ul>
-        </div>
-        <div className="mt-3">
-          <div><b>Medications:</b></div>
-          <ul className="list-disc ml-5 text-sm space-y-1 break-words">
-            {uniq(data.medications || []).map((m: any, idx: number) => (
-              <li key={`med-${idx}`} className="leading-relaxed">
-                {m.name}
-                {m.dosage ? ` (${m.dosage}` : ''}
-                {m.timing ? `${m.dosage ? ', ' : ' ('}${Array.isArray(m.timing) ? m.timing.join(', ') : m.timing}` : ''}
-                {m.dosage || m.timing ? ')' : ''}
-              </li>
-            ))}
-            {!(data.medications || []).length && <li className="text-gray-500">None provided</li>}
-          </ul>
-        </div>
-        {data.bloodResults && !data.bloodResults.skipped && (
-          <div className="mt-4 p-3 bg-green-50 rounded-lg">
-            <div><b>Blood Results:</b></div>
-            {Array.isArray(data.bloodResults.reportIds) && data.bloodResults.reportIds.length > 0 && (
-              <div className="ml-2 text-sm">
-                <b>Reports uploaded:</b> {data.bloodResults.reportIds.length}
-              </div>
-            )}
-            {data.bloodResults.notes && (
-              <div className="ml-2 text-sm"><b>Notes:</b> {data.bloodResults.notes}</div>
-            )}
-          </div>
+        {products('Supplements',data.supplements || [])}
+        {products('Medications',data.medications || [])}
+        {blood && !blood.skipped && (blood.reportIds?.length > 0 || blood.notes) && (
+          <section>
+            <h3>Blood results</h3>
+            <dl>
+              {line('Linked reports',String(blood.reportIds?.length || 0))}
+              {blood.notes && line('Notes',blood.notes)}
+            </dl>
+          </section>
         )}
-        <div><b>7-day health report:</b> Generated automatically after 7 days of activity.</div>
       </div>
+      <p data-note="">For a 7-day report, check that weekly reports and AI sharing are on in your account. You’ll need an eligible subscription or enough credits. Open Insights to see your report settings.</p>
+      {(!data.gender || data.gender === 'not specified' || !data.weight || !data.height || !goals.length) &&
+        <p className="mb-4 text-sm font-medium">For Insights, check your gender in step 1, weight and height in step 2 and at least one health goal in step 4.</p>}
 
       {/* Modern Loading Progress Bar */}
       {isProcessing && (
-        <div className="mb-6 p-5 bg-gradient-to-br from-blue-50 to-green-50 rounded-xl border border-blue-200 shadow-lg">
+        <div className="mb-6 p-5 bg-gradient-to-br from-white to-green-50 rounded-xl border border-green-200 shadow-lg">
           <div className="flex items-center justify-between mb-3">
             <span className="text-lg font-semibold text-gray-800">Processing your health data</span>
             <span className="text-sm text-gray-600">{statusText || 'Working...'}</span>
@@ -8474,6 +8339,7 @@ function ReviewStep({ onBack, data }: { onBack: () => void, data: any }) {
         </div>
       )}
 
+      {saveError && <p role="alert" className="mb-4 text-red-700">{saveError}</p>}
       <PractitionerRecommendations
         sourceArea="onboarding"
         issueText={recommendationIssueText}
@@ -8491,7 +8357,7 @@ function ReviewStep({ onBack, data }: { onBack: () => void, data: any }) {
         <button 
           className={`px-6 py-3 rounded-lg font-semibold transition-all duration-300 ${
             isProcessing 
-              ? 'bg-blue-600 text-white cursor-not-allowed scale-95' 
+              ? 'bg-green-600 text-white cursor-not-allowed scale-95'
               : 'bg-green-600 text-white hover:bg-green-700 hover:scale-105 active:scale-95'
           }`}
           onClick={handleConfirmBegin}
@@ -8530,9 +8396,6 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
   const [expandedHistoryItems, setExpandedHistoryItems] = useState<Set<string>>(new Set());
   const [showAnalysisHistory, setShowAnalysisHistory] = useState(false); // Default collapsed as requested
   const [showRecommendations, setShowRecommendations] = useState(false);
-  const [showAllSupplements, setShowAllSupplements] = useState(false);
-  const [showAllMedications, setShowAllMedications] = useState(false);
-
   const supplements = initial?.supplements ?? [];
   const medications = initial?.medications ?? [];
   const candidate = freshReview === undefined ? previousAnalyses[0] : freshReview;
@@ -8676,7 +8539,6 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
     return 'Safety unconfirmed'
   }
 
-  const SUMMARY_LIST_LIMIT = 6;
   const summarySupplementNames = Array.from(
     new Set(
       (initial?.supplements || [])
@@ -8691,13 +8553,6 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
         .filter(Boolean)
     )
   ) as string[];
-  const visibleSupplementNames = showAllSupplements
-    ? summarySupplementNames
-    : summarySupplementNames.slice(0, SUMMARY_LIST_LIMIT);
-  const visibleMedicationNames = showAllMedications
-    ? summaryMedicationNames
-    : summaryMedicationNames.slice(0, SUMMARY_LIST_LIMIT);
-
   // Helper to create a safe, predictable slug from names for unique/stable IDs
   const toSlug = (value: string | undefined) => {
     if (!value) return 'unknown';
@@ -8750,7 +8605,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
   if (isAnalyzing) {
     return (
       <div className="max-w-2xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm p-8 text-center">
+        <div data-card="" role="status" className="bg-white rounded-lg shadow-sm p-8 text-center">
           <div className="mb-6">
             <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-green-600 mx-auto"></div>
           </div>
@@ -8770,7 +8625,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
   if (isLoadingHistory) {
     return (
       <div className="max-w-2xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm p-8 text-center">
+        <div data-card="" role="status" className="bg-white rounded-lg shadow-sm p-8 text-center">
           <div className="mb-6">
             <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-green-600 mx-auto"></div>
           </div>
@@ -8783,7 +8638,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
 
   return (
     <div className="max-w-4xl mx-auto">
-      <div className="bg-white rounded-lg shadow-sm p-4 md:p-6">
+      <div data-card="" className="bg-white rounded-lg shadow-sm p-4 md:p-6">
         {!analysisResult ? (
           <section aria-live="polite" className="mb-6 space-y-3">
             <h2 className="text-xl font-bold text-gray-900">Check needed</h2>
@@ -8803,83 +8658,18 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
           </section>
         ) : (
         <>
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-6 space-y-3 md:space-y-0">
+        <header className="mb-5">
           <h2 className="text-xl md:text-2xl font-bold">Latest Analysis Results</h2>
-          <div className={`px-3 py-1 rounded-full text-sm font-medium self-start md:self-auto ${
-            analysisResult.overallRisk === 'high' ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-900'
-          }`}>
+          <p className={`mt-3 font-semibold ${analysisResult.overallRisk === 'high' ? 'text-red-800' : 'text-gray-900'}`}>
             {reviewLabel(analysisResult)}
-          </div>
-        </div>
+          </p>
+        </header>
         <MedicalNotice kind="interactions" />
 
-        {/* Summary */}
-        <div className="mb-6 p-4 bg-blue-50 rounded-lg">
-          <h3 className="font-semibold text-blue-900 mb-2">Summary</h3>
-          <p className="text-blue-800 text-sm mb-3">
-            We analyzed the items below.
-          </p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="bg-white/70 border border-blue-100 rounded-md p-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-semibold text-blue-900">Supplements</span>
-                <span className="text-xs text-blue-700">{summarySupplementNames.length} total</span>
-              </div>
-              {visibleSupplementNames.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {visibleSupplementNames.map((name: string) => (
-                    <span
-                      key={`supp-summary-${name}`}
-                      className="px-2.5 py-1 bg-blue-100 text-blue-800 text-xs rounded-full"
-                    >
-                      {name}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-xs text-blue-700">None added</div>
-              )}
-              {summarySupplementNames.length > SUMMARY_LIST_LIMIT && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllSupplements((prev) => !prev)}
-                  className="mt-2 text-xs font-medium text-blue-700 hover:text-blue-900"
-                >
-                  {showAllSupplements ? 'Show less' : `Show all (${summarySupplementNames.length})`}
-                </button>
-              )}
-            </div>
-            <div className="bg-white/70 border border-blue-100 rounded-md p-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-semibold text-blue-900">Medications</span>
-                <span className="text-xs text-blue-700">{summaryMedicationNames.length} total</span>
-              </div>
-              {visibleMedicationNames.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {visibleMedicationNames.map((name: string) => (
-                    <span
-                      key={`med-summary-${name}`}
-                      className="px-2.5 py-1 bg-blue-100 text-blue-800 text-xs rounded-full"
-                    >
-                      {name}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-xs text-blue-700">None added</div>
-              )}
-              {summaryMedicationNames.length > SUMMARY_LIST_LIMIT && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllMedications((prev) => !prev)}
-                  className="mt-2 text-xs font-medium text-blue-700 hover:text-blue-900"
-                >
-                  {showAllMedications ? 'Show less' : `Show all (${summaryMedicationNames.length})`}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <section data-checked-items="" aria-labelledby="checked-title">
+          <h3 id="checked-title" className="text-lg font-semibold">What we checked</h3>
+          <CheckProducts supplements={supplements} medications={medications} checked />
+        </section>
 
         {(() => {
           const dangerousInteractions = analysisResult.interactions;
@@ -8897,42 +8687,36 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
                     
                     return (
                       <div key={id} className="border border-gray-200 rounded-lg overflow-hidden">
-                        {/* Accordion Header */}
+                        <div id={`${id}-pair`} className="px-4 pt-3">
+                          <span className={`inline-flex items-center gap-2 px-2 py-1 rounded text-xs font-semibold ${
+                            interaction.severity === 'high' ? 'bg-red-100 text-red-800' : 'bg-green-50 text-[#267245]'
+                          }`}>
+                            <span aria-hidden="true">{severityIcon}</span>
+                            {interaction.severity.toUpperCase()}
+                          </span>
+                          <p className="mt-2 font-semibold text-gray-900">
+                            {interaction.substance1} + {interaction.substance2}
+                          </p>
+                        </div>
                         <button
                           type="button"
                           aria-expanded={isExpanded}
-                          onClick={(e) => { 
-                            e.preventDefault(); 
-                            e.stopPropagation(); 
-                            toggleInteractionExpansion(id); 
+                          aria-describedby={`${id}-pair`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleInteractionExpansion(id);
                           }}
-                          className="w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 transition-colors flex items-center justify-between text-left"
+                          className="w-full px-4 py-3 text-sm font-semibold text-green-700 hover:bg-green-50 transition-colors flex items-center justify-between"
                         >
-                          <div className="flex items-center space-x-3 flex-1">
-                            <span className="text-lg">{severityIcon}</span>
-                            <span className="font-medium text-gray-900">
-                              {interaction.substance1} + {interaction.substance2}
-                            </span>
-                          </div>
-                          <div className="flex items-center space-x-2">
-                            <span className={`px-2 py-1 rounded text-xs font-medium ${
-                              interaction.severity === 'high' 
-                                ? 'bg-red-100 text-red-800'
-                                : 'bg-green-50 text-[#267245]'
-                            }`}>
-                              {interaction.severity.toUpperCase()}
-                            </span>
-                            <svg 
-                              className={`w-5 h-5 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-                              fill="none" 
-                              stroke="currentColor" 
-                              viewBox="0 0 24 24"
-                            >
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                            </svg>
-                          </div>
+                          {isExpanded ? 'Hide details' : 'Show details'}
+                          <svg aria-hidden="true" className={`w-5 h-5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                            fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                          >
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                          </svg>
                         </button>
-                        
+
                         {/* Accordion Content */}
                         {isExpanded && (
                           <div className="px-4 py-4 bg-white border-t border-gray-200">
@@ -8943,9 +8727,9 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
                               </div>
                               
                               {interaction.recommendation && (
-                                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                                  <h4 className="font-medium text-blue-900 mb-1">Discussion note:</h4>
-                                  <p className="text-blue-800 text-sm leading-relaxed">{interaction.recommendation}</p>
+                                <div className="bg-green-50 border border-green-200 rounded-lg p-3">
+                                  <h4 className="font-medium text-green-900 mb-1">Discussion note:</h4>
+                                  <p className="text-green-800 text-sm leading-relaxed">{interaction.recommendation}</p>
                                 </div>
                               )}
                               
@@ -9029,7 +8813,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
               <button
                 type="button"
                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowAnalysisHistory(!showAnalysisHistory); }}
-                className="flex items-center space-x-2 text-sm text-blue-600 hover:text-blue-800 transition-colors"
+                className="flex items-center space-x-2 text-sm text-green-600 hover:text-green-800 transition-colors"
               >
                 <span>{showAnalysisHistory ? 'Hide' : 'Show'} History</span>
                 <svg 
@@ -9053,21 +8837,25 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
                   return (
                     <div key={id} className="border border-gray-200 rounded-lg overflow-hidden">
                       {/* History Item Header */}
-                      <div className="bg-gray-50 px-4 py-3 flex items-center justify-between">
+                      <div id={`history-${id}`} className="bg-gray-50 px-4 pt-3 flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-gray-900">
+                          {formatAnalysisDate(analysis.createdAt)}
+                        </span>
+                        <span className={`px-2 py-1 rounded text-xs font-medium ${
+                          analysisData.overallRisk === 'high' ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-900'
+                        }`}>
+                          {reviewLabel(analysisData)}
+                        </span>
+                      </div>
+                      <div className="bg-gray-50 px-4 py-1 flex items-center justify-between">
                         <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          aria-describedby={`history-${id}`}
                           onClick={() => toggleHistoryExpansion(id)}
-                          className="flex items-center space-x-3 flex-1 text-left hover:bg-gray-100 transition-colors rounded p-1 -m-1"
+                          className="flex items-center gap-2 py-3 flex-1 text-sm text-green-700 font-semibold"
                         >
-                          <div className="flex items-center space-x-2">
-                            <span className="text-sm font-medium text-gray-900">
-                              {formatAnalysisDate(analysis.createdAt)}
-                            </span>
-                            <span className={`px-2 py-1 rounded text-xs font-medium ${
-                              analysisData.overallRisk === 'high' ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-900'
-                            }`}>
-                              {reviewLabel(analysisData)}
-                            </span>
-                          </div>
+                          {isExpanded ? 'Hide details' : 'Show details'}
                           <svg 
                             className={`w-4 h-4 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
                             fill="none" 
@@ -9080,7 +8868,8 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
                         
                         <button
                           onClick={() => deleteAnalysis(analysis.id)}
-                          className="ml-3 p-1 text-red-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors"
+                          className="p-3 text-red-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors"
+                          aria-describedby={`history-${id}`}
                           title="Delete this analysis"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -9119,11 +8908,11 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
                                 <h4 className="font-medium text-gray-900 mb-2">Timing notes</h4>
                                 <div className="grid grid-cols-2 gap-2">
                                   {Object.entries(analysisData.timingOptimization).slice(0, 4).map(([timeSlot, substances]: [string, any]) => (
-                                    <div key={timeSlot} className="text-sm bg-blue-50 p-2 rounded">
-                                      <div className="font-medium text-blue-900 capitalize">
+                                    <div key={timeSlot} className="text-sm bg-green-50 p-2 rounded">
+                                      <div className="font-medium text-green-900 capitalize">
                                         {timeSlot.replace(/([A-Z])/g, ' $1').trim()}
                                       </div>
-                                      <div className="text-blue-700 text-xs">
+                                      <div className="text-green-700 text-xs">
                                         {substances.length} item{substances.length !== 1 ? 's' : ''}
                                       </div>
                                     </div>
@@ -9159,7 +8948,7 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
         </div>
 
         {/* Important Disclaimer - Moved to bottom as requested */}
-        <div className="mt-6 p-4 bg-green-50 border-l-4 border-[#267245]">
+        <div className="mt-6 p-4 bg-green-50 border-l-4 border-[#267245] rounded-xl">
           <div className="flex">
             <div className="flex-shrink-0">
               <svg className="h-5 w-5 text-[#267245]" fill="currentColor" viewBox="0 0 20 20">
@@ -9187,6 +8976,45 @@ function InteractionAnalysisStep({ onNext, onBack, initial, onAnalysisSettled, o
 
     </div>
   );
+}
+
+type CheckProduct = { name?: string, dosage?: string, timing?: string[] | string, scheduleInfo?: string }
+
+function CheckProducts({ supplements, medications, checked, displayName }: {
+  supplements: CheckProduct[], medications: CheckProduct[], checked?: boolean,
+  displayName?: (value: unknown, fallback: string) => string,
+}) {
+  return (
+    <>
+      {[{ label: 'supplement', items: supplements }, { label: 'medication', items: medications }].map(({ label, items }) =>
+        items.length > 0 && (
+          <div key={label} data-products="">
+            <h4>{items.length} {label}{items.length === 1 ? '' : 's'} {checked ? 'checked' : 'included'}</h4>
+            <ul>
+              {items.map((item, index) => {
+                const timing = Array.isArray(item?.timing) ? item.timing.join(', ') : item?.timing
+                const schedule = [item?.scheduleInfo, timing].filter(Boolean).join(' · ')
+                const fallback = 'Name missing (edit to re-upload)'
+                return (
+                  <li key={index}>
+                    <svg aria-hidden="true" width="18" height="18" fill="none" viewBox="0 0 24 24"
+                      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="m4 12 5 5L20 6"/>
+                    </svg>
+                    <div>
+                      <strong>{displayName ? displayName(item?.name, fallback) : item?.name || fallback}</strong>
+                      {item?.dosage && <span> · {item.dosage}</span>}
+                      {schedule && <p>{schedule}</p>}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )
+      )}
+    </>
+  )
 }
 
 export default function Onboarding() {
@@ -9639,20 +9467,6 @@ export default function Onboarding() {
     };
   }, []);
 
-  const stepNames = [
-    'Gender',
-    'Physical',
-    'Exercise',
-    'Health Goals',
-    'Health Situations', 
-    'Supplements',
-    'Medications',
-    'Interaction Analysis',
-    'Blood Results',
-    'AI Insights',
-    'Review'
-  ];
-
   // Removed automatic redirect - users should always be able to access intake/onboarding to edit their information
 
   // Removed blocking render - users should always be able to access intake to edit information
@@ -9739,7 +9553,7 @@ export default function Onboarding() {
     
     if (status === 'authenticated') {
       const currentStep = parseInt(new URLSearchParams(window.location.search).get('step') || '1') - 1;
-      setStep(Math.max(0, Math.min(stepNames.length - 1, currentStep)));
+      setStep(Number.isFinite(currentStep) ? Math.max(0, Math.min(stepNames.length - 1, currentStep)) : 0);
     } else if (status === 'unauthenticated') {
       // Only redirect if truly unauthenticated
       console.log('🚫 User not authenticated - redirecting to homepage');
@@ -9748,14 +9562,24 @@ export default function Onboarding() {
   }, [status, stepNames.length]);
 
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   useEffect(() => {
-    if (status === 'authenticated') {
-      loadUserData().finally(() => setDataLoaded(true));
-    }
-  }, [status]);
+    if (status !== 'authenticated') return
+    let active = true
+    setLoadFailed(false)
+    // Avoid mounting a later step with blank defaults that could overwrite saved answers.
+    loadUserData({ timeoutMs: 15000 }).then(data => {
+      if (!active) return
+      setDataLoaded(Boolean(data))
+      setLoadFailed(!data)
+    })
+    return () => { active = false }
+  }, [status, loadAttempt]);
 
   // Optimized: Consolidated data loading - no separate profile image API call
   const loadUserData = async (options?: { preserveUnsaved?: boolean; timeoutMs?: number }) => {
+    const editAtRequest = lastLocalEditAtRef.current;
     let mergedForBaseline: any = null;
     let serverData: any = null;
     const controller = options?.timeoutMs ? new AbortController() : null;
@@ -9769,8 +9593,8 @@ export default function Onboarding() {
       });
       if (response.ok) {
         const userData = await response.json();
-        console.log('Loaded user data from database:', userData);
-        if (userData && userData.data && Object.keys(userData.data).length > 0) {
+        if (options?.preserveUnsaved && lastLocalEditAtRef.current !== editAtRequest) return null;
+        if (userData?.data && typeof userData.data === 'object' && !Array.isArray(userData.data)) {
           serverData = userData.data;
           const incomingHealthSetupUpdatedAt = Number(userData.data?.healthSetupUpdatedAt || 0);
           if (Number.isFinite(incomingHealthSetupUpdatedAt) && incomingHealthSetupUpdatedAt > 0) {
@@ -9822,7 +9646,12 @@ export default function Onboarding() {
           mergedForBaseline = nextForm;
           const currentSnapshot = onboardingGuardSnapshotJson(formRef.current || {});
           const nextSnapshot = onboardingGuardSnapshotJson(nextForm);
-          if (currentSnapshot !== nextSnapshot) {
+          // Exercise changes must be visible on Review even if they do not
+          // require a paid Insights refresh.
+          const exercise = (data: any) => stableStringify(normalizeForComparison([
+            data?.exerciseFrequency || '', data?.exerciseTypes || [], data?.exerciseDurations || {},
+          ]))
+          if (currentSnapshot !== nextSnapshot || exercise(formRef.current) !== exercise(nextForm)) {
             formRef.current = nextForm;
             setForm(nextForm);
             setServerHydrationKey(Date.now());
@@ -9839,8 +9668,8 @@ export default function Onboarding() {
       if (timeoutId) {
         window.clearTimeout(timeoutId);
       }
-      setAllowAutosave(true);
-      if (!options?.preserveUnsaved) {
+      if (serverData) setAllowAutosave(true);
+      if (serverData && !options?.preserveUnsaved) {
         // Establish a clean baseline after the initial load so navigation guard only triggers on new edits
         syncFormBaseline(mergedForBaseline ?? formRef.current ?? form);
         setHasGlobalUnsavedChanges(false);
@@ -10009,8 +9838,8 @@ export default function Onboarding() {
         });
 
         if (response.ok) {
-          console.log('Progress auto-saved to database');
-          scheduleBackgroundInsightsRegen(nextPayload);
+          const result = await response.json()
+          if (result?.success && !result.skipped) scheduleBackgroundInsightsRegen(nextPayload);
         } else {
           console.warn('Failed to auto-save progress:', response.status, response.statusText);
         }
@@ -10235,34 +10064,6 @@ export default function Onboarding() {
     });
   };
 
-  // Mobile sliding window navigation
-  const getMobileProgressWindow = () => {
-    const currentStep = step + 1; // 1-indexed for display
-    const totalSteps = 11;
-    
-    // Show current + 2 before/after when possible
-    let start = Math.max(1, currentStep - 2);
-    let end = Math.min(totalSteps, currentStep + 2);
-    
-    // Adjust if we're near the beginning or end
-    if (end - start < 4) {
-      if (start === 1) {
-        end = Math.min(totalSteps, start + 4);
-      } else if (end === totalSteps) {
-        start = Math.max(1, end - 4);
-      }
-    }
-    
-    const steps = [];
-    for (let i = start; i <= end; i++) {
-      steps.push(i);
-    }
-    
-    return { steps, canGoLeft: start > 1, canGoRight: end < totalSteps };
-  };
-
-  const mobileProgress = getMobileProgressWindow();
-
   const handleDeferFirstTime = () => {
     // Allow user to leave onboarding for this browser session without being
     // forced back from the dashboard, but continue to remind them on future
@@ -10310,12 +10111,14 @@ export default function Onboarding() {
   }, []);
 
   return (
-    <div className="relative min-h-screen bg-gray-50 dark:bg-gray-900 overflow-y-auto overflow-x-hidden" id="onboarding-container">
+    <div className={`${styles.setup} relative min-h-screen overflow-y-auto overflow-x-hidden`} id="onboarding-container">
       {showFirstTimeModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 px-4">
-          <div className="w-full max-w-md rounded-xl bg-white shadow-xl p-6">
-            <h2 className="text-lg font-semibold text-gray-900">Complete your health setup</h2>
-            <p className="mt-2 text-sm text-gray-600">In order for Helfi to track your health you must complete the health setup.</p>
+          <div className="w-full max-w-md rounded-3xl bg-white shadow-xl p-6" role="dialog" aria-modal="true" aria-labelledby="setup-intro" data-intro="">
+            <div data-kicker="">Helfi · 11 steps</div>
+            <h2 id="setup-intro" className="mt-2 text-2xl font-bold text-gray-900">Complete your health setup</h2>
+            <p className="mt-3 text-gray-700">Start with your profile and choose at least one health goal to unlock Insights.</p>
+            <p className="mt-2 text-sm text-gray-600">Have any medicine or supplement labels handy. You can take a break and return through Health Setup.</p>
             <div className="mt-6 space-y-3">
               <button type="button" onClick={handleContinueFirstTime} className="w-full inline-flex items-center justify-center rounded-md bg-helfi-green text-white px-4 py-2 font-medium hover:opacity-90">Continue</button>
               <button type="button" onClick={handleDeferFirstTime} className="w-full inline-flex items-center justify-center rounded-md border border-gray-300 bg-white text-gray-800 px-4 py-2 font-medium hover:bg-gray-50">I'll do it later</button>
@@ -10350,14 +10153,13 @@ export default function Onboarding() {
         </div>
       )}
       <div className="min-h-full flex flex-col max-w-full">
-        {/* Sophisticated Progress with Numbered Steps */}
-        <div className="sticky top-0 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 px-8 py-3 safe-area-inset-top z-50">
-          <div className="flex items-center justify-between mb-4 max-w-4xl mx-auto">
+        <div data-header="" className="sticky top-0 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 px-4 py-3 safe-area-inset-top z-50">
+          <div className="flex items-center justify-between max-w-3xl mx-auto">
             {/* Back Button */}
             <a 
               href="/dashboard"
               className="flex items-center text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
-              title="back button to Dashboard"
+              title="Back to Dashboard" aria-label="Back to Dashboard"
               onClick={() => {
                 triggerInsightsUpdateOnExit('dashboard');
               }}
@@ -10365,11 +10167,11 @@ export default function Onboarding() {
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
-              <span className="ml-2 hidden md:inline font-medium">Go To Dashboard</span>
+              <span className="ml-2 hidden md:inline font-medium">Dashboard</span>
             </a>
             
             <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
-              Edit Health Info
+              Health Setup
             </h1>
             
             {/* Refresh Button & Profile Dropdown */}
@@ -10459,111 +10261,8 @@ export default function Onboarding() {
             </div>
           </div>
           
-          {/* Mobile: Sliding Window Navigation */}
-          <div className="sm:hidden mb-2">
-            <div className="flex items-center justify-center space-x-2">
-              {/* Left Arrow */}
-              <button
-                onClick={() => goToStep(step - 1)}
-                disabled={step === 0 || isNavigating}
-                className={`p-1 rounded ${
-                  step === 0 || isNavigating
-                    ? 'text-gray-300 cursor-not-allowed' 
-                    : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800'
-                }`}
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
-
-              {/* Sliding Step Numbers */}
-              <div className="flex items-center space-x-1">
-                {mobileProgress.steps.map((stepNum) => (
-                  <button
-                    key={stepNum}
-                    onClick={() => goToStep(stepNum - 1)}
-                    disabled={isNavigating}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
-                      stepNum === step + 1 
-                        ? 'bg-green-600 text-white' 
-                        : stepNum < step + 1
-                        ? 'bg-green-100 text-green-700 hover:bg-green-200'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600'
-                    } ${isNavigating ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:scale-105'}`}
-                    title={`Go to step ${stepNum}: ${stepNames[stepNum - 1]}`}
-                  >
-                    {stepNum}
-                  </button>
-                ))}
-              </div>
-
-              {/* Right Arrow */}
-              <button
-                onClick={() => goToStep(step + 1)}
-                disabled={step === stepNames.length - 1 || isNavigating}
-                className={`p-1 rounded ${
-                  step === stepNames.length - 1 || isNavigating
-                    ? 'text-gray-300 cursor-not-allowed' 
-                    : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800'
-                }`}
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
-
-            {/* Mobile Step Name and Progress */}
-            <div className="text-center mt-2">
-              <div className="text-sm font-medium text-gray-900 dark:text-white">{stepNames[step]}</div>
-              <div className="text-xs text-gray-500 dark:text-gray-400">Step {step + 1} of {stepNames.length}</div>
-            </div>
-          </div>
-          
-          {/* Desktop: Full Numbered Steps (unchanged) */}
-          <div className="hidden sm:block relative mb-3">
-            <div className="flex items-center justify-center max-w-4xl mx-auto">
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((stepNum, index) => (
-                <div key={stepNum} className="flex items-center">
-                  <button 
-                    onClick={() => goToStep(stepNum - 1)}
-                    disabled={isNavigating}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-all z-10 ${
-                      isNavigating 
-                        ? 'cursor-not-allowed opacity-50'
-                        : 'cursor-pointer hover:scale-105'
-                    } ${
-                      stepNum === step + 1 
-                        ? 'bg-green-600 text-white hover:bg-green-700' 
-                        : stepNum < step + 1
-                        ? 'bg-green-600 text-white hover:bg-green-700'
-                        : 'bg-gray-300 text-gray-600 hover:bg-gray-400 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600'
-                    }`}
-                    title={`Go to step ${stepNum}: ${stepNames[stepNum - 1]}`}
-                  >
-                    {stepNum}
-                  </button>
-                  {index < 10 && (
-                    <div className={`h-0.5 w-4 transition-all ${
-                      stepNum < step + 1 ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-700'
-                    }`} />
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-          
-          {/* Progress Bar */}
-          <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2 mb-3 max-w-4xl mx-auto">
-            <div 
-              className="bg-green-600 h-2 rounded-full transition-all duration-300 ease-out"
-              style={{ width: `${((step + 1) / stepNames.length) * 100}%` }}
-            />
-          </div>
-
-          {/* Credits Meter */}
-          <div className="max-w-4xl mx-auto">
+          <SetupProgress key={step} step={step} busy={isNavigating || !dataLoaded} onSelect={goToStep}/>
+          <div className="max-w-3xl mx-auto">
             <UsageMeter inline={true} refreshTrigger={usageMeterRefresh} />
           </div>
 
@@ -10580,19 +10279,19 @@ export default function Onboarding() {
             </div>
           )}
 
-          {/* Skip and Step Info - Desktop Only */}
-          <div className="hidden sm:flex items-center justify-between max-w-4xl mx-auto">
-            <button className="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">Skip</button>
-            <div className="text-center">
-              <div className="text-sm font-medium text-gray-900 dark:text-white">{stepNames[step]}</div>
-              <div className="text-xs text-gray-500 dark:text-gray-400">Step {step + 1} of 11</div>
-            </div>
-            <div className="text-sm text-gray-500 dark:text-gray-400">{step + 1}/11</div>
-          </div>
         </div>
 
-        {/* Content */}
-        <div className="flex-1 px-4 py-2 pb-20">
+        <div className="flex-1" data-step={step+1}>
+          {!dataLoaded ? (
+            <div data-card="" className="mx-auto bg-white" role="status">
+              {loadFailed ? <>
+                <h2>We couldn’t load your answers</h2>
+                <p className="my-4">Check your connection and try again before editing your profile.</p>
+                <button type="button" className="bg-green-600 text-white px-6 py-3 rounded-lg"
+                  onClick={() => setLoadAttempt(n => n + 1)}>Try again</button>
+              </> : 'Loading your health setup…'}
+            </div>
+          ) : <>
           {step === 0 && <GenderStep key={session?.user?.id} onNext={handleNext} initial={form.gender} onPartialSave={persistForm} />}
           {step === 1 && <PhysicalStep onNext={handleNext} onBack={handleBack} initial={form} onPartialSave={persistForm} serverHydrationKey={serverHydrationKey} onUnsavedChange={markUnsavedChanges} onInsightsSaved={() => { setHasGlobalUnsavedChanges(false); syncFormBaseline(); }} />}
           {step === 2 && <ExerciseStep onNext={handleNext} onBack={handleBack} initial={form} onPartialSave={persistForm} onUnsavedChange={markUnsavedChanges} onInsightsSaved={() => { setHasGlobalUnsavedChanges(false); syncFormBaseline(); }} />}
@@ -10670,6 +10369,7 @@ export default function Onboarding() {
           {step === 8 && <BloodResultsStep onNext={handleNext} onBack={handleBack} initial={form} onPartialSave={persistForm} />}
           {step === 9 && <AIInsightsStep onNext={handleNext} onBack={handleBack} initial={form} />}
           {step === 10 && <ReviewStep onBack={handleBack} data={form} />}
+          </>}
         </div>
 
         <UpdateInsightsPopup
