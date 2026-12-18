@@ -25,6 +25,8 @@ import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/nativ
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { CameraView, useCameraPermissions, type BarcodeScanningResult, type BarcodeType } from 'expo-camera'
 import * as ImagePicker from 'expo-image-picker'
+import { MealPhotoSwitch, SavedMealPhoto } from '../components/DiaryPhoto'
+import { activePhotoOwner, saveDiaryPhoto, type MealPhoto, type PhotoChoice } from '../lib/diaryPhoto'
 import { prepareFoodPhotoForUpload } from '../lib/foodPhoto'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -1881,6 +1883,12 @@ export function TrackCaloriesScreen() {
   const [favoriteRenameValue, setFavoriteRenameValue] = useState('')
   const [photoNotice, setPhotoNotice] = useState('')
   const [mealBuilderOpen, setMealBuilderOpen] = useState(false)
+  const [mealPhoto, setMealPhoto] = useState<PhotoChoice | null>(null)
+  useEffect(() => {
+    if (!mealBuilderOpen || mode !== 'signedIn' || mealPhoto?.owner !== session?.user?.id || mealPhoto?.day !== selectedDate) {
+      setMealPhoto(null)
+    }
+  }, [mealBuilderOpen, mode, session?.user?.id, selectedDate, mealPhoto])
   const [mealRecipe, setMealRecipe] = useState<ImportedRecipe | null>(null)
   const [recipeServingsEaten, setRecipeServingsEaten] = useState('')
   const recipeServingsAppliedRef = useRef(1)
@@ -3819,7 +3827,7 @@ export function TrackCaloriesScreen() {
 
   const openNativeMealBuilder = (
     meal: string,
-    prefill?: { photoNotice?: string; recommendation?: RecommendedMeal; name?: string; ingredients?: string[]; items?: FavoriteAdjustItem[]; steps?: string[]; servings?: number | null },
+    prefill?: { mealPhoto?: MealPhoto; photoNotice?: string; recommendation?: RecommendedMeal; name?: string; ingredients?: string[]; items?: FavoriteAdjustItem[]; steps?: string[]; servings?: number | null },
   ) => {
     if (prefill?.ingredients?.length && !prefill?.items?.length) {
       openNativeImportRecipe(meal)
@@ -3827,6 +3835,7 @@ export function TrackCaloriesScreen() {
       return
     }
     setSaveRecipeCopy(false)
+    setMealPhoto(prefill?.mealPhoto ? { ...prefill.mealPhoto, keep: false } : null)
     setPhotoNotice(prefill?.photoNotice || (prefill?.recommendation
       ? 'Not medical advice. Check allergens and dietary restrictions before eating.'
       : ''))
@@ -3877,6 +3886,7 @@ export function TrackCaloriesScreen() {
   useEffect(() => {
     if (mode !== 'signedIn' || !session?.token) return
     const subscription = DeviceEventEmitter.addListener('helfi:food-photo-review', (payload?: any) => {
+      if (payload?.mealPhoto && payload.mealPhoto.owner !== session.user.id) return
       const items = Array.isArray(payload?.items) ? payload.items.filter(isUsableAnalyzedFood) : []
       if (!items.length) return
       const meal = MEALS.some((entry) => entry.key === payload?.meal) ? payload.meal : 'other'
@@ -3884,6 +3894,7 @@ export function TrackCaloriesScreen() {
       closeAllAddMenus()
       openNativeMealBuilder(meal, {
         name: suggestMealName(items),
+        mealPhoto: payload.mealPhoto,
         photoNotice: `Review before saving\n${photoReviewNotice(payload)}`,
         items: items.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)),
       })
@@ -4079,7 +4090,7 @@ export function TrackCaloriesScreen() {
     setFavoriteEditSearchKind('single')
   }
 
-  const updateFavoriteFromEditor = async () => {
+  const updateFavoriteFromEditor = async (choice?: PhotoChoice | null) => {
     const isMealBuilder = mealBuilderOpen && !favoriteEditItem
     if (favoriteEditPortionControlEnabled && mealRecipe && recipePortionRatio(recipeServingsEaten, 1) == null) {
       Alert.alert('Check servings', 'Enter the number of recipe servings you ate before saving.')
@@ -4148,9 +4159,16 @@ export function TrackCaloriesScreen() {
         ...recipeMetadata,
         ...(nextItems.length > 1 ? { __voiceBuiltMeal: true } : {}),
       }
+      const requested = choice?.keep && !mealRecipe
+      const imageUrl = requested ? await saveDiaryPhoto(choice, selectedDate, session?.token || '') : null
+      if (requested && !activePhotoOwner(choice.owner, session?.token || '')) {
+        Alert.alert('Account changed', 'Reopen the diary before saving this meal.')
+        return
+      }
       const ok = await createFoodEntry({
         name: nextName,
         meal,
+        ...(imageUrl ? { imageUrl } : {}),
         calories: nutrition.calories,
         protein: nutrition.protein,
         carbs: nutrition.carbs,
@@ -4168,6 +4186,7 @@ export function TrackCaloriesScreen() {
         Alert.alert('Save failed', 'Could not save this meal.')
         return
       }
+      if (requested && !imageUrl) Alert.alert('Meal saved without photo', 'Your meal details are saved. The photo could not be attached.')
       if (mealRecipe && saveRecipeCopy) {
         const saved = await saveFavorites([{
           id: `recipe-${Date.now()}`, name: nextName, meal, description: nextName, items: nextItems,
@@ -4686,7 +4705,10 @@ export function TrackCaloriesScreen() {
     setBarcodeCode('')
   }
 
-  const showAddedPhotoNotice = (data: any) => {
+  const showAddedPhotoNotice = (data: any, photo: { uri: string; type: string }) => {
+    if (mealBuilderOpen && !mealRecipe && !favoriteEditItem && session?.user?.id) {
+      setMealPhoto({ uri: photo.uri, type: photo.type, owner: session.user.id, day: selectedDate, keep: false })
+    }
     const notice = photoReviewNotice(data)
     setPhotoNotice(previous => previous.includes(notice) ? previous : [
       previous || 'Review before saving', notice,
@@ -4754,7 +4776,7 @@ export function TrackCaloriesScreen() {
       const foundItems = Array.isArray(data?.items) ? data.items.filter(isUsableAnalyzedFood) : []
       if (foundItems.length > 0) {
         appendItemsToFavoriteEditor(foundItems.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)))
-        showAddedPhotoNotice(data)
+        showAddedPhotoNotice(data, photo)
         return
       }
 
@@ -4776,7 +4798,7 @@ export function TrackCaloriesScreen() {
           sugar_g: readOptionalNutrient(summary, ['sugar', 'sugar_g']),
         }),
       ])
-      showAddedPhotoNotice(data)
+      showAddedPhotoNotice(data, photo)
     } catch {
       Alert.alert('Analysis failed', 'Could not analyze this image.')
     } finally {
@@ -5247,6 +5269,7 @@ export function TrackCaloriesScreen() {
       }
       openNativeMealBuilder(meal, {
         name: suggestMealName(reviewItems),
+        mealPhoto: { uri: photo.uri, type: photo.type, owner: session.user.id, day: selectedDate },
         photoNotice: `Review before saving\n${photoReviewNotice(data)}`,
         items: reviewItems.map((entry: any) => buildFavoriteAdjustItemFromSearchFood(entry)),
       })
@@ -7850,6 +7873,7 @@ export function TrackCaloriesScreen() {
         animationType="slide"
         presentationStyle="fullScreen"
         onRequestClose={() => {
+          if (editorPending.current) return
           setMealBuilderOpen(false)
           setFavoriteEditServingPickerItemId(null)
           setFavoriteEditItem(null)
@@ -7869,6 +7893,7 @@ export function TrackCaloriesScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
               <Pressable
                 onPress={() => {
+                  if (editorPending.current) return
                   setMealBuilderOpen(false)
                   setFavoriteEditItem(null)
                   setFavoriteEditItems([])
@@ -7902,6 +7927,15 @@ export function TrackCaloriesScreen() {
           </View>
 
           <ScrollView ref={favoriteEditScrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 16 }}>
+              {mealBuilderOpen && !favoriteEditItem && !mealRecipe && mealPhoto && mealPhoto.owner === session?.user.id && mealPhoto.day === selectedDate && (
+                <MealPhotoSwitch choice={mealPhoto} disabled={savingEditor || favoriteEditPhotoLoading}
+                  onChange={keep => setMealPhoto(current => current === mealPhoto ? { ...current, keep } : current)} />
+              )}
+              {!mealBuilderOpen && favoriteEditItem?.entry && !favoriteEditItem.favorite && session?.token && (
+                <SavedMealPhoto key={session.user.id + ':' + favoriteEditItem.entry.id}
+                  url={favoriteEditItem.entry.raw?.imageUrl} entryId={favoriteEditItem.entry.id}
+                  owner={session.user.id} token={session.token} />
+              )}
               {photoNotice ? (
                 <View style={{ backgroundColor: '#edf8f0', padding: 14, borderRadius: 12 }}>
                   <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.text, lineHeight: 21 }}>{photoNotice}</Text>
@@ -8521,7 +8555,7 @@ export function TrackCaloriesScreen() {
               editorPending.current = true
               setSavingEditor(true)
               try {
-                await updateFavoriteFromEditor()
+                await updateFavoriteFromEditor(mealPhoto)
               } finally {
                 editorPending.current = false
                 setSavingEditor(false)

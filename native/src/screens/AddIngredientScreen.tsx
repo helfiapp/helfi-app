@@ -1521,6 +1521,7 @@ export function AddIngredientScreen() {
       }
       DeviceEventEmitter.emit('helfi:food-photo-review', {
         meal: targetMeal, localDate: selectedDate, items: reviewItems,
+        mealPhoto: { uri: photo.uri, type: photo.type, owner: session.user?.id, day: selectedDate },
         nutritionNotice: data?.nutritionNotice,
         healthWarning: data?.healthWarning, alternatives: data?.alternatives,
         dietWarning: data?.dietWarning, dietAlternatives: data?.dietAlternatives,

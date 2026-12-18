@@ -457,7 +457,7 @@ async function save(scale, kind = 'builder', editItems = editorItems, recipe = n
   let saveDisabledExpression, saveButton
   function findSaveButton(node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(ast) === 'favoriteEditSaveDisabled') saveDisabledExpression = node.initializer.getText(ast)
-    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(ast) === 'Pressable' && node.openingElement.getText(ast).includes('updateFavoriteFromEditor()')) saveButton = node.getText(ast)
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(ast) === 'Pressable' && node.openingElement.getText(ast).includes('updateFavoriteFromEditor(mealPhoto)')) saveButton = node.getText(ast)
     ts.forEachChild(node, findSaveButton)
   }
   findSaveButton(ast)
