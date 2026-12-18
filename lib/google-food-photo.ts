@@ -4,7 +4,7 @@ import sharp from 'sharp'
 import { assertAiUsageAllowed } from './ai-safety'
 import { getBillingMarkupMultiplier } from './cost-meter'
 import type { CompletionWithCost } from './metered-openai'
-import { googleFoodPhotosEnabled, GOOGLE_FOOD_CONSENT } from './google-food-availability'
+import { getGoogleFoodKey, GOOGLE_FOOD_CONSENT } from './google-food-availability'
 
 export const GOOGLE_FOOD_MODEL = 'gemini-3.8-flash'
 export class GoogleFoodSafetyError extends Error {
@@ -43,12 +43,14 @@ export function googleFoodUsage(usage: any, time = Date.now()) {
 // Only fixed food extraction instructions are accepted from the server
 // callers. No conversation, profile, user ID, image URL or original metadata.
 export async function tryGoogleFoodPhoto(args: FoodRequest): Promise<CompletionWithCost | null> {
-  if (args.consent !== GOOGLE_FOOD_CONSENT || !googleFoodPhotosEnabled(args.userId) ||
+  if (args.consent !== GOOGLE_FOOD_CONSENT || !args.userId ||
       !['meal', 'label', 'fridge', 'recipe'].includes(args.scope) ||
       !Number.isSafeInteger(args.maxTokens) || args.maxTokens < 1 || args.maxTokens > 6144) return null
   if (typeof args.imageDataUrl !== 'string' || args.imageDataUrl.length > 28_000_000 ||
       !/^data:image\/(?:jpeg|jpg|png|webp|heic|heif|avif);base64,/i.test(args.imageDataUrl)) return null
   const started = Date.now()
+  const apiKey = await getGoogleFoodKey(args.userId)
+  if (!apiKey) return null
   const budget = Math.min(args.timeoutMs ?? 13000, 14000)
   let data: string
   try {
@@ -64,7 +66,7 @@ export async function tryGoogleFoodPhoto(args: FoodRequest): Promise<CompletionW
   let reply: any
   try {
     const result = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GOOGLE_FOOD_MODEL + ':generateContent', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.HELFI_GOOGLE_FOOD_KEY! },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       signal: AbortSignal.timeout(remaining), cache: 'no-store', redirect: 'error',
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [
