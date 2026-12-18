@@ -1,3 +1,7 @@
+## Privacy, business agreement and interaction notices · HEL-583 · 18 December 2026
+
+Previous production baseline de721085 (18 December 2026). A completed interaction check with no pairs cannot establish low clinical risk. Keep fixed warnings in results and history. Keep versioned, account-specific business receipts before publishing or checkout, manual review without both screening permissions, encrypted label uploads and private signed storage reads. Never enable anonymous bucket reads to address a broken image. Test with scripts/hel582-screen-check.cjs, scripts/practitioner-agreement-check.cjs and scripts/private-photo-check.cjs.
+
 ## Medical warnings and legal notices · HEL-581 · 18 December 2026
 
 Previous live baseline 49cb3fbd (18 December 2026). Keep the public and bundled app policies sourced from native/src/content/legal.ts. Show fixed warnings at the point of analysis and in saved, shared, spoken, printed and emailed results even when generated text omits them. Never promise a diagnosis, universal deletion, an absolute waiver of liability or verified provider suitability. Keep AI sharing separate. Require current and explicit upload consent for every lab report and separate permission for protected documents. Never use a shared browser flag as proof of acceptance. Keep referral screening optional, with manual review if either permission is missing. Preserve statutory rights and get qualified advice before expanding clinical claims or territories.
