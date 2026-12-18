@@ -6,6 +6,10 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
 import type { WeeklyReportChatActivity, WeeklyReportRecord } from '@/lib/weekly-health-report'
+import { readWeek } from '@/lib/weekly-nutrition'
+import { Nutrition, ChartReel } from './WeekStories'
+import WeeklyPulse from './WeeklyPulse'
+import { earlierReport } from './weekly-trends'
 import ReportVisuals from './ReportVisuals'
 import WeeklyDataExplorer from './WeeklyDataExplorer'
 
@@ -122,7 +126,7 @@ function formatMl(value: number | null | undefined) {
 
 function formatDateForLocale(value?: string | Date | null) {
   if (!value) return ''
-  const date = typeof value === 'string' ? new Date(value) : value
+  const date = typeof value === 'string' ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value+'T00:00:00' : value) : value
   if (Number.isNaN(date.getTime())) return String(value)
   return new Intl.DateTimeFormat('en-AU', { day: '2-digit', month: 'short', year: 'numeric' }).format(date)
 }
@@ -143,33 +147,11 @@ function replaceIsoDates(text: string) {
   })
 }
 
-function splitIntoPoints(text: string) {
-  const cleaned = replaceIsoDates(text).replace(/\r/g, '').trim()
-  if (!cleaned) return []
-  const lines = cleaned.split(/\n+/)
-  const points = lines.flatMap((line) => {
-    const normalized = line.replace(/([.!?])\s+(?=[A-Z0-9])/g, '$1|')
-    return normalized.split('|')
-  })
-  return points.map((line) => line.replace(/^[-•]\s*/, '').trim()).filter(Boolean)
-}
-
 function splitIntoLines(text: string) {
   const cleaned = replaceIsoDates(text).replace(/\r/g, '').trim()
   if (!cleaned) return []
   const lines = cleaned.split(/\n+/)
   return lines.map((line) => line.replace(/^[-•]\s*/, '').trim()).filter(Boolean)
-}
-
-function clampNumber(value: number, min: number, max: number) {
-  if (!Number.isFinite(value)) return min
-  return Math.min(max, Math.max(min, value))
-}
-
-function formatCompactNumber(value: number | null | undefined) {
-  const amount = Number(value ?? 0)
-  if (!Number.isFinite(amount)) return '0'
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(amount)
 }
 
 function toDateKey(value?: string | null) {
@@ -184,7 +166,7 @@ function toDateKey(value?: string | null) {
 function listReportDays(start?: string | null, end?: string | null) {
   const startKey = toDateKey(start)
   const endKey = toDateKey(end)
-  if (!startKey || !endKey) return []
+  if (!startKey || !endKey || startKey > endKey) return []
   const days: string[] = []
   const cursor = new Date(`${startKey}T00:00:00Z`)
   const last = new Date(`${endKey}T00:00:00Z`)
@@ -195,81 +177,12 @@ function listReportDays(start?: string | null, end?: string | null) {
     if (key === endKey) break
     cursor.setUTCDate(cursor.getUTCDate() + 1)
   }
-  return days.slice(-7)
-}
-
-function shortDayName(dateKey: string) {
-  const date = new Date(`${dateKey}T00:00:00Z`)
-  if (Number.isNaN(date.getTime())) return dateKey
-  return new Intl.DateTimeFormat('en-AU', { weekday: 'short' }).format(date).slice(0, 3)
-}
-
-function strengthLabel(percent: number) {
-  if (percent >= 85) return 'Excellent'
-  if (percent >= 65) return 'Strong'
-  if (percent >= 40) return 'Building'
-  return 'Early'
-}
-
-function getInsightName(item: any, fallback: string) {
-  return replaceIsoDates(String(item?.name || item?.label || fallback))
-}
-
-function getInsightReason(item: any, fallback: string) {
-  return replaceIsoDates(String(item?.reason || item?.summary || fallback))
+  // Rolling 168-hour windows can include two partial boundary dates.
+  return days.length <= 8 && days[days.length-1] === endKey ? days : []
 }
 
 function hasBucketItems(section: any) {
   return ['working', 'suggested', 'avoid'].some((bucket) => Array.isArray(section?.[bucket]) && section[bucket].length > 0)
-}
-
-function extractSectionLabels(input: unknown): string[] {
-  if (!input) return []
-  if (typeof input === 'string') return input.trim() ? [input.trim()] : []
-  if (Array.isArray(input)) return input.flatMap((item) => extractSectionLabels(item))
-  if (typeof input === 'object') {
-    const record = input as Record<string, unknown>
-    const direct = ['name', 'title', 'label', 'goal', 'issue']
-      .map((key) => String(record[key] || '').trim())
-      .filter(Boolean)
-    if (direct.length) return direct
-  }
-  return []
-}
-
-function formatDoseTiming(item: any) {
-  const parts = [
-    String(item?.dosage || '').trim() ? `dose: ${String(item.dosage).trim()}` : '',
-    String(item?.timing || '').trim() ? `timing: ${String(item.timing).trim()}` : '',
-  ].filter(Boolean)
-  return parts.length ? ` (${parts.join(', ')})` : ''
-}
-
-function currentSupplementReason(item: any, labels: string[]) {
-  const name = String(item?.name || 'Supplement').trim()
-  const focusText = labels.join(' ').toLowerCase()
-  const lower = name.toLowerCase()
-  const focus = labels[0] || 'your current goals'
-  if (/citrulline|arginine|beet|nitric/.test(lower)) {
-    return `${name}${formatDoseTiming(item)} may fit erection, libido, or blood-flow goals.\nKeep it steady and compare it with erection quality, energy, recovery, and symptoms before adding similar products.`
-  }
-  if (/probiotic|psyllium|fiber|fibre|inulin|digest/.test(lower)) {
-    return `${name}${formatDoseTiming(item)} may fit digestion or bowel-movement goals${/bowel|digestion|gut|bloat|constipation|diarrh/.test(focusText) ? ' already listed in this report' : ''}.\nKeep it steady and compare it with bloating, bowel movements, food, and hydration patterns.`
-  }
-  if (/magnesium|creatine|omega|fish oil|zinc|vitamin\s*d|b12|coq10|maca|tongkat/.test(lower)) {
-    return `${name}${formatDoseTiming(item)} may fit ${focus}, energy, mood, libido, or recovery support depending on the reason you take it.\nKeep it consistent for the week so the report can compare it with symptoms, mood, exercise, and food/fluid patterns.`
-  }
-  return `${name}${formatDoseTiming(item)} is in your current supplement stack and should be judged against ${focus}.\nKeep it steady for the week so changes in energy, digestion, libido, recovery, mood, and symptoms are easier to read.`
-}
-
-function currentMedicationReason(item: any, labels: string[]) {
-  const name = String(item?.name || 'Medication').trim()
-  const lower = name.toLowerCase()
-  const focus = labels[0] || 'your current goals'
-  if (/tadalafil|sildenafil|vardenafil|avanafil/.test(lower)) {
-    return `${name}${formatDoseTiming(item)} may matter for erection or libido goals because it is commonly used for erection blood-flow support.\nKeep dose and timing consistent, and do not change it without your prescriber.`
-  }
-  return `${name}${formatDoseTiming(item)} is in your current medication list and may matter for ${focus}.\nTrack timing, side effects, symptoms, mood, digestion, energy, and recovery before changing anything with your prescriber.`
 }
 
 function isReportNavKey(value: string | null): value is ReportNavKey {
@@ -295,7 +208,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
       if (el instanceof HTMLDetailsElement) {
         el.open = true
       }
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
     } catch {
       // ignore
     }
@@ -348,45 +261,22 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
       { key: 'supplements', label: 'Supplements' },
       { key: 'medications', label: 'Medications' },
     ]
+    for (const key of ['medications','supplements'] as const) {
+      tryPick(key, key === 'medications' ? 'Medication cautions' : 'Supplement cautions', 'avoid')
+    }
     priority.forEach((section) => {
       if (picks.length >= 6) return
       tryPick(section.key, `${section.label} - Suggestion`, 'suggested')
       if (picks.length >= 6) return
-      tryPick(section.key, `${section.label} - Avoid`, 'avoid')
+      if (!['medications','supplements'].includes(section.key)) tryPick(section.key, `${section.label} - Avoid`, 'avoid')
       if (picks.length >= 6) return
       tryPick(section.key, `${section.label} - Working`, 'working')
     })
     return picks.slice(0, 6)
   }, [sections])
-  const parsedSummary = useMemo(() => {
-    if (!report?.dataSummary) return null
-    if (typeof report.dataSummary === 'string') {
-      try {
-        return JSON.parse(report.dataSummary)
-      } catch {
-        return null
-      }
-    }
-    if (typeof report.dataSummary !== 'object') return null
-    return report.dataSummary as any
-  }, [report])
-
-  const previousReport = useMemo(() => {
-    return reports.find((item) => item.id !== report?.id && item.status === 'READY' && item.dataSummary) || null
-  }, [report?.id, reports])
-
-  const previousParsedSummary = useMemo(() => {
-    if (!previousReport?.dataSummary) return null
-    if (typeof previousReport.dataSummary === 'string') {
-      try {
-        return JSON.parse(previousReport.dataSummary)
-      } catch {
-        return null
-      }
-    }
-    if (typeof previousReport.dataSummary !== 'object') return null
-    return previousReport.dataSummary as any
-  }, [previousReport])
+  const parsedSummary = useMemo(() => readWeek(report?.dataSummary), [report])
+  const previousReport = useMemo(() => earlierReport(reports, report), [report, reports])
+  const previousParsedSummary = useMemo(() => readWeek(previousReport?.dataSummary), [previousReport])
 
   const dataWarning = (parsedSummary as any)?.dataWarning as string | null
   const talkToAiSummary = verifiedChatActivity?.verified
@@ -471,39 +361,9 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
       }
     | undefined
 
-  const displaySections = useMemo(() => {
-    const labels = [
-      ...extractSectionLabels((parsedSummary as any)?.goals),
-      ...extractSectionLabels((parsedSummary as any)?.issues),
-    ]
-    const next: any = { ...sections }
-    next.supplements = {
-      working: Array.isArray(sections?.supplements?.working) ? [...sections.supplements.working] : [],
-      suggested: Array.isArray(sections?.supplements?.suggested) ? [...sections.supplements.suggested] : [],
-      avoid: Array.isArray(sections?.supplements?.avoid) ? [...sections.supplements.avoid] : [],
-    }
-    next.medications = {
-      working: Array.isArray(sections?.medications?.working) ? [...sections.medications.working] : [],
-      suggested: Array.isArray(sections?.medications?.suggested) ? [...sections.medications.suggested] : [],
-      avoid: Array.isArray(sections?.medications?.avoid) ? [...sections.medications.avoid] : [],
-    }
-
-    if (Array.isArray(supplementsList) && supplementsList.length > 0 && next.supplements.working.length === 0) {
-      next.supplements.working = supplementsList.slice(0, 10).map((item) => ({
-        name: item?.name || 'Supplement',
-        reason: currentSupplementReason(item, labels),
-      }))
-    }
-
-    if (Array.isArray(medicationsList) && medicationsList.length > 0 && next.medications.working.length === 0) {
-      next.medications.working = medicationsList.slice(0, 10).map((item) => ({
-        name: item?.name || 'Medication',
-        reason: currentMedicationReason(item, labels),
-      }))
-    }
-
-    return next
-  }, [medicationsList, parsedSummary, sections, supplementsList])
+  // Keep historical reports faithful to the saved review. A product list alone
+  // is never evidence that a medicine or supplement is working.
+  const displaySections = sections
 
   const availableSections = useMemo(() => {
     const signals = (parsedSummary as any)?.sectionSignals || {}
@@ -704,8 +564,8 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
   useEffect(() => {
     if (!report?.id) return
     const storageKey = `helfi-weekly-report-viewed:${report.id}`
-    if (typeof window !== 'undefined' && window.sessionStorage?.getItem(storageKey)) return
     try {
+      if (window.sessionStorage?.getItem(storageKey)) return
       window.sessionStorage.setItem(storageKey, '1')
     } catch {
       // ignore
@@ -915,96 +775,12 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
     )
   }
 
-  const coverageItems = [
-    { label: 'Food logs', value: coverage?.foodCount ?? 0 },
-    { label: 'Water logs', value: coverage?.waterCount ?? 0 },
-    { label: 'Check-ins', value: coverage?.checkinCount ?? 0 },
-    { label: 'Mood entries', value: coverage?.moodCount ?? 0 },
-    { label: 'Symptoms', value: coverage?.symptomCount ?? 0 },
-    { label: 'Exercise', value: coverage?.exerciseCount ?? 0 },
-    { label: 'Journal notes', value: coverage?.journalCount ?? 0 },
-    { label: 'Health image notes', value: coverage?.medicalImageCount ?? 0 },
-    { label: 'Lab uploads', value: coverage?.labCount ?? 0 },
-    { label: 'AI chats', value: coverage?.talkToAiCount ?? 0 },
-  ]
-  const maxCoverage = Math.max(1, ...coverageItems.map((item) => item.value))
-  const daysActive = Math.min(7, Math.max(0, coverage?.daysActive ?? 0))
-  const activityPercent = Math.round((daysActive / 7) * 100)
   const hydrationEntries = hydrationSummary?.entries ?? 0
-  const hydrationDays = hydrationSummary?.daysWithLogs ?? 0
-  const hydrationTotal = hydrationSummary?.totalMl ?? 0
   const hydrationAverage = hydrationSummary?.dailyAverageMl ?? 0
-  const hydrationTop = Array.isArray(hydrationSummary?.topDrinks) ? hydrationSummary?.topDrinks : []
-  const summaryText = report.summary || payload?.summary || 'Summary coming soon.'
-  const summaryPoints = splitIntoPoints(summaryText)
+  const summaryText = report.summary || payload?.summary || ''
+  const summaryPoints = splitIntoLines(summaryText)
   const periodRangeLabel = formatDateRange(report.periodStart, report.periodEnd)
   const reportDays = listReportDays(report.periodStart, report.periodEnd)
-  const activeDayKeys = new Set<string>()
-  ;(dailyStats || []).forEach((row) => {
-    const key = toDateKey(row?.date)
-    if (!key) return
-    const hasActivity =
-      Number(row?.calories ?? 0) > 0 ||
-      Number(row?.waterMl ?? 0) > 0 ||
-      Number(row?.exerciseMinutes ?? 0) > 0 ||
-      Number(row?.symptomCount ?? 0) > 0 ||
-      typeof row?.moodAvg === 'number'
-    if (hasActivity) activeDayKeys.add(key)
-  })
-  ;(nutritionSummary?.dailyTotals || []).forEach((row) => {
-    const key = toDateKey(row?.date)
-    if (key && Number(row?.calories ?? 0) > 0) activeDayKeys.add(key)
-  })
-  ;(hydrationSummary?.dailyTotals || []).forEach((row) => {
-    const key = toDateKey(row?.date)
-    if (key && Number(row?.totalMl ?? 0) > 0) activeDayKeys.add(key)
-  })
-  const fallbackActiveDays = activeDayKeys.size === 0 ? daysActive : 0
-  const rhythmDays = reportDays.map((day, idx) => ({
-    key: day,
-    label: shortDayName(day),
-    active: activeDayKeys.has(day) || (fallbackActiveDays > 0 && idx >= reportDays.length - fallbackActiveDays),
-  }))
-  const reportStrength = clampNumber(activityPercent, 0, 100)
-  const reportStrengthLabel = strengthLabel(reportStrength)
-  const strongestPattern = wins?.[0]
-  const focusPattern = gaps?.[0] || keyInsights.find((item) => item.label.toLowerCase().includes('avoid'))
-  const suggestedPattern = keyInsights.find((item) => item.label.toLowerCase().includes('suggestion')) || keyInsights[0]
-  const topCoverage = coverageItems
-    .filter((item) => item.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 6)
-  const heroCards = [
-    {
-      label: 'Strongest pattern',
-      title: getInsightName(strongestPattern, topCoverage[0]?.label || 'Keep logging'),
-      body: getInsightReason(
-        strongestPattern,
-        topCoverage[0]
-          ? `${topCoverage[0].label} gave this report the clearest signal this week.`
-          : 'The report becomes more useful as the week fills with food, water, mood, movement, and symptom logs.'
-      ),
-      tone: 'emerald',
-    },
-    {
-      label: 'Best next step',
-      title: getInsightName(suggestedPattern, 'Choose one small action'),
-      body: getInsightReason(
-        suggestedPattern,
-        summaryPoints[0] || 'Pick one simple habit from the report and repeat it for the next 7 days.'
-      ),
-      tone: 'sky',
-    },
-    {
-      label: 'Needs attention',
-      title: getInsightName(focusPattern, dataWarning ? 'Data needs care' : 'Watch the gaps'),
-      body: getInsightReason(
-        focusPattern,
-        dataWarning || 'Any missing logs or repeated symptoms will stand out here as the report gets more history.'
-      ),
-      tone: 'amber',
-    },
-  ]
   const reportPageClass = (key: ReportNavKey) => (activeReportNav === key ? 'block' : 'hidden md:block')
   const showReportPage = (key: ReportNavKey) => {
     setActiveReportNav(key)
@@ -1013,7 +789,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
       url.searchParams.set('tab', key)
       window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
       window.sessionStorage.setItem('weekly-report-last-tab', key)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     } catch {
       // ignore
     }
@@ -1055,14 +831,12 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
         )}
 
         {dataWarning && (
-          <div className="mt-6 rounded-2xl border border-yellow-200 bg-yellow-50 p-4 text-sm text-yellow-800">
+          <div className="mt-6 rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
             {dataWarning}
           </div>
         )}
 
-        <section className="w-full max-w-full overflow-hidden rounded-3xl border border-emerald-100 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.08)] sm:rounded-[2rem]">
-          <div className="grid w-full max-w-full gap-0 lg:grid-cols-[1.05fr_0.95fr]">
-            <div className="min-w-0 p-5 sm:p-8 lg:p-10">
+        <header>
               <div className="hidden items-center justify-between md:flex">
                 <button
                   onClick={() => router.push('/insights')}
@@ -1084,130 +858,23 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
 
               <div className="mt-2 md:mt-10">
                 <p className="text-sm font-semibold text-emerald-700">{periodRangeLabel}</p>
-                <h1 className="mt-3 max-w-[21rem] text-3xl font-bold tracking-tight text-slate-950 sm:max-w-2xl sm:text-5xl">
-                  7-day health report
-                </h1>
+                <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950 sm:text-5xl">7-day health report</h1>
                 <MedicalNotice kind="report" />
-                <p className="mt-4 max-w-[21rem] break-words text-base leading-7 text-slate-600 sm:max-w-2xl">
-                  {summaryPoints[0] || replaceIsoDates(summaryText)}
-                </p>
               </div>
-
-              <div className="mt-8 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Active days</div>
-                  <div className="mt-2 text-3xl font-bold text-slate-950">{daysActive}/7</div>
-                  <div className="mt-1 text-sm text-slate-600">Days with useful data</div>
-                </div>
-                <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Report strength</div>
-                  <div className="mt-2 text-3xl font-bold text-emerald-950">{reportStrengthLabel}</div>
-                  <div className="mt-1 text-sm text-emerald-800">{reportStrength}% data signal</div>
-                </div>
-                <div className="rounded-2xl border border-sky-100 bg-sky-50 p-4">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-sky-700">Entries used</div>
-                  <div className="mt-2 text-3xl font-bold text-sky-950">{formatCompactNumber(coverage?.totalEvents ?? 0)}</div>
-                  <div className="mt-1 text-sm text-sky-800">Across your week</div>
-                </div>
-              </div>
-            </div>
-
-            <div id="data" className="min-w-0 bg-slate-950 p-5 text-white sm:p-8 lg:p-10">
-              <div className="max-w-[21rem] sm:max-w-none">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-semibold">Weekly snapshot</h2>
-                  <p className="mt-2 text-sm leading-6 text-emerald-50/80">
-                    A simple view of how much useful information Helfi had to work with.
-                  </p>
-                </div>
-                <div className="rounded-full bg-white/10 px-3 py-1 text-sm font-semibold text-emerald-100">
-                  {daysActive} days
-                </div>
-              </div>
-
-              <div className="mt-8 flex justify-center">
-                <div
-                  className="relative grid h-48 w-48 place-items-center rounded-full bg-[conic-gradient(#10b981_var(--report-strength),rgba(255,255,255,0.12)_0)] shadow-[0_30px_80px_rgba(16,185,129,0.25)] sm:h-56 sm:w-56"
-                  style={{ ['--report-strength' as any]: `${reportStrength}%` }}
-                >
-                  <div className="absolute inset-5 rounded-full bg-slate-950" />
-                  <div className="relative text-center">
-                    <div className="text-4xl font-bold tracking-tight sm:text-5xl">{reportStrength}</div>
-                    <div className="mt-1 text-sm font-semibold text-emerald-100">out of 100</div>
-                    <div className="mt-2 text-xs text-slate-300">report strength</div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-8 grid grid-cols-7 gap-1 sm:gap-2">
-                {rhythmDays.map((day) => (
-                  <div
-                    key={day.key}
-                    className={`rounded-xl border px-1 py-2 text-center sm:rounded-2xl sm:px-2 sm:py-3 ${
-                      day.active
-                        ? 'border-emerald-300/40 bg-emerald-300/20 text-emerald-50'
-                        : 'border-white/10 bg-white/5 text-slate-400'
-                    }`}
-                  >
-                    <div className="text-[10px] font-semibold sm:text-xs">{day.label}</div>
-                    <div className={`mx-auto mt-2 h-2 w-2 rounded-full sm:h-2.5 sm:w-2.5 ${day.active ? 'bg-emerald-300' : 'bg-white/20'}`} />
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-8 space-y-3">
-                {topCoverage.length ? (
-                  topCoverage.map((item) => (
-                    <div key={item.label} className="rounded-2xl border border-white/10 bg-white/[0.07] p-4">
-                      <div className="flex items-center justify-between gap-3 text-sm">
-                        <span className="font-semibold text-slate-100">{item.label}</span>
-                        <span className="text-emerald-100">{formatCompactNumber(item.value)}</span>
-                      </div>
-                      <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-                        <div
-                          className="h-full rounded-full bg-emerald-300"
-                          style={{ width: `${Math.round((item.value / maxCoverage) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.07] p-4 text-sm text-slate-300">
-                    Start logging during the week and this snapshot will fill with your strongest data sources.
-                  </div>
-                )}
-              </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <div id="summary" className={`mt-6 ${reportPageClass('summary')}`}>
-        <section className="grid gap-4 lg:grid-cols-3">
-          {heroCards.map((card) => (
-            <div
-              key={card.label}
-              className={`rounded-2xl border p-5 shadow-sm ${
-                card.tone === 'emerald'
-                  ? 'border-emerald-100 bg-emerald-50'
-                  : card.tone === 'sky'
-                    ? 'border-sky-100 bg-sky-50'
-                    : 'border-amber-100 bg-amber-50'
-              }`}
-            >
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{card.label}</div>
-              <div className="mt-2 text-lg font-bold text-slate-950">{card.title}</div>
-              <p className="mt-2 text-sm leading-6 text-slate-700">{card.body}</p>
-            </div>
-          ))}
-        </section>
-
+        </header>
+        <div id="summary" className={reportPageClass('summary')}>
+          <WeeklyPulse key={report.id} days={reportDays} summary={parsedSummary}
+            entries={coverage?.totalEvents} activeDays={coverage?.daysActive} sections={displaySections} />
+          {summaryPoints.length === 1 && (
+            <p className="mt-6 rounded-2xl border border-emerald-100 bg-white p-5 leading-relaxed text-slate-800">
+              {replaceIsoDates(summaryText)}
+            </p>
+          )}
         {summaryPoints.length > 1 && (
           <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-semibold text-slate-900">What changed this week</h2>
-            <div className="mt-4 grid gap-3 md:grid-cols-3">
-              {summaryPoints.slice(1, 4).map((point, idx) => (
+            <h2 className="text-lg font-semibold text-slate-900">Your weekly summary</h2>
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              {summaryPoints.map((point, idx) => (
                 <div key={`summary-point-${idx}`} className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
                   {point}
                 </div>
@@ -1235,9 +902,12 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
               <h2 className="text-2xl font-bold text-slate-950">Charts</h2>
               <p className="mt-1 max-w-[21rem] text-sm leading-6 text-slate-600 sm:max-w-none">Open each chart section to compare this week and find what changed.</p>
             </div>
-          {hydrationEntries > 0 && (
+          <ChartReel key={report.id} days={reportDays} summary={parsedSummary} previous={previousParsedSummary}
+            previousDates={formatDateRange(previousReport?.periodStart,previousReport?.periodEnd)}
+            previousDays={listReportDays(previousReport?.periodStart,previousReport?.periodEnd)} coverage={coverage}/>
+          {hydrationEntries > 0 && hydrationAverage>0 && (
             <div className="mt-4 inline-flex rounded-full border border-sky-100 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-900">
-              Hydration: {formatMl(hydrationAverage)} average per day
+              Hydration: {formatMl(hydrationAverage)} average per recorded day
             </div>
           )}
           <div className="mt-4">
@@ -1274,6 +944,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
               <p className="mt-1 text-sm text-slate-600">The main takeaways and coaching notes from this report.</p>
             </div>
 
+        <Nutrition week={parsedSummary?.nutritionSummary} days={reportDays} key={report.id} advice={displaySections?.nutrition} />
         {keyInsights.length > 0 && (
           <div className="mt-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
             <h2 className="text-lg font-semibold text-gray-900">Key insights this week</h2>
@@ -1346,7 +1017,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
             </p>
             {Array.isArray(medicalImageSummary.highlights) && medicalImageSummary.highlights.length > 0 ? (
               <div className="mt-4 space-y-3">
-                {medicalImageSummary.highlights.slice(0, 3).map((item, idx) => (
+                {medicalImageSummary.highlights.map((item, idx) => (
                   <div key={`medical-image-${idx}`} className="rounded-xl border border-sky-100 bg-white p-4">
                     <div className="text-xs font-semibold uppercase tracking-wide text-sky-700">
                       {[item.date, item.time].filter(Boolean).join(' • ') || 'Saved image note'}
@@ -1356,7 +1027,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
                     </div>
                     {Array.isArray(item.possibleCauses) && item.possibleCauses.length > 0 ? (
                       <div className="mt-3 flex flex-wrap gap-2">
-                        {item.possibleCauses.slice(0, 3).map((cause, causeIdx) => (
+                        {item.possibleCauses.map((cause, causeIdx) => (
                           <span
                             key={`${cause}-${causeIdx}`}
                             className="rounded-full border border-sky-100 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-900"
@@ -1368,7 +1039,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
                     ) : null}
                     {Array.isArray(item.nextSteps) && item.nextSteps.length > 0 ? (
                       <div className="mt-3 space-y-1 text-sm text-slate-700">
-                        {item.nextSteps.slice(0, 2).map((step, stepIdx) => (
+                        {item.nextSteps.map((step, stepIdx) => (
                           <p key={`medical-step-${idx}-${stepIdx}`}>{step}</p>
                         ))}
                       </div>
@@ -1387,7 +1058,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
               Changes are shown without judging good or bad. Share with your clinician if needed.
             </p>
             <div className="mt-4 space-y-3">
-              {labTrends.slice(0, 6).map((trend, idx) => (
+              {labTrends.map((trend, idx) => (
                 <div key={`lab-${idx}`} className="rounded-xl border border-slate-200 bg-white p-4">
                   <div className="font-semibold text-slate-900">{trend.name || 'Lab value'}</div>
                   <div className="text-sm text-slate-700 mt-1">
@@ -1422,17 +1093,17 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
                 ))}
               </div>
             </div>
-            <div className="rounded-2xl border border-amber-100 bg-amber-50/40 p-6 shadow-sm">
-              <h3 className="text-lg font-semibold text-amber-900">Areas to work on</h3>
-              <p className="text-xs text-amber-700 mt-1">The biggest gaps holding back the report.</p>
+            <div className="rounded-2xl border border-green-100 bg-green-50/40 p-6 shadow-sm">
+              <h3 className="text-lg font-semibold text-green-900">Areas to work on</h3>
+              <p className="text-xs text-green-700 mt-1">The biggest gaps holding back the report.</p>
               <div className="mt-4 space-y-3">
                 {gaps.length === 0 && (
-                  <div className="text-sm text-amber-700">No big gaps flagged this week.</div>
+                  <div className="text-sm text-green-700">No big gaps flagged this week.</div>
                 )}
                 {gaps.map((item: any, idx: number) => (
-                  <div key={`gap-${idx}`} className="rounded-xl border border-amber-100 bg-white p-4">
-                    <div className="font-semibold text-amber-900">{replaceIsoDates(item.name || 'Gap')}</div>
-                    <div className="mt-1 space-y-1 text-sm text-amber-800">
+                  <div key={`gap-${idx}`} className="rounded-xl border border-green-100 bg-white p-4">
+                    <div className="font-semibold text-green-900">{replaceIsoDates(item.name || 'Gap')}</div>
+                    <div className="mt-1 space-y-1 text-sm text-green-800">
                       {splitIntoLines(item.reason || '').map((line, lineIdx) => (
                         <p key={`gap-${idx}-line-${lineIdx}`}>{line}</p>
                       ))}
@@ -1481,11 +1152,12 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
           ))}
         </div>
 
+        {activeTab === 'nutrition' && <Nutrition week={parsedSummary?.nutritionSummary} days={reportDays} key={report.id}/>}
         {activeTab === 'supplements' && Array.isArray(supplementsList) && supplementsList.length > 0 ? (
           <div className="mt-6 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-emerald-900">Your supplements</h2>
             <p className="mt-2 text-sm text-emerald-800">
-              This is your current supplement list. The report text below should explain what looks helpful for your goals.
+              These entries reflect the list at the time of your report. Check changes with a pharmacist or prescriber.
             </p>
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {supplementsList.map((s, idx) => (
@@ -1510,7 +1182,7 @@ export default function WeeklyReportClient({ report, reports, nextReportDueAt, c
           <div className="mt-6 rounded-2xl border border-sky-100 bg-sky-50/40 p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-sky-900">Your medications</h2>
             <p className="mt-2 text-sm text-sky-800">
-              This is your current medication list. The report text below should connect it to your goals and safety notes.
+              These entries reflect the list at the time of your report. Check changes with a pharmacist or prescriber.
             </p>
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {medicationsList.map((m, idx) => (

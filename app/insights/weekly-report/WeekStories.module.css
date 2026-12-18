@@ -1,0 +1,413 @@
+.food,
+.reel {
+  --g: #267245;
+  --ink: #123f2b;
+  --line: #d6e9de;
+  color: var(--ink);
+  margin: 20px 0;
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: linear-gradient(133deg, #effbf3, #fff 60%);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.head,
+.nav,
+.choices,
+.number,
+.contrast strong,
+.pairs strong,
+.compare,
+.split {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.head,
+.contrast strong,
+.pairs strong {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.head > span,
+.food p,
+.frame p,
+.contrast p,
+.number,
+.compare small {
+  color: #446354;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.food h3,
+.reel h3 {
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+}
+.head button,
+.choices button {
+  color: #245639;
+  background: white;
+  border-radius: 16px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 650;
+}
+.head button[aria-pressed='true'],
+.choices button[aria-pressed='true'] {
+  background: var(--ink);
+  color: white;
+}
+.food button:focus-visible,
+.reel button:focus-visible {
+  outline: 3px solid #419662;
+  outline-offset: 2px;
+}
+.choices {
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.choices button {
+  flex: 1 1 95px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px 13px;
+}
+.choices b {
+  font-size: 16px;
+  display: block;
+  white-space: nowrap;
+}
+.detail,
+.mix,
+.pairs {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 22px;
+  align-items: center;
+}
+.detail,
+.frame {
+  animation: arrive 0.55s both;
+}
+.plot,
+.contrast,
+.pairs > div {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 19px;
+  padding: 18px;
+  min-width: 0;
+}
+.plot > small,
+.contrast > small,
+.donut small {
+  display: block;
+  font-weight: 700;
+  color: var(--g);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+.number {
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.number b,
+.donut strong {
+  font-size: 30px;
+  line-height: 1.45;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+.graph {
+  position: relative;
+  height: 142px;
+  margin: 13px 0 22px;
+}
+.graph svg {
+  width: 100%;
+  height: 100%;
+}
+.graph button {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  transform: translateX(-50%);
+  font-size: 12px;
+}
+.graph b {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  padding-bottom: 10px;
+  animation: show 0.55s both;
+}
+.graph b:after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translate(-50%, 50%);
+  height: 12px;
+  width: 12px;
+  background: white;
+  border: 3px solid var(--g);
+  border-radius: 50%;
+}
+.graph button[aria-pressed='true'] b:after {
+  background: #195635;
+  box-shadow: 0 0 0 6px #26724528;
+}
+.graph small {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+}
+.line {
+  stroke-dasharray: 1;
+  animation: draw 1.4s ease both;
+}
+.track {
+  height: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: 1;
+  background: #ecf5ef;
+  margin: 7px 0;
+}
+.track i {
+  display: block;
+  height: 100%;
+  border-radius: 8px;
+  background: var(--g);
+  animation: grow 1.1s ease both;
+  transform-origin: left;
+}
+.contrast > div {
+  margin: 14px 0;
+}
+.contrast > div:first-of-type i {
+  background: #62b47c;
+}
+.contrast p {
+  font-size: 13px;
+}
+.step {
+  margin-top: 14px;
+  background: #e3f6e9;
+  border-radius: 16px;
+  padding: 14px 18px;
+  line-height: 1.55;
+}
+.step b {
+  margin-right: 6px;
+}
+.food .note {
+  font-size: 12px;
+  margin: 12px 0 0;
+}
+.frame {
+  position: relative;
+  padding-top: 18px;
+  min-height: 338px;
+}
+.timer {
+  position: absolute;
+  top: 6px;
+  width: 100%;
+  height: 3px;
+  background: var(--g);
+  animation: grow 6.5s linear;
+  transform-origin: left;
+}
+.frame table {
+  border-collapse: separate;
+  border-spacing: 6px;
+  margin-top: 12px;
+  width: 100%;
+  table-layout: fixed;
+}
+.frame th {
+  font-size: 14px;
+  text-align: center;
+  font-weight: 600;
+}
+.frame th:first-child {
+  width: 100px;
+  text-align: left;
+}
+.frame th small {
+  display: block;
+  font-weight: 400;
+}
+.frame td span {
+  display: grid;
+  place-items: center;
+  min-height: 46px;
+  border-radius: 10px;
+  animation: arrive 0.65s both;
+  color: #103d25;
+  font-weight: 650;
+}
+.mix {
+  grid-template-columns: 1fr 1.55fr;
+  max-width: 860px;
+  margin: 14px auto;
+}
+.donut {
+  display: grid;
+  place-items: center;
+}
+.donut > * {
+  grid-area: 1/1;
+  text-align: center;
+}
+.donut svg {
+  width: 100%;
+  max-width: 260px;
+}
+.donut circle {
+  animation: circle 0.9s both;
+}
+.donut strong {
+  font-size: 46px;
+}
+.split {
+  margin-top: 12px;
+}
+.split strong {
+  width: 94px;
+  font-weight: 500;
+}
+.split b {
+  min-width: 38px;
+  text-align: right;
+}
+.pairs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 15px;
+}
+.pairs span {
+  color: var(--g);
+}
+.compare {
+  margin-top: 7px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.compare small {
+  width: 114px;
+  font-size: 13px;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes circle {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(13px);
+  }
+}
+@keyframes show {
+  from {
+    opacity: 0;
+  }
+}
+@container (max-width:740px) {
+  .detail,
+  .mix,
+  .pairs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .donut svg {
+    max-width: 180px;
+  }
+  .donut strong {
+    font-size: 32px;
+  }
+  .plot,
+  .contrast,
+  .pairs > div {
+    padding: 13px;
+  }
+  .frame table {
+    border-spacing: 2px;
+  }
+  .frame th,
+  .frame td {
+    font-size: clamp(9px, 3cqw, 13px);
+    font-variant-numeric: tabular-nums;
+  }
+  .frame th:first-child {
+    width: 18%;
+  }
+  .frame td span {
+    min-height: 38px;
+    border-radius: 6px;
+  }
+  .head button {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+  .nav {
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .choices button {
+    flex: 1 1 72px;
+    padding: 8px;
+  }
+  .choices b {
+    font-size: 14px;
+  }
+  .graph button,
+  .graph small {
+    font-size: clamp(9px, 3cqw, 12px);
+  }
+  .compare small {
+    width: auto;
+    font-size: 11px;
+  }
+  .compare {
+    font-size: 11px;
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .food *,
+  .reel * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .timer {
+    display: none;
+  }
+}

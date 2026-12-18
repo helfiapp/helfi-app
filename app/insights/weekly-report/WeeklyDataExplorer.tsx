@@ -1,5 +1,7 @@
 'use client'
 
+import { Nutrition } from './WeekStories'
+
 import MedicalNotice from '@/components/MedicalNotice'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
@@ -181,7 +183,7 @@ function Guidance({ section }: { section?: any }) {
   const groups = [
     { key: 'working', title: "What's working", tone: 'border-emerald-100 bg-emerald-50' },
     { key: 'suggested', title: 'Suggestions', tone: 'border-sky-100 bg-sky-50' },
-    { key: 'avoid', title: 'Things to avoid', tone: 'border-amber-100 bg-amber-50' },
+    { key: 'avoid', title: 'Things to avoid', tone: 'border-green-100 bg-green-50' },
   ]
   const populated = groups.filter((group) => Array.isArray(section?.[group.key]) && section[group.key].length > 0)
   if (!populated.length) return null
@@ -223,13 +225,7 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
   if (selected === 'food') {
     if (!Number(coverage?.foodCount || 0)) return <EmptyState label="food logs" />
     return <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric label="Food logs" value={formatNumber(coverage?.foodCount)} />
-        <Metric label="Days logged" value={`${formatNumber(nutrition?.daysWithLogs)}/7`} />
-        <Metric label="Daily energy" value={`${formatNumber(nutrition?.dailyAverages?.calories)} kcal`} />
-        <Metric label="Daily protein" value={`${formatNumber(nutrition?.dailyAverages?.protein_g, 1)} g`} />
-      </div>
-      <Bars title="Daily energy" rows={(nutrition?.dailyTotals || []).map((row: any) => ({ label: dayLabel(row.date), value: Number(row.calories || 0) }))} valueLabel={(value) => `${formatNumber(value)} kcal`} />
+      <Nutrition week={nutrition} days={dailyStats.map((day:any)=>day.date)}/>
       <RankedList title="Most logged foods" items={(nutrition?.topFoods || []).map((item: any) => ({ name: item.name || 'Food', value: `${formatNumber(item.count)} logs` }))} />
       <Guidance section={sections?.nutrition} />
     </div>
@@ -240,9 +236,9 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
     return <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Water logs" value={formatNumber(hydration?.entries ?? coverage?.waterCount)} />
-        <Metric label="Days logged" value={`${formatNumber(hydration?.daysWithLogs)}/7`} />
+        <Metric label="Days logged" value={`${formatNumber(hydration?.daysWithLogs)}`} />
         <Metric label="Total" value={formatMl(hydration?.totalMl)} />
-        <Metric label="Daily average" value={formatMl(hydration?.dailyAverageMl)} />
+        <Metric label="Recorded day average" value={hydration?.dailyAverageMl ? formatMl(hydration.dailyAverageMl) : "—"} />
       </div>
       <Bars title="Daily hydration" rows={(hydration?.dailyTotals || []).map((row: any) => ({ label: dayLabel(row.date), value: Number(row.totalMl || 0) }))} valueLabel={formatMl} />
       <RankedList title="Most logged drinks" items={(hydration?.topDrinks || []).map((item: any) => ({ name: item.label || 'Drink', value: `${formatNumber(item.count)} logs` }))} />
@@ -256,7 +252,7 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
     return <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Mood entries" value={formatNumber(mood?.entries ?? coverage?.moodCount)} />
-        <Metric label="Days logged" value={`${formatNumber(mood?.daysWithLogs)}/7`} />
+        <Metric label="Days logged" value={`${formatNumber(mood?.daysWithLogs)}`} />
         <Metric label="Average mood" value={formatNumber(mood?.averageMood, 1)} />
         <Metric label="Weekly trend" value={trend} />
       </div>
@@ -289,7 +285,7 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
     return <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
         <Metric label="Symptom entries" value={formatNumber(coverage?.symptomCount ?? symptoms?.entries)} />
-        <Metric label="Days logged" value={`${formatNumber(symptoms?.daysWithLogs)}/7`} />
+        <Metric label="Days logged" value={`${formatNumber(symptoms?.daysWithLogs)}`} />
         <Metric label="Unique symptoms" value={formatNumber(symptoms?.uniqueSymptoms)} />
       </div>
       <Bars title="Daily symptom activity" rows={dailyStats.map((row: any) => ({ label: dayLabel(row.date), value: Number(row.symptomCount || 0) }))} />
@@ -303,7 +299,7 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
     return <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Sessions" value={formatNumber(exercise?.sessions ?? coverage?.exerciseCount)} />
-        <Metric label="Active days" value={`${formatNumber(exercise?.daysActive)}/7`} />
+        <Metric label="Active days" value={`${formatNumber(exercise?.daysActive)}`} />
         <Metric label="Total movement" value={`${formatNumber(exercise?.totalMinutes)} min`} />
         <Metric label="Distance" value={`${formatNumber(exercise?.totalDistanceKm, 1)} km`} />
       </div>
@@ -318,7 +314,7 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
     return <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Metric label="Journal notes" value={formatNumber(journal?.entries ?? coverage?.journalCount)} />
-        <Metric label="Days with notes" value={`${formatNumber(journal?.daysWithNotes)}/7`} />
+        <Metric label="Days with notes" value={`${formatNumber(journal?.daysWithNotes)}`} />
       </div>
       <Notes title="Highlights from this week" items={(journal?.highlights || []).map((item: any) => ({ body: item.note || '', meta: [formatDate(item.date), item.time].filter(Boolean).join(' • ') }))} />
       <Guidance section={sections?.lifestyle} />
@@ -330,7 +326,7 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
     return <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Metric label="Health image notes" value={formatNumber(images?.entries ?? coverage?.medicalImageCount)} />
-        <Metric label="Days with notes" value={`${formatNumber(images?.daysWithScans)}/7`} />
+        <Metric label="Days with notes" value={`${formatNumber(images?.daysWithScans)}`} />
       </div>
       <Notes title="Saved image-note highlights" items={(images?.highlights || []).map((item: any) => ({ heading: item.summary || 'Saved health image note', body: [...(item.possibleCauses || []).map((value: string) => `Possible cause: ${value}`), ...(item.nextSteps || []).map((value: string) => `Next step: ${value}`)].join('\n') || 'No extra notes were saved.', meta: [formatDate(item.date), item.time].filter(Boolean).join(' • ') }))} />
       <Guidance section={sections?.symptoms} />
@@ -353,7 +349,7 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
 
   if (selected === 'chats') {
     if (chatHistoryUnavailable) {
-      return <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6"><h4 className="font-semibold text-amber-950">Saved chats could not be checked</h4><p className="mt-2 text-sm leading-6 text-amber-800">Helfi is not showing the older generated count as fact. Please try opening this report again later.</p></div>
+      return <div className="rounded-2xl border border-green-200 bg-green-50 p-6"><h4 className="font-semibold text-green-950">Saved chats could not be checked</h4><p className="mt-2 text-sm leading-6 text-green-800">Helfi is not showing the older generated count as fact. Please try opening this report again later.</p></div>
     }
     if (!Number(talkToAiSummary?.userMessageCount || coverage?.talkToAiCount || 0)) return <EmptyState label="saved AI chats" />
     const general = Number(talkToAiSummary?.sourceBreakdown?.general?.userMessageCount || 0)
@@ -361,7 +357,7 @@ function DetailContent({ selected, summary, coverage, sections, talkToAiSummary,
     return <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Saved prompts" value={formatNumber(talkToAiSummary?.userMessageCount)} />
-        <Metric label="Active days" value={`${formatNumber(talkToAiSummary?.activeDays)}/7`} />
+        <Metric label="Active days" value={`${formatNumber(talkToAiSummary?.activeDays)}`} />
         <Metric label="General chat" value={formatNumber(general)} />
         <Metric label="Food chat" value={formatNumber(food)} />
       </div>
@@ -400,17 +396,17 @@ export default function WeeklyDataExplorer(props: ExplorerProps) {
   const exercise = props.summary?.exerciseSummary || {}
 
   const tiles: Tile[] = [
-    { key: 'food', label: LABELS.food, value: Number(coverage.foodCount || 0), note: 'Meals, energy, macros and top foods', icon: FireIcon, tone: 'from-orange-50 to-white text-orange-700 border-orange-100' },
+    { key: 'food', label: LABELS.food, value: Number(coverage.foodCount || 0), note: 'Meals, energy, macros and top foods', icon: FireIcon, tone: 'from-green-50 to-white text-green-700 border-green-100' },
     { key: 'water', label: LABELS.water, value: Number(coverage.waterCount || 0), note: 'Daily water logs and drink types', icon: BeakerIcon, tone: 'from-cyan-50 to-white text-cyan-700 border-cyan-100' },
-    { key: 'mood', label: LABELS.mood, value: Number(coverage.moodCount || 0), note: 'Mood level, trend, tags and notes', icon: FaceSmileIcon, tone: 'from-amber-50 to-white text-amber-700 border-amber-100' },
+    { key: 'mood', label: LABELS.mood, value: Number(coverage.moodCount || 0), note: 'Mood level, trend, tags and notes', icon: FaceSmileIcon, tone: 'from-green-50 to-white text-green-700 border-green-100' },
     { key: 'checkins', label: LABELS.checkins, value: Number(checkins.totalEntries ?? coverage.checkinCount ?? 0), note: 'Goal ratings, movement and notes', icon: ClipboardDocumentCheckIcon, tone: 'from-emerald-50 to-white text-emerald-700 border-emerald-100' },
     { key: 'symptoms', label: LABELS.symptoms, value: Number(coverage.symptomCount || 0), note: 'Frequency, unique symptoms and guidance', icon: ShieldExclamationIcon, tone: 'from-rose-50 to-white text-rose-700 border-rose-100' },
-    { key: 'exercise', label: LABELS.exercise, value: Number(exercise.sessions ?? coverage.exerciseCount ?? 0), note: 'Sessions, minutes, distance and activities', icon: BoltIcon, tone: 'from-violet-50 to-white text-violet-700 border-violet-100' },
+    { key: 'exercise', label: LABELS.exercise, value: Number(exercise.sessions ?? coverage.exerciseCount ?? 0), note: 'Sessions, minutes, distance and activities', icon: BoltIcon, tone: 'from-green-50 to-white text-green-700 border-green-100' },
     { key: 'journal', label: LABELS.journal, value: Number(coverage.journalCount || 0), note: 'Saved notes and weekly highlights', icon: BookOpenIcon, tone: 'from-teal-50 to-white text-teal-700 border-teal-100' },
     { key: 'images', label: LABELS.images, value: Number(coverage.medicalImageCount || 0), note: 'Saved image-note findings and next steps', icon: PhotoIcon, tone: 'from-sky-50 to-white text-sky-700 border-sky-100' },
-    { key: 'labs', label: LABELS.labs, value: Number(coverage.labCount || 0), note: 'Latest markers and movement over time', icon: ChartBarIcon, tone: 'from-indigo-50 to-white text-indigo-700 border-indigo-100' },
+    { key: 'labs', label: LABELS.labs, value: Number(coverage.labCount || 0), note: 'Latest markers and movement over time', icon: ChartBarIcon, tone: 'from-green-50 to-white text-green-700 border-green-100' },
     { key: 'chats', label: LABELS.chats, value: props.chatHistoryUnavailable ? '—' : Number(coverage.talkToAiCount || 0), note: props.chatHistoryUnavailable ? 'Saved chat history is temporarily unavailable' : 'Verified saved prompt counts and chat sources', icon: ChatBubbleLeftRightIcon, tone: 'from-blue-50 to-white text-blue-700 border-blue-100' },
-    { key: 'hydration', label: LABELS.hydration, value: Number(hydration.entries || 0), note: `${formatMl(hydration.totalMl)} total • ${formatMl(hydration.dailyAverageMl)} per day`, icon: CheckCircleIcon, tone: 'from-cyan-50 via-sky-50 to-white text-sky-800 border-sky-100' },
+    { key: 'hydration', label: LABELS.hydration, value: Number(hydration.entries || 0), note: `${formatMl(hydration.totalMl)} total • ${formatMl(hydration.dailyAverageMl)} per recorded day`, icon: CheckCircleIcon, tone: 'from-cyan-50 via-sky-50 to-white text-sky-800 border-sky-100' },
   ]
 
   useEffect(() => {
