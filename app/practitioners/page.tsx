@@ -622,7 +622,7 @@ export default function PractitionerDirectoryPage() {
         name: 'Helfi Practitioner Directory',
         url: absoluteUrl('/practitioners'),
         description:
-          'Directory for finding trusted health practitioners by category, location, and telehealth.',
+          'Directory for finding independent health practitioners by category, location, and telehealth.',
       },
       {
         '@type': 'ItemList',
@@ -781,8 +781,7 @@ export default function PractitionerDirectoryPage() {
               Your health, <span className="text-emerald-600">simplified</span> and within reach.
             </h1>
             <p className="text-lg md:text-xl text-slate-600 mb-8 px-4 leading-relaxed">
-              Discover trusted healthcare practitioners in a free practitioner directory. Search by name,
-              location, or category to find the right care.
+              Search independent practitioners by name, location or category. Paid placements can affect order. Listings are not medical advice or endorsements. Check registration and fees directly.
             </p>
             <div className="flex justify-center mb-6">
               <Link
@@ -1042,10 +1041,10 @@ export default function PractitionerDirectoryPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-lg font-semibold text-slate-900">{item.displayName}</h3>
                     {item.isTopBoost && (
-                      <span className="px-2 py-1 text-xs font-semibold bg-emerald-100 text-emerald-700 rounded-full">Top boost</span>
+                      <span className="px-2 py-1 text-xs font-semibold bg-emerald-100 text-emerald-700 rounded-full">Paid top placement</span>
                     )}
                     {item.isBoosted && !item.isTopBoost && (
-                      <span className="px-2 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 rounded-full">Boosted</span>
+                      <span className="px-2 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 rounded-full">Paid placement</span>
                     )}
                   </div>
                   <div className="text-sm text-slate-600">
