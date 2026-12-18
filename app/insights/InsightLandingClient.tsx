@@ -1,5 +1,6 @@
 'use client'
 
+import MedicalNotice from '@/components/MedicalNotice'
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState, useTransition, type MouseEvent } from 'react'
 import { useRouter } from 'next/navigation'
@@ -617,6 +618,7 @@ export default function InsightsLandingClient({ sessionUser, issues, generatedAt
               <h2 className="text-lg font-semibold text-gray-900">Tracked issues</h2>
               <span className="text-xs uppercase tracking-wide text-gray-500">Tap to open workspace</span>
             </div>
+            <MedicalNotice kind="report" />
             <div className="bg-white border border-gray-200 rounded-2xl divide-y">
               {issues.map((issue) => (
                 <Link
