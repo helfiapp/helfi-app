@@ -267,7 +267,7 @@ export async function POST(req: NextRequest) {
       const label = photoMode === 'label'
       const attempt = await tryGoogleFoodPhoto({
         userId: user.id, consent, imageDataUrl: imageParts[0].image_url.url,
-        scope: label ? 'label' : 'fridge', json: true, maxTokens: label ? 500 : 400,
+        source: 'chat', scope: label ? 'label' : 'fridge', json: true, maxTokens: label ? 500 : 400,
         instruction: foodPhotoInstructions[photoMode as keyof typeof foodPhotoInstructions],
       })
       if (attempt) {
