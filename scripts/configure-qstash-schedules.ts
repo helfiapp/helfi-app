@@ -31,6 +31,9 @@ const request = async (url: string, init: RequestInit) => {
 
 for (const [scheduleId, path, cron] of schedules) {
   const destination = `${baseUrl}${path}`
+  const photoCleanup = path === '/api/cron/food-photo-cleanup'
+  const authenticatedGet = photoCleanup || path === '/api/cron/weekly-health-report'
+  const expected = photoCleanup ? process.env.FOOD_PHOTO_CLEANUP_SECRET || weeklySecret : weeklySecret
   await request(`https://qstash.upstash.io/v2/schedules/${destination}`, {
     method: 'POST',
     headers: {
@@ -40,11 +43,11 @@ for (const [scheduleId, path, cron] of schedules) {
       'Upstash-Schedule-Id': scheduleId,
       'Upstash-Method': 'GET',
       'Upstash-Retries': '2',
-      ...(path === '/api/cron/weekly-health-report'
-        ? { 'Upstash-Forward-Authorization': `Bearer ${weeklySecret}` }
+      ...(authenticatedGet
+        ? { 'Upstash-Forward-Authorization': `Bearer ${expected}` }
         : { 'Upstash-Forward-X-Vercel-Cron': '1' }),
     },
-    body: '{}',
+    body: authenticatedGet ? undefined : '{}',
   })
 
   await request(`https://qstash.upstash.io/v2/schedules/${scheduleId}/${action}`, {
