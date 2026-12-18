@@ -143,7 +143,7 @@ export async function ensureWeeklyReportTables() {
       )
     `)
     await prisma.$executeRawUnsafe(
-      'ALTER TABLE WeeklyHealthReports ADD COLUMN IF NOT EXISTS notifyAt TIMESTAMPTZ'
+      'ALTER TABLE WeeklyHealthReports ADD COLUMN IF NOT EXISTS notifyAt TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS pendingReview JSONB'
     ).catch(() => {})
     await prisma.$executeRawUnsafe(
       'ALTER TABLE WeeklyHealthReports ADD COLUMN IF NOT EXISTS emailSentAt TIMESTAMPTZ'
@@ -452,7 +452,7 @@ export async function createWeeklyReportRecord(params: {
       }
       // A timed-out request must no longer be able to finalize its charge.
       await tx.$executeRawUnsafe(
-        "UPDATE WeeklyHealthReports SET status = 'FAILED', error = 'timeout', updatedAt = NOW() WHERE id = $1 AND userId = $2 AND status = 'RUNNING'",
+        "UPDATE WeeklyHealthReports SET pendingReview = NULL, status = 'FAILED', error = 'timeout', updatedAt = NOW() WHERE id = $1 AND userId = $2 AND status = 'RUNNING'",
         previous.id, userId
       )
     }
@@ -470,6 +470,23 @@ export async function createWeeklyReportRecord(params: {
     )
     return normalizeReportRow(inserted[0])
   })
+}
+
+// This private field is omitted from normalizeReportRow and all queue messages.
+export async function savePendingReview(userId: string, id: string, review: object) {
+  const count = await prisma.$executeRawUnsafe(
+    "UPDATE WeeklyHealthReports SET pendingReview = $3::jsonb WHERE id = $1 AND userId = $2 AND status = 'RUNNING' AND pendingReview IS NULL",
+    id, userId, JSON.stringify(review)
+  )
+  if (count !== 1) throw new Error('Expired weekly report')
+}
+
+export async function getPendingReview(userId: string, id: string) {
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    "SELECT pendingReview AS pending, createdAt AS started FROM WeeklyHealthReports WHERE id = $1 AND userId = $2 AND status = 'RUNNING'",
+    id, userId
+  )
+  return rows[0]?.pending ? { ...rows[0].pending, started: rows[0].started } : null
 }
 
 async function saveWeeklyResult(
@@ -506,7 +523,7 @@ async function saveWeeklyResult(
       throw new Error('Invalid weekly report state')
     }
     const updated: any[] = await tx.$queryRawUnsafe(
-      `UPDATE WeeklyHealthReports SET status = $3, summary = $4, dataSummary = $5::jsonb, report = $6::jsonb,
+      `UPDATE WeeklyHealthReports SET pendingReview = NULL, status = $3, summary = $4, dataSummary = $5::jsonb, report = $6::jsonb,
        model = $7, creditsCharged = $8, error = $9, readyAt = $10::timestamptz, updatedAt = NOW()
        WHERE id = $1 AND userId = $2 AND status = 'RUNNING' RETURNING *`,
       reportId, userId, updates.status, updates.summary ?? null, JSON.stringify(updates.dataSummary ?? null),

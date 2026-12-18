@@ -177,6 +177,20 @@ test('Paid SDK retries are disabled at construction', () => {
   assert.match(fs.readFileSync('app/api/analyze-interactions/route.ts', 'utf8'), /new OpenAI\(\{\s*maxRetries:\s*0,/)
 })
 
+test('Two supplements without medication receive a complete review and one charge on retry', async () => {
+  const { state, post } = fixture()
+  const data = { supplements: [item('Calcium'), item('Iron')], medications: [] }
+  const result = await post(data)
+  assert.equal(result.status, 200)
+  assert.equal(result.body.analysis.reviewComplete, true)
+  assert.equal((await post(data)).body.analysisId, result.body.analysisId)
+  assert.equal(state.calls, 1)
+  assert.equal(state.counters, 1)
+  assert.equal(state.rows.length, 1)
+  assert.equal(state.rows[0].supplementsAnalyzed.length, 2)
+  assert.equal(state.rows[0].medicationsAnalyzed.length, 0)
+})
+
 test('No AI call without consent, login, valid inputs or credits', async () => {
   const { state, post } = fixture()
   state.consent = false

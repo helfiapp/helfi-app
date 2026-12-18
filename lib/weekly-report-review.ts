@@ -116,14 +116,13 @@ export function reviewTopics(input: Intake) {
   return topics
 }
 
-export function finishWeeklyReview(payload: any, input: Intake, sectionKeys: readonly string[]) {
+export function finishWeeklyReview(payload: any, input: Pick<Intake,'interactionReview'> & Record<'medications'|'supplements', {name:string}[]>, sectionKeys: readonly string[], topics: Record<string,string>) {
   const validItem = (v: any): v is Item => !!text(v?.name) && !!text(v?.reason)
   const validList = (v: any) => Array.isArray(v) && v.every(validItem)
   if (!text(payload?.summary) || !validList(payload.wins) || !validList(payload.gaps) ||
       !sectionKeys.every(key => ['working','suggested','avoid'].every(bucket => validList(payload.sections?.[key]?.[bucket])))) {
     throw new Error('Incomplete report')
   }
-  const topics = reviewTopics(input)
   const reviewed = payload.setupReview
   if (!reviewed || Object.keys(reviewed).length !== Object.keys(topics).length) throw new Error('Incomplete setup review')
   const sections = payload.sections
