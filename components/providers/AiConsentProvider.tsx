@@ -31,14 +31,14 @@ function foodUpload(path: string, body: unknown) {
   return { form, eligible, file, original: body }
 }
 
-async function foodPermission() {
+async function foodPermission(path: string) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10000)
   try {
     const response = await fetch('/api/ai-consent', { cache: 'no-store', signal: controller.signal })
     const data = await response.json()
     const current = response.ok && data?.version === AI_SHARING_CONSENT_VERSION
-    return { saved: current && data.granted === true, google: current && data.googleFoodPhotos === true }
+    return { saved: current && data.granted === true, google: current && (path === '/api/chat/fridge' ? data.googleChatPhotos : data.googleFoodPhotos) === true }
   } catch {
     return { saved: false, google: false }
   } finally { clearTimeout(timer) }
@@ -88,7 +88,7 @@ export function AiConsentProvider({ children }: { children: React.ReactNode }) {
       })()
       const upload = url.origin === window.location.origin && method.toUpperCase() === 'POST' ? foodUpload(url.pathname, body) : null
       if (upload || optionalSupportAi || (url.origin === window.location.origin && isAiProcessingRequest(url.pathname, method, body))) {
-        const permission = upload?.eligible ? await foodPermission() : null
+        const permission = upload?.eligible ? await foodPermission(url.pathname) : null
         const saved = permission?.saved ?? await hasSavedAiConsent()
         if (!active) return new Response(JSON.stringify({ error: 'Your account changed. Please try again.', code: 'ai_consent_required' }), { status: 403 })
         if (!saved) {
@@ -159,8 +159,8 @@ export function AiConsentProvider({ children }: { children: React.ReactNode }) {
         OpenAI Sol can step in if needed. Your choice applies to this upload only.
       </p>
       <div className="space-y-2">
-        <button type="button" onClick={() => photoPrompt.answer('openai')} className="w-full min-h-11 rounded-lg border border-gray-300 font-semibold">Use OpenAI only</button>
         <button type="button" onClick={() => photoPrompt.answer('google')} className="w-full min-h-11 rounded-lg bg-helfi-green font-semibold text-white">Use Google Gemini</button>
+        <button type="button" onClick={() => photoPrompt.answer('openai')} className="w-full min-h-11 rounded-lg border border-gray-300 font-semibold">Use OpenAI only</button>
         <button type="button" onClick={() => photoPrompt.answer('cancel')} className="w-full min-h-11 rounded-lg font-semibold text-gray-700">Cancel</button>
       </div>
     </dialog>}
