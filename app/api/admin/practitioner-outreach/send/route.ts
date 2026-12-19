@@ -1,3 +1,4 @@
+import { sendCampaign, stopped } from '@/lib/campaign-tracking'
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend, isEmailConfigured } from '@/lib/email-client'
 import { prisma } from '@/lib/prisma'
@@ -153,7 +154,7 @@ export async function POST(request: NextRequest) {
       skipped.push({ id, reason: 'No email address' })
       continue
     }
-    if (contact.unsubscribed) {
+    if (contact.unsubscribed || await stopped(contact.email)) {
       skipped.push({ id, reason: 'Unsubscribed' })
       continue
     }
@@ -177,7 +178,7 @@ export async function POST(request: NextRequest) {
   const personalizedMessage = personalize(message, selectedContact)
 
   try {
-    const emailResponse = await resend.emails.send({
+    const emailResponse = await sendCampaign(resend, 'Practitioner outreach', {
       from: 'Helfi <support@helfi.ai>',
       to: selectedContact.email,
       subject: personalizedSubject,
