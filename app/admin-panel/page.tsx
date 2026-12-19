@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import EmailTracking from './EmailTracking'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import Image from 'next/image'
@@ -11,6 +12,8 @@ import {
   buildExistingMemberFeedbackTemplateMessage,
   buildWelcomeFeedbackTemplateMessage,
 } from '@/lib/feedback-message-copy'
+
+const CampaignStudio = dynamic(() => import('./studio/Studio'), {ssr:false, loading:()=> <p role="status">Opening campaigns…</p>})
 
 const PRACTITIONER_REJECTION_REASONS = [
   {
@@ -3755,8 +3758,9 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
     { id: 'practitioner-outreach', label: 'Practitioner Outreach', desc: 'Invite practices', icon: '📨' },
     { id: 'users', label: 'Users', desc: 'User stats', icon: '👥' },
     { id: 'management', label: 'User Management', desc: 'Manage users', icon: '🛠️' },
+    { id: 'campaigns', label: 'Email campaigns', desc: 'Design and schedule', icon: '📨' },
     { id: 'email-tracking', label: 'Email tracking', desc: 'Delivery and clicks', icon: '✉️' },
-    { id: 'templates', label: 'Templates', desc: 'Email templates', icon: '📝' },
+    { id: 'templates', label: 'Text templates', desc: 'Basic email messages', icon: '📝' },
     { id: 'tickets', label: 'Support', desc: 'Customer support', icon: '🎫' },
     { id: 'settings', label: 'Settings', desc: 'QR Login & Notifications', icon: '⚙️' }
   ]
@@ -7287,6 +7291,8 @@ The Helfi Team`,
           </div>
         )}
 
+        {activeTab === 'campaigns' && <CampaignStudio token={adminToken} onTracking={() => handleTabChange('email-tracking')} />}
+
         {activeTab === 'email-tracking' && <EmailTracking token={adminToken} />}
 
         {activeTab === 'templates' && (
@@ -7296,6 +7302,7 @@ The Helfi Team`,
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <h3 className="text-lg font-semibold text-gray-900">Email Template Management</h3>
+                  <button className="my-2 font-semibold text-[#267245] underline" onClick={()=>handleTabChange('campaigns')}>Open the visual editor and animated templates →</button>
                   <p className="text-sm text-gray-600">
                     Create and manage email templates for campaigns
                   </p>
