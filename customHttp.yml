@@ -1,0 +1,14 @@
+customHeaders:
+  # Cache only public marketing files, never signed uploads or account pages.
+  - pattern: '/screenshots/hero/hero-background.mp4'
+    headers:
+      - key: 'Cache-Control'
+        value: 'public, max-age=86400'
+  - pattern: '/screenshots/hero/hero-poster.jpg'
+    headers:
+      - key: 'Cache-Control'
+        value: 'public, max-age=86400'
+  - pattern: '/helfi-campaigns/*'
+    headers:
+      - key: 'Cache-Control'
+        value: 'public, max-age=86400'
