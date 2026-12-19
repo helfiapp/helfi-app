@@ -92,7 +92,8 @@ async function write(db: DB, item: Item, actor: string, action: string) {
 
 export async function studioIndex() {
   const items = await prisma.$queryRaw<Item[]>`SELECT id,kind,state,revision,updated,
-  CASE WHEN kind='template' THEN data - 'doc' - 'edits' ELSE data - 'frozen' - 'approval' END AS data
+  CASE WHEN kind='template' THEN (data - 'doc' - 'edits') ||
+    jsonb_build_object('edits', jsonb_build_object('heroStill', data->'edits'->'heroStill')) ELSE data - 'frozen' - 'approval' END AS data
   FROM "HelfiStudio" ORDER BY updated DESC`
   const reports = await prisma.$queryRaw`
   SELECT j.item,j.round,count(*)::int AS total,
@@ -179,6 +180,8 @@ export async function changeStudio(raw: unknown, actor: string) {
       variant: z.enum(variants).optional(),
     })
     .parse(raw)
+  // No database writes, delivery or real addresses. Validate and compose just like a saved template.
+  if (b.action === 'previewDraft') return compose(validateDesign(b.data), b.sample)
   if (b.action === 'audience') return summary(await audience(selection.parse(b.data)))
   if (b.action === 'preview') return compose(await design(z.string().parse(b.id)), b.sample)
   if (b.action === 'testDesign') return sendTest(await design(z.string().parse(b.id)), b.sample)

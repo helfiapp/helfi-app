@@ -126,6 +126,8 @@ const htmlOptions = {
       'style',
       'class',
       'role',
+      'dir',
+      'lang',
       'align',
       'valign',
       'width',
@@ -195,7 +197,9 @@ export function cleanEditorHtml(html: string) {
   conditional.forEach((block, index) => {
     cleaned = cleaned.split(marker + index + '_END').join(block)
   })
-  return cleaned
+  // Keep full email documents in standards mode. Never add a doctype to a rich text fragment.
+  return /^\s*<!doctype html>\s*<html\b/i.test(html) && /^\s*<html\b/i.test(cleaned)
+    ? '<!doctype html>' + cleaned.trimStart() : cleaned
 }
 export function validateEditorDocument(value: unknown): CampaignEditorDocument {
   if (!value || typeof value !== 'object' || JSON.stringify(value).length > 1_000_000)
