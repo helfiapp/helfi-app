@@ -68,7 +68,7 @@ export class Resend {
   private readonly resendClient: ResendSdk | null
   private readonly sesClient: SESv2Client | null
 
-  constructor(resendApiKey?: string) {
+  constructor(resendApiKey?: string, singleAttempt = false) {
     const provider = getEmailProviderName()
     this.resendClient = provider === 'resend'
       ? new ResendSdk(resendApiKey || process.env.RESEND_API_KEY || '')
@@ -83,6 +83,7 @@ export class Resend {
     this.sesClient = provider === 'aws-ses'
       ? new SESv2Client({
           region: awsSesRegion(),
+          ...(singleAttempt ? { maxAttempts: 1 } : {}),
           ...(explicitSesCredentials ? { credentials: explicitSesCredentials } : {}),
         })
       : null
