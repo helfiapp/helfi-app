@@ -1,3 +1,7 @@
+## HEL-597 · Email campaigns · 19 December 2026
+
+Last stable release 1ef665ed (19 December). Campaigns and the rolling day-seven rule start in Draft. Do not enable HELFI_CAMPAIGN_DELIVERY or activate a campaign without fresh owner direction. A saved approval is not permission to deliver. Recheck eligibility, address, frozen design, recipient list and reminder history on the server. Leave ordinary signup, support, medical and authentication emails separate. No messages or native releases are part of this deployment.
+
 ## HEL-595 · Campaign email tracking · 19 December 2026
 
 Previous live version 45a13840, 18 December. Only explicit marketing and member feedback sends use HelfiCampaigns. Never apply it as an identity default or to passwords, signups, support or health reports. Keep address stops, a single recipient per attempt, signed Sydney SNS notifications and deduplication. The admin history excludes raw URLs, IPs, message bodies and device strings. Treat opens and clicks as signals only. Run node scripts/check-campaign-tracking.cjs before changing this path.
