@@ -47,9 +47,27 @@ export async function POST(request: Request) {
       )
         return answer({ error: 'Choose a PNG, JPEG, GIF or WebP up to 3 MB.' }, 400)
       const id = randomUUID()
-      await prisma.$executeRaw`INSERT INTO "HelfiStudioImage" (id,mime,bytes) VALUES (${id}::uuid,${'image/' + info.format},${bytes})`
+      const prefix = 'https://helfi.ai/api/campaign-image/'
+      // Preserve the original animation. Use its first frame for reduced motion
+      // instead of inheriting an unrelated picture from the starter template.
+      const needsStill = request.headers.get('x-helfi-still') === 'yes' &&
+        ((info.pages || 1) > 1 || info.format === 'webp' || (info.format === 'png' && bytes.includes('acTL')))
+      const still = needsStill ? randomUUID() : id
+      const inserts = [prisma.$executeRaw`INSERT INTO "HelfiStudioImage" (id,mime,bytes) VALUES (${id}::uuid,${'image/' + info.format},${bytes})`]
+      if (needsStill) {
+        const firstFrame = (width: number, height: number) =>
+          sharp(bytes, { pages: 1, limitInputPixels: 60000000 })
+            .resize(width, height, { fit: 'inside', withoutEnlargement: true })
+            .png().toBuffer().catch(() => null)
+        let frame = await firstFrame(1800, 1400)
+        if (frame && frame.length > limit) frame = await firstFrame(960, 720)
+        if (!frame || frame.length > limit) return answer({ error: 'Could not prepare a still image. Try a different file.' }, 400)
+        inserts.push(prisma.$executeRaw`INSERT INTO "HelfiStudioImage" (id,mime,bytes) VALUES (${still}::uuid,'image/png',${frame})`)
+      }
+      await prisma.$transaction(inserts)
       return answer({
-        url: 'https://helfi.ai/api/campaign-image/' + id,
+        url: prefix + id,
+        still: prefix + still,
         width: info.width,
         height: info.pageHeight || info.height,
       })
