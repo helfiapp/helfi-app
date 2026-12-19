@@ -1,3 +1,4 @@
+import { CampaignStopped, stopped } from '@/lib/campaign-tracking'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { extractAdminFromHeaders } from '@/lib/admin-auth'
@@ -56,11 +57,13 @@ export async function POST(request: NextRequest) {
       })
     }
 
+    let skipped = 0
     if (dryRun) {
+      for (const { email } of recipients) if (await stopped(email)) skipped++
       return NextResponse.json({
         success: true,
-        message: `Dry run complete. ${recipients.length} users would receive the feedback email.`,
-        summary: { total: recipients.length, sent: 0, failed: 0 },
+        message: `Dry run complete. ${recipients.length - skipped} users would receive the feedback email.`,
+        summary: { total: recipients.length, skipped, sent: 0, failed: 0 },
       })
     }
 
@@ -78,6 +81,10 @@ export async function POST(request: NextRequest) {
           failures.push({ email: recipient.email, error: 'Send failed' })
         }
       } catch (error: any) {
+        if (error instanceof CampaignStopped) {
+          skipped++
+          continue
+        }
         failed += 1
         failures.push({ email: recipient.email, error: error?.message || 'Unknown error' })
       }
@@ -92,6 +99,7 @@ export async function POST(request: NextRequest) {
       summary: {
         total: recipients.length,
         sent,
+        skipped,
         failed,
       },
       failures: failures.slice(0, 20),
