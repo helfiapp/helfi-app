@@ -1,5 +1,5 @@
 // The six approved invitations share one responsive layout. Only text, validated URLs
-// and the order/visibility of the three feature rows are editable. The footer stays intact.
+// and the order/visibility of feature rows are editable. The footer stays intact.
 export type AnimatedEdits = Record<string, string>
 export const featureDefaults: Record<string, AnimatedEdits> = {
   "meal": {
@@ -162,6 +162,8 @@ function findVariant(id: string) {
   return variant
 }
 
+// Extra slots are named explicitly so an arbitrary key can never become a template field.
+export const extraSections = ['extra1', 'extra2', 'extra3', 'extra4', 'extra5']
 export function animatedDefaults(id: string) {
   const { fields } = findVariant(id)
   const base: AnimatedEdits = {
@@ -171,14 +173,17 @@ export function animatedDefaults(id: string) {
   for (const [key, defaults] of Object.entries(featureDefaults)) {
     for (const [part, text] of Object.entries(defaults)) base[key + '.' + part] = text
   }
+  for (const key of extraSections) {
+    for (const [part, text] of Object.entries(featureDefaults.meal)) base[key + '.' + part] = text
+  }
   return base
 }
 
 export function featureOrder(id: string, edits: AnimatedEdits) {
   if (edits.order === undefined) return findVariant(id).order.slice()
   const keys = typeof edits.order === 'string' ? edits.order.split(',') : []
-  if (!keys.length || keys.length > 3 || new Set(keys).size !== keys.length ||
-      keys.some(key => !Object.prototype.hasOwnProperty.call(featureDefaults, key))) {
+  if (!keys.length || keys.length > 3 + extraSections.length || new Set(keys).size !== keys.length ||
+      keys.some(key => !extraSections.includes(key) && !Object.prototype.hasOwnProperty.call(featureDefaults, key))) {
     throw new Error('Invalid feature order.')
   }
   return keys
@@ -204,7 +209,7 @@ export function renderAnimated(id: string, edits: AnimatedEdits = {}) {
   // Also validate hidden rows. Their images can be shown in the editor.
   for (const [key, value] of Object.entries(edits)) {
     if (key === 'order') continue
-    if (/^(meal|voice|report)[.]hidden$/.test(key) && (value === 'yes' || value === 'no')) continue
+    if (/^(meal|voice|report|extra[1-5])[.]hidden$/.test(key) && (value === 'yes' || value === 'no')) continue
     if (!Object.prototype.hasOwnProperty.call(original, key) || !validAnimatedField(key, value)) {
       throw new Error('Invalid animated email field.')
     }
@@ -213,9 +218,9 @@ export function renderAnimated(id: string, edits: AnimatedEdits = {}) {
   const rows = featureOrder(id, edits).filter(key => edits[key + '.hidden'] !== 'yes').map((key, index) => {
     const f = (part: string) => field(key + '.' + part)
     return `<tr><td class="pad row" style="padding:0 38px">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #d9e9df" dir="${index % 2 ? 'rtl' : 'ltr'}"><tr>
-<td valign="middle" class="feature rowimage" dir="ltr" width="46%" style="padding:32px 0"><a href="${f('link')}" style="text-decoration:none"><img class="animated pic" width="360" style="width:100%;max-width:360px;color:#143d24;font-size:16px;line-height:22px;border-radius:19px;" src="${f('image')}" alt="${f('alt')}"><!--[if !mso]><!--><img class="still pic" width="360" style="width:100%;max-width:360px;color:#143d24;font-size:16px;line-height:22px;border-radius:19px;display:none;max-height:0;overflow:hidden;mso-hide:all" src="${f('still')}" alt="${f('alt')}"><!--<![endif]--></a></td>
-<td valign="middle" align="left" class="feature words" width="54%" dir="ltr" style="padding:27px 0; padding-${index % 2 ? 'right' : 'left'}:36px">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border-top:1px solid #d9e9df" dir="${index % 2 ? 'rtl' : 'ltr'}"><tr>
+<td valign="middle" class="feature rowimage" dir="ltr" width="46%" style="padding:32px 0"><a href="${f('link')}" style="text-decoration:none"><img class="animated pic" width="360" style="width:100%;height:auto;border:0;max-width:360px;color:#143d24;font-size:16px;line-height:22px;border-radius:19px;" src="${f('image')}" alt="${f('alt')}"><!--[if !mso]><!--><img class="still pic" width="360" style="width:100%;height:auto;border:0;max-width:360px;color:#143d24;font-size:16px;line-height:22px;border-radius:19px;display:none;max-height:0;overflow:hidden;mso-hide:all" src="${f('still')}" alt="${f('alt')}"><!--<![endif]--></a></td>
+<td valign="middle" align="left" class="feature words" width="54%" dir="ltr" style="overflow-wrap:anywhere;word-break:break-word;padding:27px 0; padding-${index % 2 ? 'right' : 'left'}:36px">
 <p style="margin:0 0 9px;font-size:12px;line-height:16px;color:#267245;letter-spacing:1.65px;font-weight:bold;text-transform:uppercase">${f('label')}</p>
 <h2 class="headline" style="margin:0 0 10px;font:bold 29px/33px Arial,Helvetica,sans-serif;letter-spacing:-.85px;color:#143d24">${f('heading')}</h2>
 <p style="margin:0;font-size:17px;line-height:25px;color:#344f40">${f('description')}</p>
@@ -224,7 +229,7 @@ export function renderAnimated(id: string, edits: AnimatedEdits = {}) {
   })
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="x-apple-disable-message-reformatting"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${variant.subject}</title><style>html,body{width:100%;margin:0!important;padding:0!important;background:#ffffff;color:#173f2c}body,td,p,a{font-family:Arial,Helvetica,sans-serif}table{border-spacing:0;mso-table-lspace:0;mso-table-rspace:0}img{display:block;border:0;height:auto}a{color:#21683d}a:hover{text-decoration:underline!important}a:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #00a561;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){.still{display:block!important;max-height:none!important}.animated{display:none!important}}
-@media only screen and (max-width:620px){.frame{padding:0!important}.pad{padding-left:23px!important;padding-right:23px!important}.feature{display:block!important;direction:ltr!important;width:100%!important;padding:0!important}.pic{width:100%!important;max-width:380px!important;margin:auto!important}.words{padding-top:21px!important}.row{padding-top:26px!important;padding-bottom:24px!important}.intro{padding-top:26px!important;padding-bottom:24px!important}.closing{font-size:29px!important;line-height:33px!important}.note{padding-bottom:28px!important}.headline{font-size:25px!important;line-height:29px!important}}</style></head><body><div style="display:none;max-height:0;overflow:hidden;mso-hide:all" aria-hidden="true">${field('intro')}</div>
+@media only screen and (max-width:620px){.frame{padding:0!important}.pad{padding-left:23px!important;padding-right:23px!important}.feature{display:block!important;direction:ltr!important;width:100%!important;padding:0!important}.pic{width:100%!important;max-width:380px!important;margin:auto!important}.words{padding-top:21px!important}.row{padding-top:26px!important;padding-bottom:24px!important}.intro{padding-top:26px!important;padding-bottom:24px!important}.closing{font-size:29px!important;line-height:33px!important}.note{padding-bottom:28px!important}.headline{font-size:25px!important;line-height:29px!important}}</style></head><body style="margin:0;padding:0;width:100%;background:#fff;color:#173f2c;font-family:Arial,Helvetica,sans-serif;overflow-wrap:anywhere"><div style="display:none;max-height:0;overflow:hidden;mso-hide:all" aria-hidden="true">${field('intro')}</div>
 <table role="presentation" class="hero" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b4934" style="width:100%;border:0;border-collapse:collapse;margin:0;background:#0b4934;table-layout:fixed"><tr><td align="center" style="padding:0">
 <h1 style="line-height:0;font-size:0;margin:0;padding:0"><a href="${field('heroLink')}" style="display:block;line-height:0;text-decoration:none">
 <img class="animated" src="${field('heroImage')}" width="100%" alt="${field('heroAlt')}" style="display:block;width:100%;max-width:100%;height:auto;margin:0;border:0;color:white;font:bold 24px/32px Arial,Helvetica,sans-serif">

@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import Animated from './Animated'
+import { inboxHtml, inboxModes, inboxAdvice, type InboxMode } from './inbox'
 import type { Item } from '@/lib/studio'
 import type { Design } from '@/lib/studio-content'
 
@@ -208,18 +209,20 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
   const [review, confirmList] = useState<any>()
   const [history, inspect] = useState<any>()
   const [mobile, phone] = useState(false)
+  const [mode, display] = useState<InboxMode>('normal')
   const [find, search] = useState('')
   const current = useRef<{ id?: string; revision?: number }>({})
   const pending = useRef(false)
   const root = useRef<HTMLElement>(null)
   const top = () => root.current?.scrollIntoView({ block: 'start' })
-  const request = async (body?: any) => {
+  const request = async (body?: any, makeStill = false) => {
     const file = body instanceof File
     const response = await fetch('/api/admin/campaign-studio', {
       method: body ? 'POST' : 'GET',
       cache: 'no-store',
       headers: {
         Authorization: 'Bearer ' + token,
+        ...(file && makeStill ? { 'X-Helfi-Still': 'yes' } : {}),
         ...(body ? { 'Content-Type': file ? body.type : 'application/json' } : {}),
       },
       body: body ? (file ? body : JSON.stringify(body)) : undefined,
@@ -282,6 +285,10 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
     edit({ ...form, data: { ...form.data, ...patch } })
   }
   const identity = (i: Item) => ({ id: i.id, revision: i.revision })
+  const previewDoc = (doc: any) => request({
+    action: 'previewDraft',
+    data: { name: doc.name?.trim() || 'New design', subject: doc.subject?.trim() || 'No subject', doc },
+  })
   async function saveDoc(doc: any) {
     const data = { name: doc.name, subject: doc.subject, doc }
     const saved = await request({ action: 'save', kind: 'template', ...current.current, data })
@@ -308,6 +315,7 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
   function sample(source: any, name = 'Alex') {
     return run(async () => {
       const content = await request({ ...source, sample: name })
+      if (!preview) display('normal')
       show({ source, name, ...content })
       top()
     })
@@ -515,7 +523,7 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
             </button>
             <button
               className={btn}
-              disabled={busy || !index.enabled}
+              disabled={busy || !index.enabled || preview.source.action === 'previewDraft'}
               onClick={() => {
                 if (window.confirm('Send this test only to info@sonicweb.com.au?'))
                   run(async () => {
@@ -543,13 +551,21 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
               Update sample
             </button>
           </div>
+          <div className={row}>
+            <select aria-label="Inbox display" className="rounded-lg border-gray-300 text-sm" value={mode}
+              onChange={e => display(e.target.value as InboxMode)}>
+              {Object.entries(inboxModes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <span className={muted}>These checks simulate common inbox settings. Downloads keep the original formatting.</span>
+          </div>
+          {inboxAdvice(preview.html) && <p role="status" className={muted}>{inboxAdvice(preview.html)}</p>}
           <p className="font-semibold">{preview.subject}</p>
           <iframe
             title="Personalised email preview"
             sandbox=""
             className="mx-auto block w-full rounded-lg border"
             style={{ maxWidth: mobile ? 390 : '100%', height: '74vh' }}
-            srcDoc={preview.html}
+            srcDoc={inboxHtml(preview.html, mode)}
           />
           <details>
             <summary>Plain text version</summary>
@@ -562,6 +578,7 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
             <Designer
               initial={data.doc}
               upload={upload}
+              preview={previewDoc}
               onSave={saveDoc}
               onClose={() => {
                 edit(undefined)
@@ -590,6 +607,11 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
                     >
                       Cancel
                     </button>
+                    {form.kind === 'template' && (
+                      <button disabled={busy} className={btn} onClick={() => sample({
+                        action: 'previewDraft', data: { ...data, name: data.name.trim() || 'New design', subject: data.subject.trim() || 'No subject' },
+                      })}>Inbox preview</button>
+                    )}
                     <button disabled={busy} className={green} onClick={save}>
                       Save draft
                     </button>
@@ -728,7 +750,7 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
                   id={data.base}
                   edits={data.edits}
                   onChange={(edits) => change({ edits })}
-                  upload={upload}
+                  upload={(file) => request(file, true)}
                 />
               )}
             </>
@@ -789,10 +811,16 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
                   placeholder="Search templates"
                   onChange={(e) => search(e.target.value)}
                 />
-                <button className={green} onClick={() => open('template', { doc: { name: 'New design' } })}>
+                <button className={green} onClick={() => open('template', {
+                  name: 'New Helfi email', subject: '', base: 'returning', edits: {},
+                })}>
+                  + New Helfi email
+                </button>
+                <button className={btn} onClick={() => open('template', { doc: { name: 'New design' } })}>
                   + New visual design
                 </button>
               </div>
+              <p className={muted}>Choose <strong>New Helfi email</strong> for the same full-width banners and responsive sections as the six templates. Choose <strong>New visual design</strong> for a freeform canvas.</p>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
                 {library
                   .filter(({ d }) => (d.name + ' ' + d.subject).toLowerCase().includes(find.toLowerCase()))
@@ -811,7 +839,7 @@ export default function Studio({ token, onTracking }: { token: string; onTrackin
                             alt=""
                             className="w-full"
                             src={
-                              '/helfi-campaigns/' + (d.base === 'returning' ? 'family' : 'firstweek') + '.jpg'
+                              d.edits?.heroStill || '/helfi-campaigns/' + (d.base === 'returning' ? 'family' : 'firstweek') + '.jpg'
                             }
                           />
                         ) : (

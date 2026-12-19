@@ -7,6 +7,7 @@ import './editor.css'
 
 type Props = {
   initial?: Partial<EmailTemplate>
+  preview(doc: EmailTemplate): Promise<{html: string; subject: string}>
   onClose(): void
   onSave(doc: EmailTemplate): Promise<string>
   upload: EditorBridge['uploadImage']
@@ -26,7 +27,7 @@ type Panel = keyof typeof panels
 
 // A new session starts on mount. Changing the server's template list during an
 // autosave must not remount the canvas or discard its selection/undo history.
-export default function Designer({ initial, onClose, onSave, upload }: Props) {
+export default function Designer({ initial, onClose, onSave, upload, preview }: Props) {
   const [id, setId] = useState(initial?.id || '')
   const [panel, setPanel] = useState<Panel>(initial?.id ? 'design' : 'template')
   const [move, setMove] = useState(false)
@@ -57,11 +58,8 @@ export default function Designer({ initial, onClose, onSave, upload }: Props) {
       saved.current = { ...payload, id: savedId }
       return { template: { id: savedId } }
     },
-    preparePreview(html) {
-      return html.replace(/\{\{(?:first_name|firstName)\}\}/g, 'Alex')
-        .replace(/\{\{(?:unsubscribe_url|unsubscribeUrl)\}\}/g, '#preview')
-    },
-  }), [id, initial, onClose, onSave, upload])
+    preparePreview: preview,
+  }), [id, initial, onClose, onSave, upload, preview])
 
   useEffect(() => {
     const previous = document.activeElement

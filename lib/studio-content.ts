@@ -101,6 +101,8 @@ export function compose(d: Design, firstName = 'Alex', email = 'preview@example.
     .replace(token, () => escape(name))
   if (!html.includes(url) || /\{\{[^}]+\}\}/.test(html + subject))
     throw new ReviewError('Check for missing personalisation fields or an unsubscribe link.')
+  // The inbox preview and the sent document use the current personalised subject.
+  html = html.replace(/<title>[^<]*<\/title>/i, () => '<title>' + escape(subject) + '</title>')
   const text =
     (
       d.doc?.textContent ||
