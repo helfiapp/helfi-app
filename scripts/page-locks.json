@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-18T07:02:26.581Z",
+  "generatedAt": "2026-12-19T03:13:12.736Z",
   "scope": "all",
   "files": {
     "app/account/page.tsx": "41e141e75fa19323d09af85839116df2cfa320e8e6f830077ecc33e7c1f28bc1",
-    "app/admin-panel/page.tsx": "f9fd3713e1d1def21a00529c36ec3db4d6897540865c8b48ea06fb3182489e48",
+    "app/admin-panel/page.tsx": "34e962a0249ff3894d92e9363bdd948f96122e94a2318d930309354bba2f0296",
     "app/admin-panel/qr-login/page.tsx": "f6bbb3786474136d0a419421d7f05e149f434f4b69ec40097c574918aa13f236",
     "app/admin-panel/tickets/[id]/page.tsx": "023f92352ba48f0b80a0ed4ca407eb110b1c5d9975fd95669071a68ce37c9bd2",
     "app/admin-panel/user/[userId]/page.tsx": "aa32a7962333bd98545081b36010a8f29a8350264b4a9476a7dee141dd8ebcd6",

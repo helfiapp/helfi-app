@@ -1,3 +1,7 @@
+## HEL-595 · Campaign email tracking · 19 December 2026
+
+Previous live version 45a13840, 18 December. Only explicit marketing and member feedback sends use HelfiCampaigns. Never apply it as an identity default or to passwords, signups, support or health reports. Keep address stops, a single recipient per attempt, signed Sydney SNS notifications and deduplication. The admin history excludes raw URLs, IPs, message bodies and device strings. Treat opens and clicks as signals only. Run node scripts/check-campaign-tracking.cjs before changing this path.
+
 ## Food Diary photo default · HEL-592 · 18 December 2026
 
 Previous live b49e7ca1. The owner approved Gemini 3.8 Flash Low for all eligible Food Diary accounts. The HELFI_FOOD_DIARY_DEFAULT label on the current paid version enables this scope and supersedes the single-account restriction for the diary only. Removing that label restores the pilot after the one-minute cache. Keep the separate per-upload Google choice, ordinary AI permission, adult use, and OpenAI-only option. Never extend the diary release to chat or medical images. Missing permission for Google keeps the existing Sol path. Technical failures may use Sol once. Do not retry safety refusals. Use the existing 10-credit meal price once after validation. Separate imports and reanalysis keep their own prices. Keep fresh scans and durable checkpoints. Run the Google food, web and native consent, photo, storage, and job checks before shipping.

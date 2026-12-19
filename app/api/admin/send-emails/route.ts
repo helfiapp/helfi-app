@@ -1,3 +1,4 @@
+import { CampaignStopped, sendCampaign } from '@/lib/campaign-tracking'
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend, isEmailConfigured } from '@/lib/email-client'
 import { extractAdminFromHeaders } from '@/lib/admin-auth'
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { emails, subject, message, waitlistData, emailType, reasonText } = await request.json()
+    const { emails, subject, message, waitlistData, emailType, reasonText, campaign } = await request.json()
 
     if (!emails || !Array.isArray(emails) || emails.length === 0) {
       return NextResponse.json({ error: 'No recipients provided' }, { status: 400 })
@@ -40,7 +41,7 @@ export async function POST(request: NextRequest) {
     
     const results = []
     
-    for (const email of emails) {
+    for (const email of Array.from(new Set<string>(emails.map(e => String(e).trim().toLowerCase())))) {
       try {
         // Check if email is unsubscribed
         const waitlistEntry = await prisma.waitlist.findUnique({
@@ -53,7 +54,6 @@ export async function POST(request: NextRequest) {
             status: 'skipped',
             reason: 'Email address has unsubscribed from marketing emails'
           })
-          console.log(`⏭️ [EMAIL SKIPPED] ${email} has unsubscribed`)
           continue
         }
         
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
           throw new Error('Email service not configured')
         }
         
-        const emailResponse = await resend.emails.send({
+        const options = {
           from: 'Helfi Team <support@helfi.ai>',
           to: email,
           subject: subject,
@@ -108,23 +108,24 @@ export async function POST(request: NextRequest) {
               </div>
             </div>
           `
-        })
-        
+        }
+        const nameOfCampaign = campaign === 'feedback' ? 'Feedback'
+          : campaign === 'partners' ? 'Partners' : campaign === 'members' ? 'Member updates' : 'Waitlist'
+        const emailResponse = !emailType || emailType === 'marketing' || campaign === 'feedback'
+          ? await sendCampaign(resend, nameOfCampaign, options)
+          : await resend.emails.send(options)
+        if (emailResponse.error || !emailResponse.data?.id) throw new Error('Send failed')
         results.push({
           email,
           status: 'sent',
-          messageId: emailResponse.data?.id || 'unknown',
-          personalizedMessage
+          messageId: emailResponse.data.id
         })
         
-        console.log(`✅ [EMAIL SENT] To: ${email}, Subject: ${subject}, ID: ${emailResponse.data?.id}`)
         
       } catch (emailError: any) {
-        console.error(`❌ Failed to send email to ${email}:`, emailError)
         results.push({
           email,
-          status: 'failed',
-          error: emailError.message || 'Unknown error'
+          status: emailError instanceof CampaignStopped ? 'skipped' : 'failed'
         })
       }
     }
@@ -132,24 +133,14 @@ export async function POST(request: NextRequest) {
     const successCount = results.filter(r => r.status === 'sent').length
     const failCount = results.filter(r => r.status === 'failed').length
 
+    const skipped = emails.length - failCount - successCount
     return NextResponse.json({
       success: failCount === 0,
-      message: failCount === 0 
-        ? `🎉 Successfully sent ${successCount} emails!` 
-        : `📊 Sent ${successCount} emails, ${failCount} failed`,
+      message: `Sent ${successCount}, skipped ${skipped}, failed ${failCount}.`,
       results,
-      summary: {
-        total: emails.length,
-        sent: successCount,
-        failed: failCount
-      }
+      summary: { total: emails.length, sent: successCount, skipped, failed: failCount }
     })
-
-  } catch (error: any) {
-    console.error('❌ Email sending error:', error)
-    return NextResponse.json(
-      { error: 'Failed to send emails: ' + (error.message || 'Unknown error') },
-      { status: 500 }
-    )
+  } catch {
+    return NextResponse.json({ error: 'Failed to send emails' }, { status: 500 })
   }
-} 
+}

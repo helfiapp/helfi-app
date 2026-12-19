@@ -1,3 +1,4 @@
+import { stopCampaigns } from '@/lib/campaign-tracking'
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -87,6 +88,11 @@ export async function GET(request: NextRequest) {
     }
 
     const normalizedEmail = email.trim().toLowerCase()
+
+    if (!/^[^\s<>@]+@[^\s<>@]+$/.test(normalizedEmail)) {
+      return new NextResponse('Please enter a valid email address.', { status: 400 })
+    }
+    await stopCampaigns(normalizedEmail)
 
     // Ensure unsubscribed column exists (for migration period)
     try {
@@ -210,7 +216,7 @@ export async function GET(request: NextRequest) {
             <h1>Successfully Unsubscribed</h1>
             <p>You have been unsubscribed from Helfi marketing emails.</p>
             <p style="margin-top: 30px; font-size: 14px; color: #6b7280;">
-              The email address <strong>${normalizedEmail}</strong> will no longer receive marketing emails from Helfi.
+              The email address <strong>${normalizedEmail.replace(/&/g, '&amp;')}</strong> will no longer receive marketing emails from Helfi.
             </p>
             <p style="margin-top: 20px;">
               <a href="https://helfi.ai">Return to Helfi</a>

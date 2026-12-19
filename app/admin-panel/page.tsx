@@ -1,5 +1,6 @@
 'use client'
 
+import EmailTracking from './EmailTracking'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import Image from 'next/image'
 import { getStoredAdminToken, readStoredAdminSession, writeStoredAdminSession, refreshStoredAdminSession } from '@/lib/admin-browser-session'
@@ -1217,6 +1218,7 @@ https://www.helfi.ai`)
           'Authorization': `Bearer ${adminToken}`
         },
         body: JSON.stringify({
+          campaign: 'partners',
           emails: selectedPartnerEmails,
           subject: partnerEmailSubject,
           message: partnerEmailMessage,
@@ -1227,7 +1229,7 @@ https://www.helfi.ai`)
       })
 
       if (response.ok) {
-        alert(`✅ Successfully sent emails to ${selectedPartnerEmails.length} recipients!`)
+        alert((await response.json()).message)
         handleCancelPartnerEmail()
         setSelectedPartnerEmails([])
       } else {
@@ -2208,7 +2210,7 @@ To stop receiving messages from Helfi, reply with "unsubscribe" and we will not 
       })
 
       if (response.ok) {
-        alert(`✅ Successfully sent custom emails to ${selectedEmails.length} recipients!`)
+        alert((await response.json()).message)
         handleCancelCustomEmail() // Reset the interface
         setSelectedEmails([]) // Clear selections
       } else {
@@ -2549,6 +2551,7 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
           subject: userEmailSubject,
           message: userEmailMessage,
           waitlistData: emailData, // Using same structure for compatibility
+          campaign: isFeedbackRequest ? 'feedback' : 'members',
           emailType: isFeedbackRequest ? 'support' : 'marketing',
           reasonText: isFeedbackRequest
             ? 'You received this email because you have a Helfi account and we value your feedback.'
@@ -2557,7 +2560,7 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
       })
 
       if (response.ok) {
-        alert(`✅ Successfully sent emails to ${selectedUserEmails.length} users!`)
+        alert((await response.json()).message)
         handleCancelUserEmail()
         setSelectedUserEmails([])
       } else {
@@ -2604,7 +2607,7 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
       const total = Number(summary?.total || 0)
       alert(
         failed === 0
-          ? `✅ Feedback request email sent to ${sent} members.`
+          ? `✅ Feedback request email sent to ${sent} members. Skipped ${result.summary?.skipped || 0}.`
           : `⚠️ Feedback request email sent to ${sent} members, ${failed} failed (out of ${total}).`
       )
     } catch (error: any) {
@@ -3752,6 +3755,7 @@ P.S. Need quick help? We're always here at support@helfi.ai`)
     { id: 'practitioner-outreach', label: 'Practitioner Outreach', desc: 'Invite practices', icon: '📨' },
     { id: 'users', label: 'Users', desc: 'User stats', icon: '👥' },
     { id: 'management', label: 'User Management', desc: 'Manage users', icon: '🛠️' },
+    { id: 'email-tracking', label: 'Email tracking', desc: 'Delivery and clicks', icon: '✉️' },
     { id: 'templates', label: 'Templates', desc: 'Email templates', icon: '📝' },
     { id: 'tickets', label: 'Support', desc: 'Customer support', icon: '🎫' },
     { id: 'settings', label: 'Settings', desc: 'QR Login & Notifications', icon: '⚙️' }
@@ -5473,7 +5477,7 @@ The Helfi Team`,
                       })
 
                       if (response.ok) {
-                        alert(`✅ Successfully sent launch emails to ${selectedEmails.length} recipients!`)
+                        alert((await response.json()).message)
                         setSelectedEmails([])
                       } else {
                         const error = await response.json()
@@ -7282,6 +7286,8 @@ The Helfi Team`,
 
           </div>
         )}
+
+        {activeTab === 'email-tracking' && <EmailTracking token={adminToken} />}
 
         {activeTab === 'templates' && (
           <div className="space-y-6">

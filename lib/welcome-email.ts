@@ -1,3 +1,4 @@
+import { CampaignStopped, sendCampaign } from './campaign-tracking'
 import { Resend, isEmailConfigured } from '@/lib/email-client'
 import { getEmailFooter } from '@/lib/email-footer'
 import {
@@ -62,7 +63,7 @@ async function sendStyledEmail(options: SendStyledEmailOptions): Promise<boolean
   }
 
   try {
-    const emailResponse = await resend.emails.send({
+    const message = {
       from: 'Helfi Team <support@helfi.ai>',
       to: options.email,
       subject: options.subject,
@@ -88,7 +89,10 @@ async function sendStyledEmail(options: SendStyledEmailOptions): Promise<boolean
           </div>
         </div>
       `,
-    })
+    }
+    const emailResponse = options.emailType === 'marketing'
+      ? await sendCampaign(resend, 'Feedback', message)
+      : await resend.emails.send(message)
 
     if (emailResponse.error) {
       console.error(`❌ [EMAIL] Provider rejected ${options.email}:`, emailResponse.error)
@@ -98,6 +102,7 @@ async function sendStyledEmail(options: SendStyledEmailOptions): Promise<boolean
     console.log(`✅ [EMAIL] Sent to ${options.email} with ID: ${emailResponse.data?.id}`)
     return true
   } catch (error) {
+    if (error instanceof CampaignStopped) throw error
     console.error(`❌ [EMAIL] Failed to send to ${options.email}:`, error)
     return false
   }

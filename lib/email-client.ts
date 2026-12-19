@@ -1,3 +1,4 @@
+import { attemptTag, configurationSet } from './campaign-events'
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2'
 import { Resend as ResendSdk } from 'resend'
 
@@ -12,6 +13,7 @@ export type EmailSendOptions = {
   cc?: AddressValue
   bcc?: AddressValue
   replyTo?: AddressValue
+  campaignId?: string
 }
 
 export type EmailSendResult = {
@@ -96,6 +98,10 @@ export class Resend {
         }
 
         const result = await this.sesClient.send(new SendEmailCommand({
+          ...(options.campaignId ? {
+            ConfigurationSetName: configurationSet,
+            EmailTags: [{ Name: attemptTag, Value: options.campaignId }],
+          } : {}),
           FromEmailAddress: options.from,
           Destination: {
             ToAddresses: normalizeAddresses(options.to),
