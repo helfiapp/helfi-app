@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
-  animatedDefaults, featureDefaults, featureOrder, renderAnimated, validAnimatedField, type AnimatedEdits,
+  animatedDefaults, featureDefaults, featureOrder, extraSections, renderAnimated, validAnimatedField, type AnimatedEdits,
 } from '../../../lib/animated-templates'
 
 type Props = {
   id: string
   edits: AnimatedEdits
   onChange: (edits: AnimatedEdits) => void
-  upload: (file: File) => Promise<{ url: string; width?: number; height?: number }>
+  upload: (file: File) => Promise<{ url: string; still?: string; width?: number; height?: number }>
 }
 
 const secondary = 'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-green-50 disabled:cursor-default disabled:opacity-40'
@@ -29,6 +29,7 @@ function AnimatedWorkspace({ id, edits, onChange, upload }: Props) {
   const order = featureOrder(id, edits)
   const visible = order.filter(key => edits[key + '.hidden'] !== 'yes')
   const unused = Object.keys(featureDefaults).filter(key => !order.includes(key))
+  const slot = extraSections.find(key => !order.includes(key))
   const [active, setActive] = useState('intro')
   const [width, setWidth] = useState(960)
   const [available, setAvailable] = useState(720)
@@ -116,9 +117,12 @@ function AnimatedWorkspace({ id, edits, onChange, upload }: Props) {
     setBusy(key)
     setError('')
     try {
-      const { url } = await upload(file)
+      const { url, still } = await upload(file)
       if (!validAnimatedField(key, url)) throw new Error('Please choose an image uploaded to Helfi.')
-      if (mounted.current) change({ [key]: url })
+      const fallback = key === 'heroImage' ? 'heroStill' : key.replace(/\.image$/, '.still')
+      const first = still || url
+      if (!validAnimatedField(fallback, first)) throw new Error('Check the still image.')
+      if (mounted.current) change({ [key]: url, [fallback]: first })
     } catch {
       if (mounted.current) setError('The image could not be added. Try a smaller PNG, GIF, JPEG or WebP.')
     } finally {
@@ -261,6 +265,14 @@ function AnimatedWorkspace({ id, edits, onChange, upload }: Props) {
               <option value="">+ Add a feature</option>
               {unused.map(key => <option value={key} key={key}>{sectionTitle(key)}</option>)}
             </select>}
+            {slot && <button type="button" disabled={!!busy} className={secondary} onClick={() => {
+              const source = order.includes(active) ? active : visible[0] || order[0]
+              const patch: AnimatedEdits = {}
+              for (const part of Object.keys(featureDefaults.meal)) patch[slot + '.' + part] = value(source + '.' + part)
+              patch[slot + '.label'] = 'New section'
+              change({ ...patch, order: [...order, slot].join(',') })
+              select(slot)
+            }}>+ Add a section</button>}
             <div className="flex gap-2">{sectionButton('note')}{sectionButton('feedback')}</div>
           </div>
 
@@ -269,7 +281,7 @@ function AnimatedWorkspace({ id, edits, onChange, upload }: Props) {
             {active === 'hero' ? <>
               {input('heroLink', 'Banner link')}
               {input('heroAlt', 'Image description', 2)}
-              <p className="text-xs leading-5 text-gray-600">The title and logo are part of the banner image. Replace both the animated banner and its still version to change them.</p>
+              <p className="text-xs leading-5 text-gray-600">The title and logo are part of the banner image. Upload a new banner to replace them. A matching still image is added automatically.</p>
               {imagePicker('heroImage', 'Banner image')}
               {imagePicker('heroStill', 'Reduced motion banner')}
             </> : active === 'intro' ? <>
@@ -294,7 +306,7 @@ function AnimatedWorkspace({ id, edits, onChange, upload }: Props) {
               {input(active + '.button', 'Button text')}
               {input(active + '.link', 'Feature link')}
               {input(active + '.alt', 'Image description', 2)}
-              <p className="text-xs leading-5 text-gray-600">Upload a matching still image for readers who prefer reduced motion.</p>
+              <p className="text-xs leading-5 text-gray-600">A still image is added automatically. You can replace it below.</p>
               {imagePicker(active + '.image', 'Feature image')}
               {imagePicker(active + '.still', 'Reduced motion image')}
             </>}

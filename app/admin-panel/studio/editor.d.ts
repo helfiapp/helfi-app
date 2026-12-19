@@ -33,7 +33,7 @@ export type EditorBridge = {
   uploadImage(file: File): Promise<{url: string; width?: number; height?: number}>
   saveTemplate(method: string, payload: EmailTemplate): Promise<{template: {id: string}}>
   campaignRequest(path: string): Promise<{ok: boolean; json(): Promise<Partial<EmailTemplate>[]>}>
-  preparePreview(html: string): string
+  preparePreview(doc: EmailTemplate): Promise<{html: string; subject: string}>
 }
 
 export const EditorProvider: ComponentType<{value: EditorBridge; children: ReactNode}>

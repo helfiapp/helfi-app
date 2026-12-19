@@ -1,3 +1,4 @@
+import { inboxHtml, inboxModes, inboxAdvice } from "./inbox";
 // Portable email editor, adapted for the Helfi admin host. Source package v0.1.0 (2026-12-15).
 // Host bridge and upload policy are implemented in Designer.tsx. This module never sends messages.
 /*!
@@ -3367,6 +3368,7 @@ function TemplateEditorPage() {
   const [canvasBackgroundColor, setCanvasBackgroundColor] = useState5("#ffffff");
   const [canvasBackgroundImageUrl, setCanvasBackgroundImageUrl] = useState5("");
   const [previewMode, setPreviewMode] = useState5(false);
+  const [inboxMode, setInboxMode] = useState5("normal");
   const [preparedPreview, setPreparedPreview] = useState5(null);
   const latestTemplateSnapshotRef = useRef3("");
   const previewPreparationRef = useRef3(0);
@@ -8723,7 +8725,10 @@ function TemplateEditorPage() {
     try {
       const source = prepareElements ? await prepareElements(JSON.parse(JSON.stringify(editorElements)), "preview", preparationContext()) : editorElements;
       if (!editorMountedRef.current || request !== previewPreparationRef.current || latestTemplateSnapshotRef.current !== snapshot) return;
-      setPreparedPreview({ snapshot, elements: source, html: generateHtmlFromElements(source) });
+      const message = await preparePreview(buildTemplateData(source));
+      if (!editorMountedRef.current || request !== previewPreparationRef.current || latestTemplateSnapshotRef.current !== snapshot) return;
+      setInboxMode("normal");
+      setPreparedPreview({ snapshot, html: message.html, subject: message.subject });
       setPreviewWidth(width ?? null);
       setPreviewMode(true);
       revealDesign?.();
@@ -10206,10 +10211,14 @@ function TemplateEditorPage() {
       setSavedPreviewUrl("");
       return;
     }
-    const html = preparePreview(savedPreviewTemplate.htmlContent, savedPreviewTemplate.elements, savedPreviewTemplate.canvasSettings);
-    const url = URL.createObjectURL(new Blob([savedEmailPreviewShell(html, activeEditorView, savedPreviewTemplate.canvasSettings.width)], { type: "text/html" }));
-    setSavedPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
+    let disposed = false, url;
+    setSavedPreviewUrl("");
+    preparePreview(savedPreviewTemplate).then(({html}) => {
+      if (disposed) return;
+      url = URL.createObjectURL(new Blob([savedEmailPreviewShell(html, activeEditorView, savedPreviewTemplate.canvasSettings.width)], { type: "text/html" }));
+      setSavedPreviewUrl(url);
+    }).catch(() => { if (!disposed) setSavedPreviewUrl(""); });
+    return () => { disposed = true; if (url) URL.revokeObjectURL(url); };
   }, [savedPreviewTemplate, activeEditorView, openSavedPreview]);
   const autosaveSnapshot = buildTemplateSnapshot({
     name: templateForm.name,
@@ -14207,7 +14216,12 @@ function TemplateEditorPage() {
                   /* @__PURE__ */ jsxs4("p", { className: "text-sm text-gray-600", children: [
                     templateForm.name || "Untitled Template",
                     " \u2022 Subject: ",
-                    templateForm.subject || "No Subject"
+                    preparedPreview?.subject || "No subject"
+                  ] }),
+                  jsx6("select", { "aria-label": "Inbox display", className:"mt-1 text-sm rounded-lg", value:inboxMode, onChange:e=>setInboxMode(e.target.value),
+                    children:Object.entries(inboxModes).map(([key,label])=>jsx6("option",{value:key,children:label},key)) }),
+                  jsxs4("p", { className:"mt-1 text-xs text-gray-600", children:[
+                    "Prepared for delivery. Display checks are simulations. ", inboxAdvice(preparedPreview?.html || "")
                   ] })
                 ] }),
                 /* @__PURE__ */ jsx6("button", { onClick: closePreparedPreview, className: "px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700", children: "Back to Editor" })
@@ -14216,7 +14230,7 @@ function TemplateEditorPage() {
                 "iframe",
                 {
                   sandbox: "",
-                  srcDoc: preparePreview(preparedPreview?.snapshot === autosaveSnapshot ? preparedPreview.html : generateHtmlFromElements(), preparedPreview?.snapshot === autosaveSnapshot ? preparedPreview.elements : editorElements, currentCanvasSettings()),
+                  srcDoc: preparedPreview?.snapshot === autosaveSnapshot ? inboxHtml(preparedPreview.html, inboxMode) : "<p>Design changed. Exit and reopen the preview to see your latest edits.</p>",
                   className: "border-0",
                   title: `${frameWidth}px Email Preview`,
                   style: { display: "block", width: frameWidth, maxWidth: "none", height: `${100 / previewScale}%`, transform: `scale(${previewScale})`, transformOrigin: "top left" }
@@ -15568,7 +15582,7 @@ function TemplateEditorPage() {
         ] }) }),
         /* @__PURE__ */ jsx6("div", { className: "p-4 pb-12 transition-[max-height,opacity] duration-200 ease-out max-h-[calc(100vh-6rem)] opacity-100 overflow-x-hidden", children: previewMode ? /* @__PURE__ */ jsxs4("div", { children: [
           /* @__PURE__ */ jsx6("h4", { className: "font-medium text-gray-900 mb-3", children: "Preview width" }),
-          /* @__PURE__ */ jsx6("div", { className: "grid grid-cols-2 gap-2", children: [.../* @__PURE__ */ new Set([320, 360, 390, 430, 640, 800, desktopPreviewWidth])].sort((a, b) => a - b).map((width) => /* @__PURE__ */ jsxs4(
+          /* @__PURE__ */ jsx6("div", { className: "grid grid-cols-2 gap-2", children: [.../* @__PURE__ */ new Set([320, 360, 390, 430, 640, 800, 1200, desktopPreviewWidth])].sort((a, b) => a - b).map((width) => /* @__PURE__ */ jsxs4(
             "button",
             {
               type: "button",
